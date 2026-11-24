@@ -1,0 +1,121 @@
+// The account key, and the chain of rotating keys that gives cha7 its (light)
+// forward secrecy. Mirrors web/src/lib/identity.ts, web/src/lib/e2e.ts and
+// shared/src/rkey.ts.
+//
+// One 32-byte seed is the whole account. Ed25519 signs with it; the same seed,
+// hashed and clamped, is the X25519 secret (Montgomery) used for encryption. In
+// macOS this seed belongs in the Keychain, not in a table.
+
+import CryptoKit
+import Foundation
+
+/// The user's identity: one seed, two uses.
+public struct Identity: Sendable, Equatable {
+    public let seed: Data
+    /// The deterministic signer: the seed hashed once, its scalar and nonce
+    /// prefix split apart, and its public key already multiplied out.
+    private let signer: Ed25519Signer
+    /// CryptoKit's copy, used only to check signatures other people made.
+    private let signing: Curve25519.Signing.PrivateKey
+
+    public enum KeyError: Error { case badLength }
+
+    /// Two identities are the same when the seed is: CryptoKit's key type has no
+    /// `==` of its own, and the seed is the only state that matters.
+    public static func == (lhs: Identity, rhs: Identity) -> Bool { lhs.seed == rhs.seed }
+
+    public init(seed: Data) throws {
+        guard seed.count == 32, let signer = Ed25519Signer(seed: seed) else { throw KeyError.badLength }
+        self.seed = seed
+        self.signer = signer
+        self.signing = try Curve25519.Signing.PrivateKey(rawRepresentation: seed)
+    }
+
+    /// Ed25519 public key, 32 bytes: also the inbox id. Derived by the signer,
+    /// which is the point multiplication CryptoKit does the same way.
+    public var publicKey: Data { signer.publicKey }
+    public var publicKeyB64: String { Base64URL.encode(publicKey) }
+
+    public func signature(for message: Data) -> Data {
+        signer.signature(for: message)
+    }
+
+    /// Ed25519 verify. A wrong length is false and not an exception (the web
+    /// client's noble throws, and its caller swallows it: same visible result).
+    public static func verify(signature: Data, message: Data, publicKey: Data) -> Bool {
+        guard signature.count == 64, publicKey.count == 32,
+              let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
+        else { return false }
+        return pub.isValidSignature(signature, for: message)
+    }
+
+    /// The X25519 secret of the account: the Ed25519 scalar (seed hashed, then
+    /// clamped). Never leaves the process.
+    public var x25519Secret: Data? { Montgomery.secret(fromEd25519Seed: seed) }
+
+    /// The account's X25519 public key: its Ed25519 key, converted. This is how
+    /// a contact's encryption key is obtained from the key their link carries.
+    public var montgomeryPublicKey: Data? { Montgomery.uCoordinate(ofEdwardsKey: publicKey) }
+}
+
+/// The chain of one account's rotating X25519 keys, one per UTC day: everything
+/// from epoch `epoch` on follows from `chainKey`, and nothing before it does.
+public struct Chain: Sendable, Equatable {
+    /// The oldest epoch still held.
+    public var epoch: Int
+    /// The chain key of that epoch, 32 bytes.
+    public var chainKey: Data
+
+    public init(epoch: Int, chainKey: Data) {
+        self.epoch = epoch
+        self.chainKey = chainKey
+    }
+}
+
+public enum RotatingKeys {
+    /// A chain is never walked further than this in one go (27 years of days).
+    public static let maxSteps = 10_000
+
+    /// The chain moved on to epoch `e` (unchanged if it is there already).
+    /// nil: too far ahead, so a bogus epoch cannot freeze the app.
+    public static func chain(_ c: Chain, at e: Int) -> Chain? {
+        if e <= c.epoch { return c }
+        if e - c.epoch > maxSteps { return nil }
+        var ck = c.chainKey
+        for _ in c.epoch..<e {
+            ck = Kdf.hkdfSha256(ikm: ck, info: Data(Ctx.chainStep.utf8), length: 32)
+        }
+        return Chain(epoch: e, chainKey: ck)
+    }
+
+    /// The X25519 secret of epoch `e`, or nil if the chain is already past it:
+    /// that key is gone for good, which is the point of the whole exercise.
+    public static func secret(_ c: Chain, _ e: Int) -> Data? {
+        guard e >= c.epoch, let at = chain(c, at: e) else { return nil }
+        return Kdf.hkdfSha256(ikm: at.chainKey, info: Data(Ctx.chainKey.utf8), length: 32)
+    }
+
+    /// The public key of epoch `e`, base64url: what goes in `rk` and in an
+    /// `rkeys` frame.
+    public static func publicKey(_ c: Chain, _ e: Int) -> String? {
+        guard let s = secret(c, e), let pub = Montgomery.publicKey(secret: s) else { return nil }
+        return Base64URL.encode(pub)
+    }
+
+    /// The bytes an rkey record signs: the account, the epoch, the key.
+    public static func signingBytes(pub: String, epoch e: Int, x: String) -> Data {
+        Canonical.bytes(context: Ctx.rkey, fields: [pub, String(e), x])
+    }
+
+    /// The record to publish for epoch `e`: the public key, signed by the account.
+    public static func signRkey(_ id: Identity, chain c: Chain, epoch e: Int) -> (e: Int, x: String, sig: String)? {
+        guard let x = publicKey(c, e) else { return nil }
+        let sig = id.signature(for: signingBytes(pub: id.publicKeyB64, epoch: e, x: x))
+        return (e, x, Base64URL.encode(sig))
+    }
+
+    public static func verifyRkey(pub: String, e: Int, x: String, sig: String) -> Bool {
+        guard let sigBytes = Base64URL.decode(sig), let pubBytes = Base64URL.decode(pub), pubBytes.count == 32 else { return false }
+        return Identity.verify(signature: sigBytes, message: signingBytes(pub: pub, epoch: e, x: x), publicKey: pubBytes)
+    }
+}
