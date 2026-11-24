@@ -20,6 +20,10 @@ public enum Cha7Protocol {
     public static let ctPattern = "^[A-Za-z0-9_-]+$"
     /// A base64url thumb (it may be empty; the length cap is checked separately).
     public static let b64LoosePattern = "^[A-Za-z0-9_-]*$"
+    /// The timestamp headers (`Cha7-Ts`, the socket's `ts`): up to 16 digits.
+    public static let tsPattern = "^[0-9]{1,16}$"
+    /// A 16-byte nonce as base64url (22 characters).
+    public static let noncePattern = "^[A-Za-z0-9_-]{22}$"
 
     // ---------- sizes (shared/src/protocol.ts) ----------
 

@@ -29,6 +29,7 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/Config.swift` | `ServerConfig` and `parse`: unknown keys dropped, missing ones defaulted, every number clamped to its range (`shared/src/config.ts`). |
 | `Sources/Cha7Core/Rkey.swift` | The published rotating-key record — `Rkey`, `RkeyState`, `parseRkey`, `currentRkey`, `oldestNeeded` (`shared/src/rkey.ts`). |
 | `Sources/Cha7Core/Frames.swift` | The WebSocket frames: the six the inbox writes and the twelve the app writes, parsed and printed key-order-exact, both directions strict (`ServerFrame`, `ClientFrame`). |
+| `Sources/Cha7Core/Transport.swift` | The transport contract: the header names, `SendError` (what each status means and whether the outbox retries), the JSON answers of the inbox and the registry as strict parsers, and `ApiRequest` — every HTTP call and the socket URL, built and signed apart from the network. |
 | `Tests/Cha7CoreTests/Vectors.swift` | The reader for `Vectors/vectors.json` (`$CHA7_VECTORS` overrides the path). |
 | `Tests/Cha7CoreTests/VectorsTests.swift` | The byte-exactness of the crypto against the web client. |
 | `Tests/Cha7CoreTests/ProtocolVectorsTests.swift` | The byte-exactness of the strings and field lists. |
@@ -39,7 +40,7 @@ bytes are proven first, against vectors the web client itself writes.
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 49 tests, every one of them driven by that file
+cd macos && swift test # 63 tests, every one of them driven by that file
 ```
 
 `npm run vectors` is part of the contract on the TypeScript side: it runs 54
@@ -57,7 +58,7 @@ bytes.
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
-| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, GRDB storage, media as files on disk | started — the frames and the rkey record |
+| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, GRDB storage, media as files on disk | started — frames, rkey record, the transport contract |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
@@ -138,6 +139,13 @@ limits, checked once so a limit that drifts fails something.
   uses; the strict one is kept as the test oracle. Same reason the seq list is
   read as plain numbers, not safe integers: the client pairs them with the
   envelopes by position and never inspects them beyond "is it a number".
+- **A 43-character key has four spellings.** The regex `/^[A-Za-z0-9_-]{43}$/`
+  passes 64 of every 64 last characters, but 32 bytes need 256 bits and 43
+  characters carry 258: only the 16 characters whose low 4 bits are clear name
+  real bytes, and the worker's `isCanonicalPub` (and the web client's
+  `canonB64url`) refuse the rest. A test fixture of `"a" × 42 + "b"` looks
+  perfect and is refused by every parser that shares the rule — the transport's
+  answer parsers all check canonicality, not just the shape.
 
 ## Not here yet
 
