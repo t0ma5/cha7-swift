@@ -44,11 +44,17 @@ extension Envelope {
     /// The wire JSON of an envelope the app made. Field order is the
     /// interface's order in the TypeScript; the worker only reads keys, but
     /// the byte-exactness tests compare stringify output, so the order is kept.
-    public func jsonString() -> String {
-        JSONValue.stringify(.object([
+    public func jsonString() -> String { JSONValue.stringify(jsonValue) }
+}
+
+extension Envelope {
+    /// The envelope as a JSON tree, in the interface's field order. The
+    /// signature is part of it: this is the whole wire object.
+    public var jsonValue: JSONValue {
+        .object([
             ("v", .number(Double(v))), ("id", .string(id)), ("from", .string(from)), ("to", .string(to)),
             ("ts", .number(Double(ts))), ("k", .number(Double(k))), ("ek", .string(ek)), ("re", .number(Double(re))),
             ("rk", .string(rk)), ("ct", .string(ct)), ("sig", .string(sig)),
-        ]))
+        ])
     }
 }

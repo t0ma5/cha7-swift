@@ -106,7 +106,20 @@ public enum Cha7Protocol {
 
     /// How long a P2P signal stays worth answering.
     public static let p2pSignalTtlMs: Double = 60_000
-    /// Edit and delete-for-everyone windows (WhatsApp-like). Checked by both sides.
+    // ---------- the frames (shared/src/protocol.ts, the socket's own caps) ----------
+    /// Ack keys one frame may carry.
+    public static let maxAckKeys = 500
+    /// Contacts (accepted + blocked + group) one frame may carry.
+    public static let maxContacts = 1000
+    /// Messages a stranger can send before being accepted (the server's default; the admin's is in `ServerConfig`).
+    public static let maxStrangerMessages = 10
+    /// Distinct strangers an inbox tracks.
+    public static let maxStrangers = 500
+    /// Per sender, per recipient inbox: messages per minute.
+    public static let ratePerMinute = 60
+    /// Undelivered messages an inbox holds, per sender and in total.
+    public static let maxStoredPerSender = 1000
+    public static let maxStoredTotal = 10_000    /// Edit and delete-for-everyone windows (WhatsApp-like). Checked by both sides.
     public static let editWindowMs: Double = 15 * 60 * 1000
     public static let deleteWindowMs: Double = 2 * 24 * 60 * 60 * 1000
 
@@ -168,6 +181,8 @@ enum FieldPattern {
 
     /// The pubkey / X25519 / hash / cert / redeem form: 43 base64url chars.
     static func isPubkey(_ s: String) -> Bool { matches(s, base64Len: 43) }
+    /// An X25519 public key: the same 43 characters, a different key.
+    static func isXKey(_ s: String) -> Bool { matches(s, base64Len: 43) }
     /// The message id / group id / blob id / nonce / device id form: 22 chars.
     static func isMsgId(_ s: String) -> Bool { matches(s, base64Len: 22) }
     /// An Ed25519 signature: 86 chars.

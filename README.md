@@ -27,6 +27,8 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/PayloadDecode.swift` | `Payload.decode` — `decodePayload` and its validators, three-way like the TypeScript: clean copy, refusal, or "a type from a newer cha7". |
 | `Sources/Cha7Core/EnvelopeJSON.swift` | `Envelope.parse`, the strict eleven-field envelope parser (`parseEnvelope`), and the wire JSON of an envelope. |
 | `Sources/Cha7Core/Config.swift` | `ServerConfig` and `parse`: unknown keys dropped, missing ones defaulted, every number clamped to its range (`shared/src/config.ts`). |
+| `Sources/Cha7Core/Rkey.swift` | The published rotating-key record — `Rkey`, `RkeyState`, `parseRkey`, `currentRkey`, `oldestNeeded` (`shared/src/rkey.ts`). |
+| `Sources/Cha7Core/Frames.swift` | The WebSocket frames: the six the inbox writes and the twelve the app writes, parsed and printed key-order-exact, both directions strict (`ServerFrame`, `ClientFrame`). |
 | `Tests/Cha7CoreTests/Vectors.swift` | The reader for `Vectors/vectors.json` (`$CHA7_VECTORS` overrides the path). |
 | `Tests/Cha7CoreTests/VectorsTests.swift` | The byte-exactness of the crypto against the web client. |
 | `Tests/Cha7CoreTests/ProtocolVectorsTests.swift` | The byte-exactness of the strings and field lists. |
@@ -37,7 +39,7 @@ bytes are proven first, against vectors the web client itself writes.
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 41 tests, every one of them driven by that file
+cd macos && swift test # 49 tests, every one of them driven by that file
 ```
 
 `npm run vectors` is part of the contract on the TypeScript side: it runs 54
@@ -55,7 +57,7 @@ bytes.
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
-| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, GRDB storage, media as files on disk | |
+| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, GRDB storage, media as files on disk | started — the frames and the rkey record |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
@@ -72,6 +74,10 @@ bytes.
 
 `Stage 1` (tested today): `payloads`, `payload_rejects`, `unknown_payload`,
 `envelope_rejects`, `config`, `chain_fresh`.
+
+`Stage 2` so far: the rkey record's parsed shape (the `parsed` column of
+`rkey_record_rejects`); the frames have no vector section — their tests are
+round-trips through both parsers plus the worker's own refusals.
 
 `Stage 4`: `scrypt` (three rows; the backup file is the only thing that wants
 it, and a Swift scrypt is a day of work, not an hour).
@@ -124,6 +130,14 @@ limits, checked once so a limit that drifts fails something.
 - **`cleanFileName` and empty segments.** JS `"a\\".split(/[\\/]/).pop()` is the
   empty string, and a `split` chain that drops empty segments changes what the
   file name cleans to. The vectors' `file_names` rows are what pinned the fix.
+- **A `msgs` frame is not atomic.** The strict reader refuses a frame with one
+  unreadable envelope; `inbox.ts` does not — `onFrame` acks the junk (`junkKey`)
+  and delivers the rest of the batch, because an envelope from before an app
+  update waits on the server until a client that can read it connects.
+  `ServerFrame.parse(_:droppingJunk:)` is the lenient read the app actually
+  uses; the strict one is kept as the test oracle. Same reason the seq list is
+  read as plain numbers, not safe integers: the client pairs them with the
+  envelopes by position and never inspects them beyond "is it a number".
 
 ## Not here yet
 
