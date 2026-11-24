@@ -21,16 +21,23 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/Blob.swift` | Media: blob key, nonce prefix, the per-chunk nonce and the get/put/share signing bytes. |
 | `Sources/Cha7Core/Signing.swift` | The rest of the signed things: auth, rkey get, group state, membership join/admin, link. |
 | `Sources/Cha7Core/Names.swift` | `cleanName` and `cleanFileName`, and the link code. |
+| `Sources/Cha7Core/JSONValue.swift` | A JSON tree, parser and stringify written for byte-exactness: key order kept (the wire prints it), `Number.isSafeInteger` semantics, JS's escape table. No `JSONEncoder`: it sorts keys. |
+| `Sources/Cha7Core/Protocol.swift` | The limits and patterns of `shared/src/protocol.ts` (`Cha7Protocol`: caps, regexes as byte classes, `epochOf`, `envKeyOk`), and `FieldPattern` for the field shapes. |
+| `Sources/Cha7Core/Payload.swift` | The thirteen payload kinds and their encoders: `json()`, `jsonString()`, `encoded()` (`encodePayload`). |
+| `Sources/Cha7Core/PayloadDecode.swift` | `Payload.decode` — `decodePayload` and its validators, three-way like the TypeScript: clean copy, refusal, or "a type from a newer cha7". |
+| `Sources/Cha7Core/EnvelopeJSON.swift` | `Envelope.parse`, the strict eleven-field envelope parser (`parseEnvelope`), and the wire JSON of an envelope. |
+| `Sources/Cha7Core/Config.swift` | `ServerConfig` and `parse`: unknown keys dropped, missing ones defaulted, every number clamped to its range (`shared/src/config.ts`). |
 | `Tests/Cha7CoreTests/Vectors.swift` | The reader for `Vectors/vectors.json` (`$CHA7_VECTORS` overrides the path). |
 | `Tests/Cha7CoreTests/VectorsTests.swift` | The byte-exactness of the crypto against the web client. |
 | `Tests/Cha7CoreTests/ProtocolVectorsTests.swift` | The byte-exactness of the strings and field lists. |
+| `Tests/Cha7CoreTests/Stage1VectorsTests.swift` | The payload codec, the envelope parser, the config, a fresh chain — driven by `payloads`, `payload_rejects`, `unknown_payload`, `envelope_rejects`, `config`, `chain_fresh`. |
 | `Vectors/vectors.json` | The golden vectors, generated. Regenerate, never hand-edit. |
 
 ## Running the checks
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 33 tests, every one of them driven by that file
+cd macos && swift test # 41 tests, every one of them driven by that file
 ```
 
 `npm run vectors` is part of the contract on the TypeScript side: it runs 54
@@ -47,7 +54,7 @@ bytes.
 | Stage | What | Status |
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
-| 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | next |
+| 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, GRDB storage, media as files on disk | |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
@@ -63,9 +70,8 @@ bytes.
 `envelope`, `sealed`, `env_key_ok`, `blob`, `groups`, `names`, `file_names`,
 `membership`, `auth_bytes`, `link`.
 
-`Stage 1`: `payloads`, `payload_rejects` (no payload codec yet),
-`envelope_rejects` (needs the JSON parser and the version gate), `config`,
-`chain_fresh`, `unknown_payload`.
+`Stage 1` (tested today): `payloads`, `payload_rejects`, `unknown_payload`,
+`envelope_rejects`, `config`, `chain_fresh`.
 
 `Stage 4`: `scrypt` (three rows; the backup file is the only thing that wants
 it, and a Swift scrypt is a day of work, not an hour).
@@ -104,11 +110,26 @@ limits, checked once so a limit that drifts fails something.
 - **Signing costs 256 doublings.** `EdwardsPoint.multiplied(byScalar:)` is the
   plain double-and-add: no window, no precomputed table, because a table is
   another thing to get wrong and 1.8 ms is not a problem worth a bug.
+- **A JSON number is a double, not an integer.** The payload codec's first pass
+  modelled integers as `Int` and printed them back as integers, and the vectors
+  caught it on `dur: 12.5` — a half-second of audio that came back a half-second
+  short. `JSONValue.number` is always a `Double`, and the structs that hold wire
+  numbers (`dur`, `w`, `h`) hold `Double`. The one place an integer is required
+  (`Number.isSafeInteger`) is `JSONValue.intValue`, which refuses fractions and
+  anything past ±2^53.
+- **Two length units.** The TypeScript caps are a mix of `s.length` (UTF-16
+  units: names, snippets, SDP, thumbs) and `utf8(s).length` (text, captions,
+  the payload itself). `utf16Len` and `utf8Len` in `PayloadDecode.swift` are
+  those two measures; a scalar count matches neither.
+- **`cleanFileName` and empty segments.** JS `"a\\".split(/[\\/]/).pop()` is the
+  empty string, and a `split` chain that drops empty segments changes what the
+  file name cleans to. The vectors' `file_names` rows are what pinned the fix.
 
 ## Not here yet
 
-Networking, storage, payloads, JSON, UI. Nothing in this package reads or writes
-a file, and `Envelope.open` returns bytes, not a decoded payload: that is
-Stage 1's job. `Package.swift` has no dependencies on purpose — XChaCha20-Poly1305,
-the Edwards→Montgomery conversion and (later) scrypt are the only three things
-CryptoKit does not give us, and two of the three are in here.
+Networking, storage, UI. The payload codec is in (Stage 1), and
+`Envelope.open`'s bytes can go straight into `Payload.decode`; nothing in this
+package reads or writes a file. `Package.swift` has no dependencies on purpose
+— XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
+the only three things CryptoKit does not give us, and two of the three are in
+here.

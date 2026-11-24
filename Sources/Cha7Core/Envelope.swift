@@ -22,7 +22,7 @@ public struct Envelope: Sendable, Equatable {
     /// Recipient Ed25519 public key = its inbox id.
     public var to: String
     /// Sender clock, ms since epoch.
-    public var ts: Int64
+    public var ts: Int
     /// Epoch of the recipient's rotating key this is sealed to (0: a handoff
     /// between devices of one account).
     public var k: Int
@@ -37,7 +37,7 @@ public struct Envelope: Sendable, Equatable {
     /// Ed25519 over `signingBytes`, base64url.
     public var sig: String
 
-    public init(v: Int, id: String, from: String, to: String, ts: Int64, k: Int, ek: String, re: Int, rk: String, ct: String, sig: String) {
+    public init(v: Int, id: String, from: String, to: String, ts: Int, k: Int, ek: String, re: Int, rk: String, ct: String, sig: String) {
         self.v = v
         self.id = id
         self.from = from
@@ -136,7 +136,7 @@ public struct Envelope: Sendable, Equatable {
         sender: Identity,
         to: String,
         id: String,
-        ts: Int64,
+        ts: Int,
         epoch k: Int,
         rotating: String,
         senderEpoch re: Int,

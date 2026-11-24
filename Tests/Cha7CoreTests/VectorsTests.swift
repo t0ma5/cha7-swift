@@ -466,7 +466,7 @@ final class VectorsTests: XCTestCase {
             id: try str("id"),
             from: try str("from"),
             to: try str("to"),
-            ts: Int64((try int("ts"))),
+            ts: try int("ts"),
             k: try int("k"),
             ek: try str("ek"),
             re: try int("re"),

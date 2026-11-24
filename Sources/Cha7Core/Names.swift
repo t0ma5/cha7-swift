@@ -56,11 +56,14 @@ public enum Names {
     public static func cleanFileName(_ raw: String) -> String {
         // name.split(/[\\/]/).pop(): the last segment, whichever way the path was
         // spelled. Empty segments are kept on purpose, so "a/" cleans to "file".
-        let segments = raw
-            .split(separator: "/", omittingEmptySubsequences: false)
-            .flatMap { $0.split(separator: "\\", omittingEmptySubsequences: false) }
+        // One split on both separators: chaining two `split`s, as this did, drops
+        // the empty segments the first one made ("a//b" -> ["b"], JS wants ["b"]
+        // too, but "a\\" must keep its empty last segment, not vanish).
+        let segments: [String] = raw
+            .split(omittingEmptySubsequences: false, whereSeparator: { $0 == "/" || $0 == "\\" })
+            .map { String($0) }
         var scalars: [Unicode.Scalar] = []
-        for s in (segments.last.map(String.init) ?? "").unicodeScalars {
+        for s in (segments.last ?? "").unicodeScalars {
             if isInvisible(s) { continue }
             scalars.append(badOnWindows.contains(s) ? "_" : s)
         }

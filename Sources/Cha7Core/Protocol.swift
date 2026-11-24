@@ -1,0 +1,203 @@
+// The limits and the shapes everything else in Cha7Core shares: the patterns
+// a field must match, the sizes a field must fit, the string literals every
+// signature and AEAD is over. Mirrors shared/src/protocol.ts, rkey.ts,
+// blob.ts, groups.ts, payload.ts, membership.ts and filename.ts — one place,
+// so a limit that drifts fails the `constants` vector and not five files.
+
+import Foundation
+
+/// `Protocol` is Foundation's own (deprecated) name, so this one is spelled out.
+public enum Cha7Protocol {
+    // ---------- patterns (shared/src/protocol.ts) ----------
+
+    /// Ed25519 public key, 32 bytes as base64url (43 chars). Also the inbox id.
+    public static let pubkeyPattern = "^[A-Za-z0-9_-]{43}$"
+    /// Message id, 16 random bytes as base64url (22 chars). Also a group id and a blob id.
+    public static let msgIdPattern = "^[A-Za-z0-9_-]{22}$"
+    /// Ed25519 signature, 64 bytes as base64url (86 chars).
+    public static let sigPattern = "^[A-Za-z0-9_-]{86}$"
+    /// The ciphertext: at least one base64url character.
+    public static let ctPattern = "^[A-Za-z0-9_-]+$"
+    /// A base64url thumb (it may be empty; the length cap is checked separately).
+    public static let b64LoosePattern = "^[A-Za-z0-9_-]*$"
+
+    // ---------- sizes (shared/src/protocol.ts) ----------
+
+    /// Max UTF-8 bytes of a message's text.
+    public static let maxTextBytes = 10 * 1024
+    /// Max encoded payload (JSON) before encryption. JSON escaping can grow text.
+    public static let maxPayloadBytes = 14 * 1024
+    /// Hard cap on an HTTP body, checked before parsing.
+    public static let maxBodyBytes = 24 * 1024
+    /// Max length of the base64url ciphertext field.
+    public static let maxCtChars = 20 * 1024
+
+    /// A quote's snippet, in characters.
+    public static let maxSnippetChars = 200
+    /// A caption, in UTF-8 bytes.
+    public static let maxCaptionBytes = 2 * 1024
+    /// A thumb, base64url characters.
+    public static let maxThumbChars = 8 * 1024
+    /// How many ids one receipt may carry.
+    public static let maxReceiptIds = 100
+    /// The longest SDP a p2p signal may carry, in characters.
+    public static let maxSdpChars = 8000
+
+    // ---------- blob (shared/src/blob.ts) ----------
+
+    /// The most chunks one file may be cut into (u32 per chunk index).
+    public static let maxChunks = 0xFFFF_FFFF
+    /// The largest file: 10 MB, the same cap the worker and the config use.
+    public static let maxMediaBytes = 10 * 1024 * 1024
+
+    // ---------- groups (shared/src/groups.ts) ----------
+
+    /// Most members a group can ever have, owner included.
+    public static let maxGroupMembers = 10
+    /// Most people one message can mention.
+    public static let maxMentions = 10
+    /// Highest version a group state can have (2 ** 31).
+    public static let maxGroupVer = 1 << 31
+
+    // ---------- rotating keys (shared/src/rkey.ts) ----------
+
+    /// A key is the current one for a day.
+    public static let rotateMs: Double = 24 * 60 * 60 * 1000
+    /// How long after its day a key may still be used by a sender who holds it: 7 days.
+    public static let rkeyGraceMs: Double = 7 * rotateMs
+    /// Extra time a private key is kept past the last moment a message for it can exist: 2 days.
+    public static let rkeyMarginMs: Double = 2 * rotateMs
+    /// Epochs published ahead, so an account that stays offline can still be written to.
+    public static let rkeyAhead = 35
+    /// Published again once fewer than `rkeyAhead - rkeyTopup` epochs are left.
+    public static let rkeyTopup = 7
+    /// Records one `rkeys` frame may carry, and an inbox stores.
+    public static let maxRkeys = 64
+    /// Envelope field `k` for a key handoff between my own devices.
+    public static let handoffEpoch = 0
+
+    // ---------- names (shared/src/membership.ts, filename.ts) ----------
+
+    /// Most characters a display name keeps.
+    public static let maxNameChars = 32
+    /// Most characters a file name keeps (the extension is kept inside that).
+    public static let maxFileNameChars = 120
+
+    // ---------- envelope (shared/src/protocol.ts) ----------
+
+    /// Envelopes dated further in the future than this are rejected.
+    public static let maxFutureMs: Double = 10 * 60 * 1000
+    /// v3: sealed with a one-time key of the sender to a rotating key of the
+    /// recipient. v2 (one static key per pair) and v1 (plaintext) are rejected.
+    public static let protocolVersion = 3
+
+    /// Allowed clock skew for auth tokens.
+    public static let authSkewMs: Double = 2 * 60 * 1000
+
+    /// The mime a "file" carries: never shown, only saved, so the client is
+    /// told nothing about what it really is.
+    public static let fileMime = "application/octet-stream"
+
+    /// Only these types are ever turned into image views (never HTML or SVG).
+    public static let imageMimes = ["image/webp", "image/jpeg", "image/png"]
+    public static let audioMimes = [
+        "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/aac", "audio/wav", "audio/x-m4a", "audio/flac",
+    ]
+
+    /// How long a P2P signal stays worth answering.
+    public static let p2pSignalTtlMs: Double = 60_000
+    /// Edit and delete-for-everyone windows (WhatsApp-like). Checked by both sides.
+    public static let editWindowMs: Double = 15 * 60 * 1000
+    public static let deleteWindowMs: Double = 2 * 24 * 60 * 60 * 1000
+
+    // ---------- time ----------
+
+    /// The UTC day a timestamp falls in: the epoch a rotating key belongs to.
+    public static func epochOf(_ ms: Double) -> Int {
+        Int(floor(ms / rotateMs))
+    }
+
+    /// The expiry of a rotating key: fixed by the epoch, and the epoch is
+    /// inside the signature, so nobody (the server included) can stretch it.
+    public static func rkeyExpiry(_ e: Int) -> Double {
+        Double(e + 1) * rotateMs + rkeyGraceMs
+    }
+
+    /// May a message be sealed to the key of epoch `e` now? Not expired, and
+    /// not from the future (one epoch of clock slack).
+    public static func rkeyUsable(_ e: Int, now: Double) -> Bool {
+        e > handoffEpoch && e <= epochOf(now) + 1 && now < rkeyExpiry(e)
+    }
+
+    /// Is the key an envelope names one a message may still be sealed to? The
+    /// server refuses the rest (410). Epoch 0 is a key handoff between devices
+    /// of one account, and only ever to one's own inbox.
+    public static func envKeyOk(from: String, to: String, k: Int, now: Double) -> Bool {
+        if k == handoffEpoch { return from == to }
+        return k <= epochOf(now) + 1 && now < rkeyExpiry(k) + maxFutureMs
+    }
+}
+
+// MARK: - Pattern matching
+
+/// A field check: `PUBKEY_RE.test(s)` in the TypeScript. The patterns above
+/// are written as plain ranges, so this is a handful of comparisons and not an
+/// NSRegularExpression on the hot path of every received message.
+enum FieldPattern {
+    /// `[A-Za-z0-9_-]` — every base64url character, no padding, no `+/`.
+    static func isBase64URLChar(_ b: UInt8) -> Bool {
+        switch b {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x5F, 0x2D: return true  // 0-9 A-Z a-z _ -
+        default: return false
+        }
+    }
+
+    /// The whole string is base64url characters. ASCII-only on purpose: a
+    /// non-ASCII byte is not in the class, so "ó" fails the way /…/.test does.
+    static func isBase64URL(_ s: String) -> Bool {
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(s.utf8.count)
+        for b in s.utf8 where !isBase64URLChar(b) { return false }
+        return true
+    }
+
+    /// base64url of exactly `count` characters, nothing else.
+    static func matches(_ s: String, base64Len count: Int) -> Bool {
+        s.utf8.count == count && isBase64URL(s)
+    }
+
+    /// The pubkey / X25519 / hash / cert / redeem form: 43 base64url chars.
+    static func isPubkey(_ s: String) -> Bool { matches(s, base64Len: 43) }
+    /// The message id / group id / blob id / nonce / device id form: 22 chars.
+    static func isMsgId(_ s: String) -> Bool { matches(s, base64Len: 22) }
+    /// An Ed25519 signature: 86 chars.
+    static func isSignature(_ s: String) -> Bool { matches(s, base64Len: 86) }
+
+    /// A blob nonce prefix: 22 chars (16 bytes, which base64url writes in 22).
+    static func isBlobNoncePrefix(_ s: String) -> Bool { matches(s, base64Len: 22) }
+
+    /// The ciphertext: one or more base64url characters, no more than maxCtChars.
+    static func isCiphertext(_ s: String) -> Bool {
+        !s.isEmpty && s.utf8.count <= Cha7Protocol.maxCtChars && isBase64URL(s)
+    }
+
+    /// An SDP: `v=0` then printable ASCII lines. /^v=0\r?\n[\x20-\x7e\r\n]+$/
+    /// — and that class ends every browser line with a space, so the trailing
+    /// \x20 before each \r\n is in it, not decoration.
+    static func isSdp(_ s: String) -> Bool {
+        var bytes = Array(s.utf8)
+        if bytes.starts(with: Array("v=0".utf8)) {
+            bytes.removeFirst(3)
+            if bytes.first == 0x0D { bytes.removeFirst() }
+            guard bytes.first == 0x0A else { return false }
+            bytes.removeFirst()
+            guard !bytes.isEmpty else { return false }
+            return bytes.allSatisfy { $0 == 0x0A || $0 == 0x0D || (0x20...0x7E).contains($0) }
+        }
+        return false
+    }
+
+    /// A call's SDP must have an audio line and no video line: /\nm=audio / and /\nm=video /.
+    static func sdpHasAudioLine(_ s: String) -> Bool { s.contains("\nm=audio ") }
+    static func sdpHasVideoLine(_ s: String) -> Bool { s.contains("\nm=video ") }
+}

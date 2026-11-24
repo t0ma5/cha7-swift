@@ -70,6 +70,20 @@ public struct Chain: Sendable, Equatable {
         self.epoch = epoch
         self.chainKey = chainKey
     }
+
+    /// `newChain(now)` in the web client: a chain that starts today, with a
+    /// fresh 32-byte key. The vectors' `chain_fresh` pins the shape (the two
+    /// fields above, which is why they are the whole struct) and the epoch;
+    /// the key is random here, as it is there.
+    public static func fresh(now: Double = Date().millisSinceEpoch) -> Chain {
+        Chain(epoch: Cha7Protocol.epochOf(now), chainKey: cha7RandomBytes(32))
+    }
+}
+
+extension Date {
+    /// `Date.now()`: milliseconds since the Unix epoch. The whole protocol
+    /// counts in these, not in seconds.
+    public var millisSinceEpoch: Double { timeIntervalSince1970 * 1000 }
 }
 
 public enum RotatingKeys {

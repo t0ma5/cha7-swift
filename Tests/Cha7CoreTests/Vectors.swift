@@ -74,6 +74,15 @@ struct Vectors {
         return b
     }
 
+    /// A nested object as JSONValue. `JSONSerialization` writes it, our own
+    /// parser reads it: the vectors file is JSON, and going through text is
+    /// how the app would meet the same object on the wire anyway.
+    func json(_ row: [String: Any], _ field: String) -> JSONValue {
+        guard let raw = row[field] else { fatalError("vectors: \(field) is missing") }
+        let text = try! JSONSerialization.data(withJSONObject: raw)
+        return try! JSONValue.parse(String(decoding: text, as: UTF8.self))
+    }
+
     /// A hex field, as bytes.
     func hex(_ row: [String: Any], _ field: String) -> Data {
         guard let s = row[field] as? String, let d = Data(hex: s) else { fatalError("vectors: \(field) is not hex") }
