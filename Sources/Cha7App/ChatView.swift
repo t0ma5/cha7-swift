@@ -56,7 +56,8 @@ struct ChatView: View {
                             if message.id == model.unreadFrom {
                                 UnreadSeparator()
                             }
-                            MessageBubble(message: message, mineName: model.myName)
+                            MessageBubble(message: message, mineName: model.myName,
+                                          mediaFolder: model.mediaFolder)
                                 .id(message.id)
                         }
                     }

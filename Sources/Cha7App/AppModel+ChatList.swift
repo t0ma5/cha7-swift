@@ -1,0 +1,205 @@
+// The chat list's half of the model: the search field, and what the sidebar's
+// actions do to a chat.
+//
+// One extension of the model per screen is the layout the README describes:
+// `AppModel` holds what the window shows and the life of the app, and what a
+// screen can DO hangs off it here. These are the actions a chat has before it
+// is even open.
+//
+// The rules are the web client's (`chats.svelte.ts`), including which of them
+// talk to the server. Accept, block and unblock write the contact row AND send
+// a `contact` frame, because the inbox's own accept/block list is what decides
+// whether this person's next message reaches me at all: a status changed only
+// in my database changes nothing about what arrives. Pin and mute write the row
+// and say nothing to anyone — they are this device's business, the web client
+// does not sync them, and so these two are not `async`: there is nothing to
+// wait for. Deleting a chat sends the removal, which is a `contact` frame whose
+// state is nil: the key is a stranger to my inbox again.
+//
+// What is NOT here yet: the web's `syncContact` after a change of status — the
+// envelope that tells my OWN other devices that I accepted someone. The driver
+// already plans that effect (`BatchEffect.syncContact`, and `AppModel.apply`
+// lets it pass); the sync stage is where these actions grow a second send.
+
+import Foundation
+import ObjectiveC
+import Cha7Core
+
+extension AppModel {
+    // ---------- the search field ----------
+
+    /// What the sidebar's field holds. Empty means "show everything".
+    ///
+    /// It is on the model and not in the view because the list it filters is
+    /// the model's, and because an extension cannot add a stored property: the
+    /// text lives in a box hung off the model by the Objective-C association
+    /// table, and the setter says so itself — `@Published` is not available
+    /// here, so `objectWillChange` is sent by hand.
+    var searchText: String {
+        get { searchBox.text }
+        set {
+            guard searchBox.text != newValue else { return }
+            searchBox.text = newValue
+            objectWillChange.send()
+        }
+    }
+
+    /// The chats the filter leaves standing, in the store's order.
+    ///
+    /// The filtering happens HERE, over what is loaded, because the store has
+    /// no search: `chatList` orders and limits and has nothing to say about
+    /// text. That is also what the web does — `chats.sorted.filter(hit)` is a
+    /// pass over the contacts it already has in memory.
+    var filteredChats: [Contact] { chats.filter(matchesSearch) }
+
+    /// The requests the filter leaves standing.
+    var filteredRequests: [Contact] { requests.filter(matchesSearch) }
+
+    /// The web's `hit` (ChatList.svelte:11): the name or the preview,
+    /// case-insensitive, and nothing else. The web also reads a group invite's
+    /// name here, and hides a pending invite's preview; both wait for groups.
+    func matchesSearch(_ chat: Contact) -> Bool {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return true }
+        if chat.displayName.lowercased().contains(q) { return true }
+        return chat.lastText.lowercased().contains(q)
+    }
+
+    /// The selected chat, as the sidebar sees it. The toolbar's menu needs it;
+    /// `ChatView` finds its title the same way. (The action that OPENS a chat is
+    /// `openChat(_:)` in `AppModel` — this is the one already open.)
+    var selectedChat: Contact? {
+        guard let peer = openPeer else { return nil }
+        return chats.first { $0.pub == peer } ?? requests.first { $0.pub == peer }
+    }
+
+    // ---------- the actions ----------
+
+    /// Answers a request: the chat leaves the Requests section, and the inbox
+    /// starts letting this person through.
+    func acceptRequest(pub: String) async {
+        guard var chat = storedContact(pub) else { return }
+        chat.status = .accepted
+        writeContact(chat)
+        // The web's `accept` reads the chat when it is the one on screen: what
+        // I am looking at is not unread, and the other side is told. That step
+        // is `openChat`'s, already, so it is called and not repeated here.
+        if openPeer == pub { await openChat(pub) }
+        reload()
+        await tellServer(pub: pub, state: .accepted)
+    }
+
+    /// Blocks someone: their messages stop arriving, and this chat stops
+    /// counting in the badge.
+    func blockContact(pub: String) async {
+        // The web can block a key it has never met (a blank contact, blocked),
+        // so blocking does not need the chat to exist first.
+        var chat = storedContact(pub) ?? Contact(pub: pub, name: "", status: .blocked,
+                                                 now: Date().millisSinceEpoch)
+        chat.status = .blocked
+        chat.unread = 0
+        writeContact(chat)
+        reload()
+        await tellServer(pub: pub, state: .blocked)
+    }
+
+    /// Unblocks: back to accepted, which is what the web does too — an unblock
+    /// is not a return to "waiting for an answer", it is a decision the other
+    /// way.
+    func unblockContact(pub: String) async {
+        guard var chat = storedContact(pub) else { return }
+        chat.status = .accepted
+        writeContact(chat)
+        reload()
+        await tellServer(pub: pub, state: .accepted)
+    }
+
+    /// Pins a chat to the top of the list. This device only: no frame, no sync.
+    func setPinned(pub: String, pinned: Bool) {
+        guard var chat = storedContact(pub) else { return }
+        chat.pinned = pinned
+        writeContact(chat)
+        // The row MOVES — the order is `pinned DESC, last_ts DESC` — so the
+        // list is re-read rather than patched in place.
+        reload()
+    }
+
+    /// Mutes a chat: no pop-ups, and it stops counting in the badge. This
+    /// device only; the badge itself is `unreadTotal`'s rule, not this screen's.
+    func setMuted(pub: String, muted: Bool) {
+        guard var chat = storedContact(pub) else { return }
+        chat.muted = muted
+        writeContact(chat)
+        reload()
+    }
+
+    /// Deletes a chat: its messages and its contact, and the inbox's entry for
+    /// them.
+    func deleteChat(pub: String) async {
+        let chat = storedContact(pub)
+        _ = try? store?.deleteChat(peer: pub)
+        if openPeer == pub { openPeer = nil }
+        // A blocked contact stays blocked (the web keeps the row for exactly
+        // this reason): deleting the history is not the same decision as
+        // letting someone write to me, and dropping the row here would quietly
+        // unblock them the next time they messaged. `deleteChat` took the row
+        // with the messages, so the row comes back — emptied, and still blocked
+        // on the server.
+        if let chat, chat.status == .blocked {
+            var emptied = chat
+            emptied.lastText = ""
+            emptied.lastTs = 0
+            emptied.lastOut = false
+            emptied.unread = 0
+            writeContact(emptied)
+            reload()
+            await tellServer(pub: pub, state: .blocked)
+        } else {
+            reload()
+            await tellServer(pub: pub, state: nil)
+        }
+    }
+}
+
+// ---------- the plumbing these actions share ----------
+
+/// The box the search text lives in. Not observable: the model is the one
+/// SwiftUI watches, and it is the model's setter that sends the change.
+@MainActor
+private final class SearchBox {
+    var text = ""
+}
+
+/// A stable address to hang the box off; never read, never written.
+private nonisolated(unsafe) var searchBoxKey: UInt8 = 0
+
+private extension AppModel {
+    var searchBox: SearchBox {
+        if let box = objc_getAssociatedObject(self, &searchBoxKey) as? SearchBox { return box }
+        let box = SearchBox()
+        objc_setAssociatedObject(self, &searchBoxKey, box, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return box
+    }
+
+    /// A chat as the store has it, whole. Reading it first is not a formality:
+    /// `Store.save` writes the whole row, so changing one field means having
+    /// the other ten, and a contact built from the list on screen could carry a
+    /// preview another device has already replaced.
+    func storedContact(_ pub: String) -> Contact? {
+        guard let store else { return nil }
+        return (try? store.contact(pub: pub)) ?? nil
+    }
+
+    func writeContact(_ chat: Contact) {
+        guard let store else { return }
+        _ = try? store.save(chat)
+    }
+
+    /// The one frame a contact change is, on the wire: `{t:'contact', pub,
+    /// state}`. A nil state is the removal, and the driver's own queue keeps a
+    /// frame that finds no socket, so acting while offline is not acting twice.
+    func tellServer(pub: String, state: ContactState?) async {
+        guard let driver else { return }
+        await driver.send(.contact(pub: pub, state: state))
+    }
+}

@@ -33,7 +33,13 @@ final class AppModel: ObservableObject {
     @Published var badge: Int = 0
     /// The open chat.
     @Published var openPeer: String? {
-        didSet { loadMessages() }
+        didSet {
+            loadMessages()
+            // The planner needs to know which chat is on screen: a message
+            // that arrives in it is read, not unread, and the count does not
+            // move.
+            tellDriverWhatIsOpen()
+        }
     }
     /// The messages of the open chat, oldest first.
     @Published var messages: [Message] = []
@@ -59,8 +65,14 @@ final class AppModel: ObservableObject {
 
     private(set) var store: Store?
     private(set) var driver: InboxDriver?
-    private var ring: KeyRing?
-    private var identity: Identity?
+    private(set) var ring: KeyRing?
+    private(set) var identity: Identity?
+    /// The one URLSession that serves the app.
+    private(set) var net: Net?
+    /// Where the decrypted files live.
+    private(set) var mediaStore: MediaStore?
+    /// The folder the files are in, for the screens that draw them.
+    var mediaFolder: URL? { mediaStore?.folder }
 
     /// The chat list, the requests, the badge and the open chat: one read of
     /// each, and one refresh when something arrived.
@@ -109,6 +121,14 @@ final class AppModel: ObservableObject {
         messages = page + messages
     }
 
+    /// The driver is told which chat is open: the two inputs the browser
+    /// reads from the page, and the ones that decide whether a message is
+    /// read or unread.
+    private func tellDriverWhatIsOpen() {
+        guard let driver else { return }
+        Task { await driver.setBatchInputs(active: openPeer, hidden: inBackground, autoOk: { _ in true }) }
+    }
+
     // ---------- the life of the app ----------
 
     /// Opens the database, loads (or makes) this device's identity, and starts
@@ -152,6 +172,10 @@ final class AppModel: ObservableObject {
             }
             self.origin = origin
             let deviceId = await Self.loadDeviceId(store)
+            // The network and the files: both are the app's own, and both are
+            // here from the first run.
+            self.net = Net(origin: URL(string: origin) ?? URL(string: AppModel.defaultOrigin)!)
+            self.mediaStore = try? MediaStore(folder: try MediaStore.defaultFolder())
 
             let ring = KeyRing(me: identity, store: store)
             await ring.load()
@@ -207,7 +231,14 @@ final class AppModel: ObservableObject {
                 Task { await sendReceipt(peer: peer, kind: kind, ids: [id]) }
             case .notify(let title, let body, _):
                 notify(title: title, body: body)
-            case .frame, .fetch, .deleteFile, .share, .syncContact, .p2p:
+            case .fetch(let message):
+                // The file of a message: it comes down, it is opened, and it
+                // is written to the disk.
+                Task { await fetchMedia(message) }
+            case .deleteFile(let id):
+                // A deleted message's file goes with it.
+                mediaStore?.remove(id)
+            case .frame, .share, .syncContact, .p2p:
                 break
             }
         }

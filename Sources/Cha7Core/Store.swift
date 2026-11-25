@@ -216,6 +216,23 @@ public final class Store: Sendable {
         try db.run(Self.putContact, Self.params(c))
     }
 
+    /// The messages whose file is not on this device yet: the download
+    /// queue's question, and it is a query.
+    ///
+    /// The web client answers it by walking every message it has in memory
+    /// and decoding every media record (`chats.svelte.ts`'s
+    /// `retryDownloads`); here the answer is one statement over a column that
+    /// says exactly this.
+    public func missingFiles(limit: Int = 50) throws -> [Message] {
+        var out: [Message] = []
+        try db.query("""
+            SELECT \(Self.columns) FROM messages
+            WHERE media IS NOT NULL AND have = 0
+            ORDER BY ts LIMIT ?
+            """, [.integer(Int64(limit))]) { out.append(Self.row($0)) }
+        return out
+    }
+
     // ---------- one chat ----------
 
     /// The newest `limit` messages of one chat, oldest first: the shape a chat
