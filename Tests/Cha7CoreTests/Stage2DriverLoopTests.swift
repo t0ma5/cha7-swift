@@ -362,6 +362,89 @@ final class Stage2DriverLoopTests: XCTestCase {
         XCTAssertEqual(slept.first, 500, "the first wait is the whole floor")
     }
 
+    /// The `self` frame: an envelope to my own inbox, and the server's
+    /// answer to it. The TypeScript's `sendSelf` resolves with the status
+    /// the `sent` frame carries — and with 0 when there is no answer at all
+    /// (no socket, a dead connection, or the 5 s wait running out), because
+    /// the caller falls back to HTTP on all three.
+    func testSelfFrameWaitsForTheServersStatus() async throws {
+        let server = startServer()
+        let (sock, driver, box, session) = driverFor(server)
+        await driver.setOnStatusForTests { box.append($0) }
+        let runTask = Task { await driver.run() }
+
+        // The join is the line being up: the driver says 'online' when the
+        // handshake completed (the delegate's word), and a `self` frame on
+        // a socket that is not open is dropped by the client.
+        let online = await waitStatuses(box, 2, timeout: 10)
+        XCTAssertTrue(online, "the driver never came online: \(box.snapshot())")
+
+        let env = selfEnvelope(id: Base64URL.encode(Data(repeating: 3, count: 16)))
+        let answer = Task { await driver.sendSelf(env) }
+        // The frame went out: the server saw a `self` frame with this id.
+        var sawSelf = false
+        for _ in 0..<200 {
+            if server.sentTexts().contains(where: { $0.contains("\"t\":\"self\"") && $0.contains(env.id) }) {
+                sawSelf = true
+                break
+            }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(sawSelf, "the self frame never reached the server: \(server.sentTexts())")
+        // The server answers: 202 (stored).
+        server.push(text: #"{"t":"sent","id":"\#(env.id)","s":202}"#)
+        let status = await answer.value
+        XCTAssertEqual(status, 202, "the self frame's answer was not the server's status")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        await endDriver(driver, session)
+        _ = sock
+    }
+
+    /// The same frame with NO answer: the wait runs out and the answer is
+    /// 0 — the TypeScript's "fall back to HTTP" answer, not a hang.
+    func testSelfFrameWithoutAnAnswerFallsBackToZero() async throws {
+        let server = startServer()
+        let (sock, driver, box, session) = driverFor(server)
+        await driver.setOnStatusForTests { box.append($0) }
+        let runTask = Task { await driver.run() }
+        let online = await waitStatuses(box, 2, timeout: 10)
+        XCTAssertTrue(online, "the driver never came online")
+
+        let env = selfEnvelope(id: Base64URL.encode(Data(repeating: 4, count: 16)))
+        let answer = Task { await driver.sendSelf(env) }
+        let status = await answer.value
+        XCTAssertEqual(status, 0, "an unanswered self frame must fall back to 0")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        await endDriver(driver, session)
+        _ = sock
+    }
+
+    /// An envelope to myself: enough of one to be sent (the server never
+    /// opens it — this is about the `self` frame's own answer). The id is a
+    /// real message id (16 random bytes, base64url): the decoder checks
+    /// the shape of a message id, and the answer carries the same one back.
+    private func selfEnvelope(id: String) -> Envelope {
+        Envelope(
+            v: 3,
+            id: id,
+            from: devA,
+            to: devA,
+            ts: 1_700_000_000_000,
+            k: 0,
+            ek: Base64URL.encode(Data(repeating: 7, count: 32)),
+            re: 1,
+            rk: Base64URL.encode(Data(repeating: 9, count: 32)),
+            ct: Base64URL.encode(Data(repeating: 11, count: 32)),
+            sig: Base64URL.encode(Data(repeating: 13, count: 64))
+        )
+    }
+
     // ---------- the waits (gates on counters, never naps) ----------
 
     private func waitStatuses(_ box: StatusBox, _ n: Int, timeout: TimeInterval = 25) async -> Bool {

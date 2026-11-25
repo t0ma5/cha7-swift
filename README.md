@@ -33,7 +33,7 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/Net.swift` | The one `URLSession` and the typed calls over `ApiRequest`: upload/download/POST/GET, `batched()` (the `MAX_BATCH` chunking of `api()`), and the errors that carry a status. |
 | `Sources/Cha7Core/Socket.swift` | The socket's brain, with the clock as an argument: `Backoff` (the reconnect ladder), `Liveness` (the ping/pong watchdog), `Unconfirmed` (the sent-frame ledger), `NoKeyWait`, `SocketFate` (what each close code means), and `InkClock` with `SystemClock`/`FakeClock`. |
 | `Sources/Cha7Core/InboxSocket.swift` | One connection's reader over `URLSessionWebSocketTask`: the read loop, the frame stream, the close-code mapping, the probe, and the send that ledger what must survive. No timers here — the driver owns them. `makeSession()` creates the session WITH the delegate that reports the open (the browser's `onopen`): `URLSession.delegate` is read-only once the session exists. |
-| `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, and onopen's opening move (contacts, then the deferred frames). Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
+| `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, onopen's opening move (contacts, then the deferred frames), and the `self`-frame ledger (a `self` frame waits for the server's `sent` status, and falls back to HTTP with a 0 when there is no answer). Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
 | `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
 | `Tests/Cha7CoreTests/Stage2DriverTests.swift` | The same socket on a live wire: a one-client WebSocket server on loopback (`NWListener`, a minimal RFC 6455), a real URLSession task, and every death a connection dies — every join proven by a frame the server counted, never by a nap. |
 | `Tests/Cha7CoreTests/Stage2DriverLoopTests.swift` | The driver (the owner of the REAL timers) against that server: the connect timeout, the ladder's floors as the driver actually sleeps them, a 4001 that ends `run`, stop as our own hang-up, onopen's frame order on the wire, and a poke cutting a wait short. |
@@ -47,7 +47,7 @@ bytes are proven first, against vectors the web client itself writes.
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 97 tests, every byte-exactness one driven by that file
+cd macos && swift test # 99 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -261,6 +261,14 @@ limits, checked once so a limit that drifts fails something.
   consumer would see the end and stop listening. But a socket nobody drives
   (a test, or an app that only wants one connection) has to be ended by
   hand, and a final fate ends it for good.
+- **A `self` frame has three ways to not be answered, and they are the same
+  answer.** The TypeScript's `sendSelf` resolves with the status the server's
+  `sent` frame carries — and with 0 when there is no socket, when the
+  connection dies, and when the 5 s `SELF_WAIT_MS` runs out. The caller falls
+  back to HTTP on all three, so they are one answer, and the Swift driver
+  resolves them the same way: the `sent` frame, the connection's death and
+  the timer all go through ONE `resolveSelfWait`, and whichever arrives first
+  wins (the second finds nothing to resume).
 - **`kill()` cancels; it does not write a close frame.** URLSession's
   `.cancel` and `close(with: .goingAway)` both kill the read loop, but
   `goingAway` stamps 1001 on the task, and the fate table would read the
@@ -270,8 +278,9 @@ limits, checked once so a limit that drifts fails something.
 
 ## Not here yet
 
-The `sent`-frame self ledger and the decrypt/store/ack pipeline on top of the
-driver (Stage 2 part eight), storage, media on disk, UI. The payload codec is
+The decrypt/store/ack pipeline on top of the driver (Stage 2 part eight — the
+`self`-frame ledger is in; the pipeline that opens a `msgs` frame, stores the
+batch and acks it is not), storage, media on disk, UI. The payload codec is
 in (Stage 1), and `Envelope.open`'s bytes can go straight into
 `Payload.decode`.
 `Package.swift` has no dependencies on purpose

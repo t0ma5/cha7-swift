@@ -64,6 +64,14 @@ public actor InboxDriver {
     /// The reconnect sleep's own Task, so a poke can cut it short (the
     /// TS's `clearTimeout(this.timer)`).
     private var napTask: Task<Void, Never>?
+    /// The TS's `selfWait`: the `self` frames waiting for the server's
+    /// answer, keyed by the envelope's id. Each one resolves with the
+    /// server's status (`sent`), or with 0 — the TS's "no answer, fall back
+    /// to HTTP" — when the connection dies or the wait runs out.
+    private var selfWait: [String: CheckedContinuation<Int, Never>] = [:]
+    /// `SELF_WAIT_MS` in the TypeScript: how long a `self` frame waits for
+    /// its answer before falling back to HTTP.
+    public static let selfWaitMs: Double = 5_000
     /// The one `events` consumer runs under this; `stop` bumps it so the
     /// consumer leaves its stream instead of feeding a stopped driver.
     private var loopGeneration = 0
@@ -211,6 +219,51 @@ public actor InboxDriver {
         napTask?.cancel()
     }
 
+    /// A `self` frame: one envelope to my own inbox, answered by the
+    /// server with a `sent` frame carrying the status (202: stored, 410:
+    /// the key is too old to seal to, 4xx: refused).
+    ///
+    /// The TypeScript's `sendSelf`: no socket means no answer (0), a
+    /// connection that dies means no answer (0), and no answer at all
+    /// within `SELF_WAIT_MS` means no answer (0). The three are the SAME
+    /// answer, because the caller falls back to HTTP on all three.
+    public func sendSelf(_ env: Envelope) async -> Int {
+        // `if (!ws || ws.readyState !== WebSocket.OPEN) return 0`
+        guard socket.didOpen, socket.task != nil else { return 0 }
+        let id = env.id
+        return await withCheckedContinuation { (cont: CheckedContinuation<Int, Never>) in
+            selfWait[id] = cont
+            // The wait's own timer (the TS's `setTimeout(..., SELF_WAIT_MS)`):
+            // an unanswered `self` frame falls back to HTTP instead of
+            // waiting forever.
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(Self.selfWaitMs * 1_000_000))
+                await self?.selfTimedOut(id)
+            }
+            socket.send(.selfEnvelope(env))
+        }
+    }
+
+    /// The `sent` frame arrived: this envelope's status.
+    private func resolveSelfWait(_ id: String, _ status: Int) {
+        guard let cont = selfWait.removeValue(forKey: id) else { return }
+        cont.resume(returning: status)
+    }
+
+    /// The wait ran out (or the answer came first): whoever answers FIRST
+    /// wins, and the second one finds nothing to resume.
+    private func selfTimedOut(_ id: String) {
+        resolveSelfWait(id, 0)
+    }
+
+    /// The connection died: every pending `self` frame falls back to HTTP
+    /// (the TS's `for (const done of this.selfWait.values()) done(0)`).
+    private func failAllSelfWaits() {
+        let pending = selfWait
+        selfWait.removeAll()
+        for (_, cont) in pending { cont.resume(returning: 0) }
+    }
+
     /// The frame goes out if the socket is up; a frame worth keeping that
     /// finds no socket joins the deferred queue (`sendFrame`'s two branches,
     /// one rule each).
@@ -235,6 +288,9 @@ public actor InboxDriver {
         generation += 1
         socket.connectionDied()
         socket.kill()
+        // The TS's `replace` answers every pending `self` frame with 0:
+        // the socket it was waiting on is gone.
+        failAllSelfWaits()
         if now {
             reconnectNow = true
             backoff.reset()
@@ -335,6 +391,8 @@ public actor InboxDriver {
     /// once, whatever killed the socket (the server, our own hang-up, or
     /// the connect timeout).
     private func reportClose(_ code: Int) {
+        // The TS's `onclose`: every pending `self` frame falls back to HTTP.
+        failAllSelfWaits()
         switch SocketFate.fromCloseCode(code) {
         case .removed:
             ended = true
@@ -454,6 +512,11 @@ public actor InboxDriver {
             if case .hello = frame {
                 socket.helloAt = clock.monotonicNowMs
                 onHello?(frame)
+            }
+            // The `sent` frame: the server's answer to a `self` frame, with
+            // the status it gave (202 stored, 410 the key is too old, ...).
+            if case .sent(let id, let status) = frame {
+                resolveSelfWait(id, status)
             }
         }
     }
