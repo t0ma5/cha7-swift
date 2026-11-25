@@ -385,7 +385,11 @@ final class Stage2IntakeTests: XCTestCase {
         let store = try Store(path: ":memory:")
         let me = try Identity(seed: seedA)
         let origin = "http://127.0.0.1:\(server.boundPort)"
-        let sock = InboxSocket(me: me, origin: origin, deviceId: devA, random: { 0 })
+        // The clock of the fixture: the driver decides what a batch may keep
+        // with it (the retention rule), and a message of 2023 would be too old
+        // for a device whose clock says 2026.
+        let sock = InboxSocket(me: me, origin: origin, deviceId: devA,
+                               clock: FakeClock(monotonic: 1_000, wall: now), random: { 0 })
         let cfg = URLSessionConfiguration.ephemeral
         cfg.waitsForConnectivity = false
         cfg.urlCache = nil

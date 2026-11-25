@@ -56,9 +56,13 @@ Two contracts, and they are not the same one:
 | `Sources/CSQLite/` | A systemLibrary module map for the system's SQLite (`libsqlite3`, which Apple ships with macOS and iOS). The storage layer's only dependency, and it costs nothing to install. SwiftPM wants the `module.modulemap` at the target's root, not under `include/`. |
 | `Sources/Cha7Core/SQLite.swift` | The binding, with no GRDB and no Codable: `Db` (one open file: WAL, a lock instead of an actor, migrations by `user_version`), `Runner` (what a transaction's body writes with, so nothing interleaves), `Row` (read the column you want; a 4 MB BLOB stays where it is until the screen asks), `SQLValue`, and the prepared-statement cache that makes "one statement per kind of write" true. |
 | `Sources/Cha7Core/Rows.swift` | The web client's row types as Swift types: `Message`, `Contact`, `MediaMeta`, `OnceInfo`, the statuses — field for field, with the unit each carries (`dur` is seconds, every other time is ms). This is the file that makes the fields into columns, and it is where the three clocks are spelled out: `ts` (where the message sits in the chat), `sts` (the sender's claim), `rcv` (this device's clock). |
+| `Sources/Cha7Core/Text.swift` | The text of a message: links, `code`, `*bold*` / `_italic_` / ~strike~ — the port of `web/src/lib/text.ts`. The UI needs it to draw a message, and the DATABASE needs it, because a chat's one-line preview is the plain text of its newest message and that is a stored field. Every length is in UTF-16 code units, because that is what JavaScript counts, and the anchors are `\A`/`\z` because ICU's `^`/`$` follow the search region and JavaScript's do not. |
+| `Sources/Cha7Core/Batch.swift` | The batch planner: what a frame of received messages does, in order — the port of `web/src/lib/batch.ts` and of the transaction around it. The decisions are the web's (the rows, the previews, the unread counts, the receipts, the windows, the dedupe, the `wait` rule); the storage is ours: the rules read and write through the transaction's own connection, so a rule sees what the rules before it wrote, and a change is one statement instead of a rewritten Map. |
 | `Sources/Cha7Core/Store.swift` | The app's database. The web client's object stores (`web/src/lib/db.ts`) as tables: `kv` (where the keyring lives), `seen` (every message id ever received, so a replay never doubles a message), `messages` keyed `(peer, id)` with the `byPeerTs` index, and `contacts` — the chat list. Reads are the web client's (`listMessages`, `listMessagesBefore` with a `{ts, id}` cursor), and the chat list is a query: `chatList`, `requestList`, `unreadTotal`. It is both the `KeyStore` the keyring reads and the `IncomingStore` the driver writes to — one file, two uses. Media is NOT here: photos and audio are files on disk, and `have` is the column that says whether one is. |
 | `Tests/Cha7CoreTests/Stage2DbTests.swift` | The binding: every kind of column in and out, NULL vs empty, a 100 KB blob byte for byte, a batch that fails halfway leaving nothing behind, a statement run 500 times keeping its own bindings, migrations that only run when the file is behind, and 10 000 messages landing in one transaction (measured: 36 ms). |
 | `Tests/Cha7CoreTests/Stage2StoreTests.swift` | The store's rules: a batch answered item by item, a replayed id acked and written once, a chat's messages newest-first, an unreadable payload keeping its row without a body, a refused batch answering `failed` for all of it (so it comes again), the keys' JSON coming back key-for-key, and a chain written by one keyring read by another over the same file. |
+| `Tests/Cha7CoreTests/Stage2BatchTests.swift` | The planner's rules, read back from the database: the dedupe (one message, one receipt), the preview and the unread count, the chat on screen (read) against the app in the background (unread, and a pop-up), a stranger (a request, no receipt, nothing said), a blocked contact (nothing at all), a receipt that only moves forward, an edit and a delete inside and outside their windows, a reaction stored and taken back, a message of a newer app (waiting only for someone trusted, for a few days, twenty per sender), a replay older than the retention, a hello with one of my own invites, and what another device of mine did (a read, a message, a sync). |
+| `Tests/Cha7CoreTests/Stage2TextTests.swift` | The text of a message, against the web client's own vectors: the plain text of a chat-list line and the runs a bubble is drawn with. |
 | `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
 | `Tests/Cha7CoreTests/Stage2DriverTests.swift` | The same socket on a live wire: a one-client WebSocket server on loopback (`NWListener`, a minimal RFC 6455), a real URLSession task, and every death a connection dies — every join proven by a frame the server counted, never by a nap. |
 | `Tests/Cha7CoreTests/Stage2IntakeTests.swift` | The decrypt/store/ack pipeline against the live wire: a message this app sealed to itself arrives, is opened, stored and acked (with the server's seq); one for somebody else is acked but not stored; one the store could not keep is NOT acked, so it comes again. The keys over the wire: the hello makes a device with no chain publish one, and the server's answer confirms it. And the send out: a message to myself goes over the socket as a `self` frame and the server's `sent` status is the send's answer; an empty message never leaves the device. |
@@ -74,7 +78,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 148 tests, every byte-exactness one driven by that file
+cd macos && swift test # 194 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -102,7 +106,7 @@ bytes.
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
-| 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), and the app's rows with the chat list |
+| 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), and the batch planner |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
@@ -131,7 +135,10 @@ tests pin what the real Task.sleep'd schedule looks like on a live wire.
 And the store has no section of its own: the web client's IndexedDB is not a
 byte format, so what is pinned there is the rules on top of it — the `seen`
 dedupe, one batch one answer, and the keys' JSON coming back key-for-key
-through the port's own serializer.
+through the port's own serializer. The text of a message does have one
+(`text`): the plain text of a chat-list line and the runs a bubble is drawn
+with, because the preview is a stored field and two clients that disagree on a
+marker write two different previews for the same chat.
 
 `Stage 4`: `scrypt` (three rows; the backup file is the only thing that wants
 it, and a Swift scrypt is a day of work, not an hour).
@@ -384,6 +391,32 @@ limits, checked once so a limit that drifts fails something.
   cached prepared statement survives the `ALTER` and answers `no such table`
   after the `DROP` — which is why migrations run before the app's own
   statements get made.)
+- **ICU's anchors follow the search region; JavaScript's do not.** `^` (and
+  `\A`) match at the beginning of the REGION in ICU, and JavaScript's `^`
+  matches at the beginning of the STRING whatever `lastIndex` says. The web
+  client matches its marker pattern against the remainder of the text after
+  every pair it finds, so `^` means "the start of that remainder". Search a
+  region that starts at `from` and "**a*" becomes a bold pair where the web
+  client leaves it plain. The port searches the whole string and skips the
+  matches before `from` — measured, not guessed (`\A` in a region at 1 matched
+  at 1).
+- **JavaScript's `\s` and `\b` are not ICU's.** JavaScript's `\s` includes
+  U+00A0 and U+FEFF; ICU's does not, so a non-breaking space before a marker
+  would bold a message here and not there. And JavaScript's `\b` counts only
+  ASCII letters as word characters, so "éhttps://x.com" is a link in the web
+  client and ICU's `\b` says it is not. The whitespace class is written out
+  in full, and the URL's `\b` is a lookbehind over the ASCII set.
+- **A preview is cut at 120 UTF-16 units, not 120 characters.** JavaScript's
+  `slice` counts code units, so an emoji is two of them; Swift's `count`
+  counts grapheme clusters and would be one. `NSString` counts the same
+  units JavaScript does, which is why the text port is written in `NSString`
+  and `NSRange` and not in `String` indices.
+- **A fixture with a clock of its own.** The planner drops a message older
+  than the retention (the web's rule), and the driver reads its clock from the
+  socket. A fixture whose envelope is stamped in 2023 and a device whose clock
+  says 2026 is a message the server would never send again — so the test that
+  wants it stored has to give the driver that clock (`FakeClock`), the way the
+  store's tests give the batch theirs.
 - **A fixture the wire's validators reject is not a test.** A blob id of 24
   characters instead of 22 makes the payload `.invalid`: the store wrote the
   row (it is handed the object, and it does not revalidate), and
@@ -392,16 +425,25 @@ limits, checked once so a limit that drifts fails something.
 
 ## Not here yet
 
-Media on disk, the app layer over the store (the batch planner: the contact's
-preview and unread count, the `wait` rule that leaves a message from a trusted
-contact on the server for a newer app — `web/src/lib/batch.ts`), and the UI. The
-store itself is in: the driver's `IncomingStore` and the keyring's `KeyStore` are
-one SQLite file, and the payload codec is in since Stage 1, so `Envelope.open`'s
-bytes go straight into `Payload.decode` and into the `body` column. Nothing
-writes a `contacts` row yet — the chat list can be read the moment the planner
-starts writing it, and the planner is the next thing. The keyring's follow-ups
-(`keys.sync` to the other devices, `topUp`) and the HTTP fallback for sends are
-also still out.
+Media on disk, the UI, and the group chats.
+
+The planner is in (`Batch.swift`): the contact's preview and unread count, the
+receipts, the edits and deletes with their windows, the dedupe, and the `wait`
+rule that leaves a message from a trusted contact on the server for a newer app
+(`web/src/lib/batch.ts`). The store is in: the driver's `IncomingStore` and the
+keyring's `KeyStore` are one SQLite file, and the payload codec has been in
+since Stage 1, so `Envelope.open`'s bytes go straight into `Payload.decode` and
+into the `body` column.
+
+What the planner does NOT do yet is the groups: a group's payload (a state, a
+join, a leave) is acknowledged and dropped, because there is nowhere to put a
+group yet — the `contacts` table has no group column. A sync about a group
+lands as an ordinary chat until the group port lands, since a group's id has
+the same shape as a key and nothing here can tell them apart.
+
+Also still out: the media on disk (the files a message's `have` column talks
+about), the app layer over the store (the UI), the keyring's follow-ups
+(`keys.sync` to the other devices, `topUp`) and the HTTP fallback for sends.
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
 the only three things CryptoKit does not give us, and two of the three are in

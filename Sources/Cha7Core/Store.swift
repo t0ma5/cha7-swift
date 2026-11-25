@@ -49,6 +49,11 @@ public struct ChatCursor: Sendable, Equatable {
 public final class Store: Sendable {
     public let db: Db
 
+    /// The unknown messages of each sender that are waiting on the server (the
+    /// web's `unknownIds`): it is a property of this session's inbox, not of
+    /// the chat, so it is not in the database.
+    let unknownIds = UnknownIds()
+
     /// The schema, one step per version. A step only runs when the file is
     /// behind it, so this is safe to call on every launch; one step is one
     /// transaction, so a file that fails halfway is still the file it was.
@@ -381,7 +386,7 @@ public final class Store: Sendable {
         static let edited = 15, deleted = 16, starred = 17, fwd = 18, reactMe = 19, reactThem = 20
     }
 
-    private static func row(_ r: Row) -> Message {
+    static func row(_ r: Row) -> Message {
         var media: MediaMeta?
         if let text = r.text(Column.media), let json = JSONValue.tryParse(text) {
             media = MediaMeta.parse(json)
@@ -411,7 +416,7 @@ public final class Store: Sendable {
         )
     }
 
-    private static func contact(_ r: Row) -> Contact {
+    static func contact(_ r: Row) -> Contact {
         Contact(pub: r.text(0) ?? "", name: r.text(1) ?? "", alias: r.text(2) ?? "",
                 status: ContactStatus(rawValue: r.text(3) ?? "") ?? .request,
                 added: r.double(4), lastTs: r.double(5), lastText: r.text(6) ?? "",
@@ -497,97 +502,50 @@ extension Store: IncomingStore {
     /// The whole frame in ONE transaction, like the web client's `batchTx`
     /// (`db.ts:609`), and answered item by item.
     ///
-    /// What it keeps is what the web client's planner keeps for the chat itself:
-    /// a `text` or a `media` message becomes a row, and everything else this app
-    /// understands leaves only the memory of having arrived. An unknown payload
-    /// type leaves with nothing at all (`batch.ts:348`): a row would say
-    /// "a message", and the web client would rather show nothing than an empty
-    /// bubble.
+    /// What it decides is the planner's (`Batch.swift`), and the rules are the
+    /// web client's: the same rows, the same previews, the same unread counts,
+    /// the same receipts, the same windows. What is not the web client's is
+    /// the storage: the web client loads every contact and every message of a
+    /// chat into a Map and writes the Maps back; this one asks for the rows a
+    /// batch needs and writes one statement per change.
     ///
-    /// This is the driver's seam, not the app's plan. The planner that replaces
-    /// it (`planBatch`) adds what the web client does in the same transaction —
-    /// the contact's preview and unread count, the receipt to send back — and it
-    /// answers `wait` for a payload this app cannot read, which needs to know
-    /// who sent it and this writer cannot.
-    public func store(_ items: [Incoming]) async -> [Taken] {
-        if items.isEmpty { return [] }
-        if let answers = try? write(items, now: Date().millisSinceEpoch) { return answers }
-        // The web client's `receiveBatch` (`chats.svelte.ts:636`): a frame the
-        // database refuses goes in again one by one, because the ninety-nine
-        // good messages next to a bad one are not its fault. Each item that
-        // still fails is `failed` on its own — no ack, so the server sends it
-        // again.
-        return items.map { item in (try? write([item], now: Date().millisSinceEpoch)) != nil ? .done : .failed }
+    /// A frame the database refuses goes in again one by one, because the
+    /// ninety-nine good messages next to a bad one are not its fault. Each
+    /// item that still fails is `failed` on its own - no ack, so the server
+    /// sends it again (`chats.svelte.ts:636`).
+    public func store(_ items: [Incoming], ctx: BatchCtx) async -> BatchResult {
+        if items.isEmpty { return BatchResult(taken: []) }
+        if let answer = try? plan(items, ctx: ctx) { return answer }
+        var taken: [Taken] = []
+        var effects: [BatchEffect] = []
+        for item in items {
+            if let answer = try? plan([item], ctx: ctx) {
+                taken.append(answer.taken.first ?? .failed)
+                effects.append(contentsOf: answer.effects)
+            } else {
+                taken.append(.failed)
+            }
+        }
+        return BatchResult(taken: taken, effects: effects)
+    }
+
+    /// The batch, with nothing but a clock: what the tests use.
+    ///
+    /// The full context is `store(_:ctx:)`: the app's version knows which chat
+    /// is open and whether the app is in the background, and those two decide
+    /// what a message is (`seen` against `received`) and whether the unread
+    /// count moves.
+    public func store(_ items: [Incoming], now: Double = Date().millisSinceEpoch) async -> [Taken] {
+        let answer = await store(items, ctx: BatchCtx(me: "", now: now))
+        return answer.taken
     }
 
     /// One transaction: the whole batch, or nothing.
-    private func write(_ items: [Incoming], now: Double) throws -> [Taken] {
+    private func plan(_ items: [Incoming], ctx: BatchCtx) throws -> BatchResult {
         try db.transaction { w in
-            var out: [Taken] = []
-            for item in items {
-                guard let m = Self.delivery(item, now: now) else {
-                    out.append(.done)
-                    continue
-                }
-                // The dedupe and the marker in one statement: `INSERT OR IGNORE`
-                // answers whether this (sender, id) was here before by the rows
-                // it changed. The web client needs both a lookup and a Set of
-                // its own, because IndexedDB has nothing like this. A replay —
-                // inside this frame or three reconnects later — is acked and
-                // writes nothing, which is also what the web client does with
-                // it: no second row, and no second receipt.
-                let arrived = try w.run("INSERT OR IGNORE INTO seen (peer, id, at) VALUES (?, ?, ?)",
-                                        [.text(item.from), .text(item.id), .real(now)])
-                if arrived == 0 {
-                    out.append(.done)
-                    continue
-                }
-                // The payload travels with the row: the columns are what a list
-                // draws, and this is what a screen opens when it wants the
-                // message itself.
-                try Self.put(w, m, body: item.payload.map { $0.jsonString() })
-                out.append(.done)
-            }
-            return out
-        }
-    }
-
-    /// What a delivery becomes: a row, or nothing at all.
-    ///
-    /// The clocks are the web client's (`batch.ts:414`): the chat's order is
-    /// `min(the server's stamp, my clock now)` — a sender cannot backdate a
-    /// message into the past, and a device that was away places the messages
-    /// that waited for it where they belong, not all at the bottom. The
-    /// sender's own clock is kept as the claim it is.
-    ///
-    /// Two things a delivery cannot say, and so this writer cannot know: who
-    /// `me` is (a message of this device's own account would land here as
-    /// somebody else's), and whether the chat is on screen (which decides
-    /// `seen` against `received`, and whether the unread count moves). Both are
-    /// the planner's.
-    static func delivery(_ item: Incoming, now: Double) -> Message? {
-        let ts = min(item.at, now)
-        guard let payload = item.payload else { return nil }
-        switch payload {
-        case .text(let p):
-            return Message(peer: item.from, id: item.id, out: false, ts: ts, sts: item.ts, rcv: now,
-                           status: .received, type: "text", kind: .text, text: p.text, reply: p.reply,
-                           once: p.once == true ? OnceInfo(st: .closed, k: OnceInfo.kind(of: .text, fname: nil)) : nil,
-                           fwd: p.fwd == true)
-        case .media(let p):
-            let kind = MessageKind(rawValue: p.kind.rawValue)
-            return Message(peer: item.from, id: item.id, out: false, ts: ts, sts: item.ts, rcv: now,
-                           status: .received, type: "media", kind: kind, text: p.caption ?? "",
-                           media: MediaMeta(p), reply: p.reply,
-                           once: p.once == true
-                                ? OnceInfo(st: .closed, k: OnceInfo.kind(of: kind ?? .text, fname: p.fname)) : nil,
-                           fwd: p.fwd == true)
-        default:
-            // edit, delete, react, receipt, sync, hello, p2p: the web client
-            // changes a row it already has, or sends something back, and that is
-            // the planner's work. Not this writer's, and acked either way: the
-            // server has done its job.
-            return nil
+            let planner = BatchPlanner(w, ctx: ctx, unknown: unknownIds)
+            let taken = try planner.run(items)
+            return BatchResult(taken: taken, effects: planner.plannedEffects)
         }
     }
 }

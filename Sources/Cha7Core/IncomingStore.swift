@@ -48,7 +48,9 @@ public enum Taken: String, Sendable, Equatable {
 /// or 1 live one). It must resolve once they are safely stored, with what
 /// became of each; a rejection counts as `failed` for all of them.
 public protocol IncomingStore: Sendable {
-    func store(_ items: [Incoming]) async -> [Taken]
+    /// The batch, stored. The answer per message, and what is left to do
+    /// outside the database (a receipt to send, a file to fetch, a pop-up).
+    func store(_ items: [Incoming], ctx: BatchCtx) async -> BatchResult
 }
 
 /// The store of the tests (and of an app that does not persist anything):
@@ -64,7 +66,7 @@ public actor MemoryIncomingStore: IncomingStore {
         self.answers = answers
     }
 
-    public func store(_ items: [Incoming]) async -> [Taken] {
+    public func store(_ items: [Incoming], ctx: BatchCtx) async -> BatchResult {
         batches += 1
         let taken = items.enumerated().map { index, _ in
             index < answers.count ? answers[index] : .done
@@ -72,7 +74,7 @@ public actor MemoryIncomingStore: IncomingStore {
         for (index, item) in items.enumerated() where taken[index] == .done {
             stored.append(item)
         }
-        return taken
+        return BatchResult(taken: taken)
     }
 
     /// Everything that was stored.

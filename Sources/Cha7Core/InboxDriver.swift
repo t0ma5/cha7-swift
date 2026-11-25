@@ -115,6 +115,14 @@ public actor InboxDriver {
     private var leftWaiting = false
     /// The account has no other device (the last hello said so).
     private var alone = false
+    /// The open chat, or nil: what the app is showing.
+    private var activeChat: String?
+    /// The app is in the background (the web's `document.hidden`).
+    private var appHidden = false
+    /// May this photo/audio download without a tap?
+    private var autoDownload: (@Sendable (MediaMeta) -> Bool)?
+    /// What the planner decided outside the database.
+    private var onEffects: (@Sendable ([BatchEffect]) -> Void)?
 
     /// The driver owns the inbox's session: the socket makes it (with the
     /// delegate that reports the open — a session without it could never say
@@ -137,6 +145,24 @@ public actor InboxDriver {
     public var keyState: KeyState? { keyStateValue }
     public func setIncomingStore(_ store: IncomingStore) { incomingStore = store }
     public func setContactsFrameForTests(_ f: @escaping @Sendable () async -> ClientFrame?) { contactsFrame = f }
+
+    /// What the planner needs that only the app knows: which chat is on
+    /// screen, whether the app is in the background, and whether a file may
+    /// download without a tap.
+    ///
+    /// These are the two browser inputs the web client reads from the page
+    /// (`document.hidden` and the open chat). Here they are what the app says:
+    /// `scenePhase` and the window that is on top.
+    public func setBatchInputs(active: String?, hidden: Bool,
+                              autoOk: @escaping @Sendable (MediaMeta) -> Bool = { _ in false }) {
+        activeChat = active
+        appHidden = hidden
+        autoDownload = autoOk
+    }
+
+    /// What the planner decided outside the database: a receipt to send, a
+    /// file to fetch, a pop-up to show. The app says what to do with each.
+    public func setOnEffects(_ hook: @escaping @Sendable ([BatchEffect]) -> Void) { onEffects = hook }
 
     // ---------- the public life of the driver ----------
 
@@ -846,10 +872,16 @@ public actor InboxDriver {
         }
         // One transaction for the whole batch.
         if !items.isEmpty {
-            let taken = await store.store(items)
-            for (i, slot) in slots.enumerated() where i < taken.count && taken[i] == .done {
+            let ctx = BatchCtx(me: socket.me.publicKeyB64, now: now,
+                                active: activeChat, hidden: appHidden,
+                                autoOk: autoDownload ?? { _ in false })
+            let answer = await store.store(items, ctx: ctx)
+            for (i, slot) in slots.enumerated() where i < answer.taken.count && answer.taken[i] == .done {
                 acks[slot.n] = slot.key
             }
+            // What the planner decided outside the database: a receipt to send,
+            // a file to fetch, a pop-up. The app does them.
+            if !answer.effects.isEmpty { onEffects?(answer.effects) }
         }
         // Only what is stored (or junk) is acked: one frame for the whole
         // batch.

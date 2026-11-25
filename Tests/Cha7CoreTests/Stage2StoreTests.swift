@@ -35,9 +35,14 @@ final class Stage2StoreTests: XCTestCase {
         return try Store(path: url.path)
     }
 
+    /// A message as it arrives: the times are relative to the test's clock and
+    /// in the past, because the server's stamp is what orders the chat and it
+    /// is always older than this device's clock.
     private func message(_ id: String, from peer: String = "peerA", ts: Double = 1, at: Double? = nil,
                          text: String = "hi") -> Incoming {
-        Incoming(id: id, from: peer, ts: ts, at: at ?? ts + 1, payload: .text(.init(text: text, name: "me")))
+        let stamp = at ?? ts
+        return Incoming(id: id, from: peer, ts: now - 1000 + ts, at: now - 1000 + stamp,
+                        payload: .text(.init(text: text, name: "me")))
     }
 
     /// A real-shaped blob: 22 base64url chars of id, 43 of key, 22 of nonce.
@@ -65,7 +70,7 @@ final class Stage2StoreTests: XCTestCase {
     /// appends to, like the web client's `listMessages`.
     func testAFrameBecomesRowsAndAnAnswerForEachItem() async throws {
         let store = try Store(path: ":memory:")
-        let taken = await store.store([message("m1", ts: 10), message("m2", ts: 20), message("m3", ts: 30)])
+        let taken = await store.store([message("m1", ts: 10), message("m2", ts: 20), message("m3", ts: 30)], now: now)
         XCTAssertEqual(taken, [.done, .done, .done])
         XCTAssertEqual(try store.messageCount(peer: "peerA"), 3)
 
@@ -87,11 +92,11 @@ final class Stage2StoreTests: XCTestCase {
     /// and written once — the server's replay never doubles a message.
     func testAReplayedMessageIsAckedButNotWrittenTwice() async throws {
         let store = try Store(path: ":memory:")
-        _ = await store.store([message("dup", ts: 5)])
-        let again = await store.store([message("dup", ts: 5), message("fresh", ts: 6)])
+        _ = await store.store([message("dup", ts: 5)], now: now)
+        let again = await store.store([message("dup", ts: 5), message("fresh", ts: 6)], now: now)
         XCTAssertEqual(again, [.done, .done])
         // And inside one frame, the same id twice is still one message.
-        let inside = await store.store([message("dup", ts: 5), message("dup", ts: 5)])
+        let inside = await store.store([message("dup", ts: 5), message("dup", ts: 5)], now: now)
         XCTAssertEqual(inside, [.done, .done])
 
         XCTAssertEqual(try store.messageCount(peer: "peerA"), 2)
@@ -102,7 +107,7 @@ final class Stage2StoreTests: XCTestCase {
     /// Two senders are two chats: the same id in both is two messages.
     func testTheSameIdFromTwoSendersIsTwoMessages() async throws {
         let store = try Store(path: ":memory:")
-        _ = await store.store([message("same", from: "alice"), message("same", from: "bob")])
+        _ = await store.store([message("same", from: "alice"), message("same", from: "bob")], now: now)
         XCTAssertEqual(try store.messageCount(peer: "alice"), 1)
         XCTAssertEqual(try store.messageCount(peer: "bob"), 1)
         XCTAssertEqual(try store.listMessages(peer: "alice", limit: 5).first?.peer, "alice")
@@ -114,41 +119,51 @@ final class Stage2StoreTests: XCTestCase {
     /// either waited on the server for an update or was dropped with an ack.
     func testAMessageFromANewerAppIsAckedAndLeftOut() async throws {
         let store = try Store(path: ":memory:")
-        let unknown = Incoming(id: "u1", from: "peerA", ts: 1, at: 2, payload: nil)
-        let answers = await store.store([unknown])
+        let unknown = Incoming(id: "u1", from: "peerA", ts: now - 999, at: now - 998, payload: nil)
+        let answers = await store.store([unknown], now: now)
         XCTAssertEqual(answers, [.done])
         XCTAssertEqual(try store.messageCount(peer: "peerA"), 0)
         XCTAssertFalse(try store.hasSeen(peer: "peerA", id: "u1"))
     }
 
     /// Something that is not a bubble — a receipt, an edit, a hello — leaves
-    /// only the memory of having arrived. This writer does not apply them (that
-    /// is the planner's work), and it acks them: the server has done its job.
+    /// only the memory of having arrived: it changes rows that are already here
+    /// (and there are none), and it is acked either way: the server has done
+    /// its job.
     func testSomethingThatIsNotABubbleIsAckedWithoutARow() async throws {
         let store = try Store(path: ":memory:")
-        let receipt = Incoming(id: "r1", from: "peerA", ts: 1, at: 2,
+        let receipt = Incoming(id: "r1", from: "peerA", ts: now - 999, at: now - 998,
                                payload: .receipt(.init(kind: .delivered, ids: ["x"])))
-        let acked = await store.store([receipt])
+        let acked = await store.store([receipt], now: now)
         XCTAssertEqual(acked, [.done])
         XCTAssertEqual(try store.messageCount(peer: "peerA"), 0)
         // A photo, next to it, is a bubble and is kept.
-        _ = await store.store([Incoming(id: "p1", from: "peerA", ts: 1, at: 2, payload: photo())])
+        _ = await store.store([Incoming(id: "p1", from: "peerA", ts: now - 999, at: now - 998, payload: photo())], now: now)
         XCTAssertEqual(try store.listMessages(peer: "peerA", limit: 5).map(\.id), ["p1"])
     }
 
     /// The three clocks, and which one orders the chat (`batch.ts:414`): the
     /// server's stamp, cut off at this device's clock. A sender's claim does not
     /// move a message, and a stamp from the future cannot put one after now.
-    func testTheChatOrderIsTheServersStampCutAtMyClock() throws {
-        let item = Incoming(id: "x", from: "peerA", ts: 900, at: 500, payload: .text(.init(text: "hi", name: "me")))
-        let mine = try XCTUnwrap(Store.delivery(item, now: 1_000))
-        XCTAssertEqual(mine.ts, 500, "the chat is ordered by where it arrived at the server")
-        XCTAssertEqual(mine.sts, 900, "the sender's clock is kept as the claim it is")
-        XCTAssertEqual(mine.rcv, 1_000)
+    func testTheChatOrderIsTheServersStampCutAtMyClock() async throws {
+        let store = try Store(path: ":memory:")
+        // The server stamped it a moment ago; the sender's own clock runs ahead
+        // of mine, and that claim never moves the message.
+        let item = Incoming(id: "x", from: "peerA", ts: now + 10_000, at: now - 5,
+                            payload: .text(.init(text: "hi", name: "me")))
+        let answer = await store.store([item], ctx: BatchCtx(me: "me", now: now))
+        XCTAssertEqual(answer.taken, [.done])
+        let row = try XCTUnwrap(try store.message(peer: "peerA", id: "x"))
+        XCTAssertEqual(row.ts, now - 5, "the chat is ordered by where it arrived at the server")
+        XCTAssertEqual(row.sts, now + 10_000, "the sender's clock is kept as the claim it is")
+        XCTAssertEqual(row.rcv, now)
 
-        let future = Incoming(id: "y", from: "peerA", ts: 1, at: 5_000,
-                              payload: .text(.init(text: "hi", name: "me")))
-        XCTAssertEqual(try XCTUnwrap(Store.delivery(future, now: 1_000)).ts, 1_000)
+        // And a stamp from the future cannot put a message after now.
+        let ahead = Incoming(id: "y", from: "peerA", ts: now + 10_000, at: now + 5_000,
+                             payload: .text(.init(text: "hi", name: "me")))
+        _ = await store.store([ahead], ctx: BatchCtx(me: "me", now: now))
+        let later = try XCTUnwrap(try store.message(peer: "peerA", id: "y"))
+        XCTAssertEqual(later.ts, now)
     }
 
     /// Two messages in one millisecond have an order (the id), and a page that
@@ -156,15 +171,15 @@ final class Stage2StoreTests: XCTestCase {
     /// (`db.ts:409-428`).
     func testTwoMessagesInOneMillisecondHaveAnOrderAndAPage() async throws {
         let store = try Store(path: ":memory:")
-        _ = await store.store([message("b", ts: 3), message("a", ts: 4, at: 5), message("c", ts: 4, at: 5)])
+        _ = await store.store([message("b", ts: 3), message("a", ts: 4, at: 5), message("c", ts: 4, at: 5)], now: now)
         let all = try store.listMessages(peer: "peerA", limit: 10)
         XCTAssertEqual(all.map(\.id), ["b", "a", "c"])
 
-        let beforeC = try store.listMessagesBefore(peer: "peerA", cursor: ChatCursor(ts: 5, id: "c"))
+        let beforeC = try store.listMessagesBefore(peer: "peerA", cursor: ChatCursor(ts: now - 995, id: "c"))
         XCTAssertEqual(beforeC.map(\.id), ["b", "a"], "the cursor's row and its later twins stay out")
-        let beforeA = try store.listMessagesBefore(peer: "peerA", cursor: ChatCursor(ts: 5, id: "a"))
+        let beforeA = try store.listMessagesBefore(peer: "peerA", cursor: ChatCursor(ts: now - 995, id: "a"))
         XCTAssertEqual(beforeA.map(\.id), ["b"])
-        let afterA = try store.listMessagesNewerThan(peer: "peerA", cursor: ChatCursor(ts: 5, id: "a"))
+        let afterA = try store.listMessagesNewerThan(peer: "peerA", cursor: ChatCursor(ts: now - 995, id: "a"))
         XCTAssertEqual(afterA.map(\.id), ["c"])
     }
 
@@ -179,7 +194,7 @@ final class Stage2StoreTests: XCTestCase {
             CREATE TRIGGER no_second BEFORE INSERT ON messages
             BEGIN SELECT CASE WHEN NEW.id = 'm2' THEN RAISE(ABORT, 'not m2') END; END
             """)
-        let taken = await store.store([message("m1", ts: 1), message("m2", ts: 2), message("m3", ts: 3)])
+        let taken = await store.store([message("m1", ts: 1), message("m2", ts: 2), message("m3", ts: 3)], now: now)
         XCTAssertEqual(taken, [.done, .failed, .done])
         XCTAssertEqual(try store.listMessages(peer: "peerA", limit: 5).map(\.id), ["m1", "m3"])
         XCTAssertTrue(try store.hasSeen(peer: "peerA", id: "m1"))
@@ -192,9 +207,9 @@ final class Stage2StoreTests: XCTestCase {
     /// server to be sent again.
     func testABatchTheDatabaseRefusesIsNotAcked() async throws {
         let store = try Store(path: ":memory:")
-        _ = await store.store([message("kept")])
+        _ = await store.store([message("kept")], now: now)
         try store.db.exec("DROP TABLE messages")
-        let taken = await store.store([message("lost1"), message("lost2")])
+        let taken = await store.store([message("lost1"), message("lost2")], now: now)
         XCTAssertEqual(taken, [.failed, .failed])
     }
 
@@ -202,7 +217,7 @@ final class Stage2StoreTests: XCTestCase {
     /// again after a deleted chat must not look new (`db.ts:207`).
     func testDeletingAChatKeepsTheMemoryOfHavingReceived() async throws {
         let store = try Store(path: ":memory:")
-        _ = await store.store([message("gone", ts: 1), message("kept", ts: 2)])
+        _ = await store.store([message("gone", ts: 1), message("kept", ts: 2)], now: now)
         try store.save(Contact(pub: "peerA", name: "Ann", status: .accepted, added: 10, lastTs: 20, unread: 2))
         XCTAssertEqual(try store.deleteChat(peer: "peerA"), 2)
         XCTAssertEqual(try store.messageCount(peer: "peerA"), 0)
@@ -211,7 +226,7 @@ final class Stage2StoreTests: XCTestCase {
 
         // And the replay of an old envelope after that is acked without coming
         // back as a message.
-        let again = await store.store([message("gone", ts: 1)])
+        let again = await store.store([message("gone", ts: 1)], now: now)
         XCTAssertEqual(again, [.done])
         XCTAssertEqual(try store.messageCount(peer: "peerA"), 0)
     }
@@ -220,7 +235,11 @@ final class Stage2StoreTests: XCTestCase {
     /// retention window, which is where the server stops sending it again.
     func testSeenMarkersOlderThanTheRetentionGo() async throws {
         let store = try Store(path: ":memory:")
-        _ = await store.store([message("fresh", ts: 1)])
+        // The marker is written with the batch's clock, so the batch runs with
+        // the wall clock here: the marker has to be as recent as the cutoff.
+        let wall = Date().millisSinceEpoch
+        _ = await store.store([Incoming(id: "fresh", from: "peerA", ts: wall - 1000, at: wall - 999,
+                                        payload: .text(.init(text: "hi", name: "me")))], now: wall)
         let day: Double = 24 * 3600_000
         // A cutoff in the past keeps the marker: this message could still come again.
         XCTAssertEqual(try store.pruneSeen(olderThan: Date().millisSinceEpoch - 30 * day), 0)
@@ -235,7 +254,7 @@ final class Stage2StoreTests: XCTestCase {
     /// client walks a cursor over the chat's whole history.
     func testMarkAllSeenCountsOnlyTheirUnreadRows() async throws {
         let store = try Store(path: ":memory:")
-        _ = await store.store([message("a", ts: 1), message("b", ts: 2)])
+        _ = await store.store([message("a", ts: 1), message("b", ts: 2)], now: now)
         // One of mine, and one already seen: neither counts.
         try store.save(Message(peer: "peerA", id: "mine", out: true, ts: 3, status: .sent, kind: .text, text: "mine"))
         var seen = try XCTUnwrap(try store.message(peer: "peerA", id: "a"))
@@ -253,7 +272,7 @@ final class Stage2StoreTests: XCTestCase {
     /// a query instead of a decode of every media record.
     func testAPhotoIsKnownBeforeItsFileArrives() async throws {
         let store = try Store(path: ":memory:")
-        _ = await store.store([Incoming(id: "p1", from: "peerA", ts: 1, at: 2, payload: photo())])
+        _ = await store.store([Incoming(id: "p1", from: "peerA", ts: now - 999, at: now - 998, payload: photo())], now: now)
         let row = try XCTUnwrap(try store.message(peer: "peerA", id: "p1"))
         XCTAssertEqual(row.kind, .image)
         XCTAssertEqual(row.text, "sunrise", "the caption is the text")
@@ -278,11 +297,11 @@ final class Stage2StoreTests: XCTestCase {
     func testAViewOnceMessageIsStoredClosed() async throws {
         let store = try Store(path: ":memory:")
         _ = await store.store([
-            Incoming(id: "v1", from: "peerA", ts: 1, at: 2, payload: .text(.init(text: "secret", name: "me", once: true))),
-            Incoming(id: "v2", from: "peerA", ts: 1, at: 2, payload: photo(caption: nil, once: true)),
-            Incoming(id: "v3", from: "peerA", ts: 1, at: 2,
+            Incoming(id: "v1", from: "peerA", ts: now - 999, at: now - 998, payload: .text(.init(text: "secret", name: "me", once: true))),
+            Incoming(id: "v2", from: "peerA", ts: now - 999, at: now - 998, payload: photo(caption: nil, once: true)),
+            Incoming(id: "v3", from: "peerA", ts: now - 999, at: now - 998,
                      payload: .media(.init(kind: .audio, name: "me", blob: blob, mime: "audio/opus", once: true))),
-        ])
+        ], now: now)
         let once = try store.listMessages(peer: "peerA", limit: 5)
         XCTAssertEqual(once.map { $0.once?.st }, [.closed, .closed, .closed])
         XCTAssertEqual(once.map { $0.once?.k }, [.text, .image, .voice])
@@ -423,12 +442,12 @@ final class Stage2StoreTests: XCTestCase {
     /// lose by opening the same file twice.
     func testOpeningTheSameFileTwiceKeepsWhatIsThere() async throws {
         let store = try fileStore()
-        _ = await store.store([message("one", ts: 1), message("two", ts: 2)])
+        _ = await store.store([message("one", ts: 1), message("two", ts: 2)], now: now)
         let reopened = try Store(path: store.db.path)
         XCTAssertEqual(try reopened.messageCount(peer: "peerA"), 2)
         XCTAssertEqual(try reopened.db.userVersion, Store.steps.count)
         // And the schema is not rebuilt under it: the same two rows.
-        _ = await reopened.store([message("three", ts: 3)])
+        _ = await reopened.store([message("three", ts: 3)], now: now)
         XCTAssertEqual(try Store(path: store.db.path).messageCount(peer: "peerA"), 3)
     }
 
