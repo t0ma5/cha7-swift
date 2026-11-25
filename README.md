@@ -1,8 +1,9 @@
 # macos/ — the native client
 
-`Cha7Core`: the crypto and the wire protocol of cha7 in Swift, with no UI, no
-storage and no networking, and no third-party dependency. It is the first stage
-of a full native macOS app (SwiftUI + Swift, not a web view), and it exists
+`Cha7Core`: the crypto, the wire protocol, the socket, the driver and the
+database of cha7 in Swift — no UI, and no third-party dependency. What it talks
+to is what an app talks to: URLSession for the HTTP and the WebSocket, and the
+`libsqlite3` Apple ships with the system for everything it keeps. It exists
 before any interface code for one reason: a native client that disagrees with
 the web client by one byte does not fail, it silently fails to decrypt. So the
 bytes are proven first, against vectors the web client itself writes.
@@ -36,6 +37,11 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/IncomingStore.swift` | Where received messages go: the `Incoming` / `Taken` / `onBatch` of the web client, with the store itself left open (the app's SQLite one plugs in here; the tests use the in-memory one). |
 | `Sources/Cha7Core/KeyRing.swift` | This device's rotating keys: the chain all my devices share, what the server holds of it, and the rotating keys of the people I write to. `web/src/lib/keys.ts`. An actor (the store is async); the clock is an argument everywhere. |
 | `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, onopen's opening move (contacts, then the deferred frames), the `self`-frame ledger (a `self` frame waits for the server's `sent` status, and falls back to HTTP with a 0 when there is no answer), the hello that brings the keys in line, and the decrypt/store/ack pipeline. Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
+| `Sources/CSQLite/` | A systemLibrary module map for the system's SQLite (`libsqlite3`, which Apple ships with macOS and iOS). The storage layer's only dependency, and it costs nothing to install. SwiftPM wants the `module.modulemap` at the target's root, not under `include/`. |
+| `Sources/Cha7Core/SQLite.swift` | The binding, with no GRDB and no Codable: `Db` (one open file: WAL, a lock instead of an actor, migrations by `user_version`), `Runner` (what a transaction's body writes with, so nothing interleaves), `Row` (read the column you want; a 4 MB BLOB stays where it is until the screen asks), `SQLValue`, and the prepared-statement cache that makes "one statement per kind of write" true. |
+| `Sources/Cha7Core/Store.swift` | The app's database. The web client's object stores (`web/src/lib/db.ts`) as tables: `kv` (where the keyring lives), `seen` (every message id ever received, so a replay never doubles a message) and `messages` with the `byPeerTs` index. It is both the `KeyStore` the keyring reads and the `IncomingStore` the driver writes to — one file, two uses. Media is NOT here: photos and audio are files on disk. |
+| `Tests/Cha7CoreTests/Stage2DbTests.swift` | The binding: every kind of column in and out, NULL vs empty, a 100 KB blob byte for byte, a batch that fails halfway leaving nothing behind, a statement run 500 times keeping its own bindings, migrations that only run when the file is behind, and 10 000 messages landing in one transaction (measured: 36 ms). |
+| `Tests/Cha7CoreTests/Stage2StoreTests.swift` | The store's rules: a batch answered item by item, a replayed id acked and written once, a chat's messages newest-first, an unreadable payload keeping its row without a body, a refused batch answering `failed` for all of it (so it comes again), the keys' JSON coming back key-for-key, and a chain written by one keyring read by another over the same file. |
 | `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
 | `Tests/Cha7CoreTests/Stage2DriverTests.swift` | The same socket on a live wire: a one-client WebSocket server on loopback (`NWListener`, a minimal RFC 6455), a real URLSession task, and every death a connection dies — every join proven by a frame the server counted, never by a nap. |
 | `Tests/Cha7CoreTests/Stage2IntakeTests.swift` | The decrypt/store/ack pipeline against the live wire: a message this app sealed to itself arrives, is opened, stored and acked (with the server's seq); one for somebody else is acked but not stored; one the store could not keep is NOT acked, so it comes again. The keys over the wire: the hello makes a device with no chain publish one, and the server's answer confirms it. And the send out: a message to myself goes over the socket as a `self` frame and the server's `sent` status is the send's answer; an empty message never leaves the device. |
@@ -51,7 +57,7 @@ bytes are proven first, against vectors the web client itself writes.
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 115 tests, every byte-exactness one driven by that file
+cd macos && swift test # 155 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -79,7 +85,7 @@ bytes.
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
-| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, GRDB storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver |
+| 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, and the database (binding + the kv/seen/messages tables) |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
@@ -105,6 +111,10 @@ it is pinned against `inbox.ts` by running the TypeScript in node (the exact
 arrays and waits are in "Sharp edges"), the loopback socket tests pin the
 close-code mapping against URLSession's real behavior, and the driver loop
 tests pin what the real Task.sleep'd schedule looks like on a live wire.
+And the store has no section of its own: the web client's IndexedDB is not a
+byte format, so what is pinned there is the rules on top of it — the `seen`
+dedupe, one batch one answer, and the keys' JSON coming back key-for-key
+through the port's own serializer.
 
 `Stage 4`: `scrypt` (three rows; the backup file is the only thing that wants
 it, and a Swift scrypt is a day of work, not an hour).
@@ -114,6 +124,28 @@ limits, checked once so a limit that drifts fails something.
 
 ## Sharp edges found while building this
 
+- **The database is a class with a lock, not an actor.** A prepared `SELECT`
+  takes microseconds and an actor hop costs about the same, so `Db` serialises
+  its callers with an `NSRecursiveLock` and every call is synchronous. What that
+  buys is the rule a batch needs: a `transaction`'s body holds the lock from
+  BEGIN to COMMIT, so nothing can write into the middle of it. The cost is that
+  a long call blocks whoever else is writing, so the app keeps the big ones (an
+  import, a 200-message batch) off the main thread.
+- **An empty BLOB is not a NULL, unless you hand SQLite a nil pointer.**
+  SQLite's bind returns NULL when the bytes argument is nil, and an empty
+  Swift `Data` has no address of its own — so a zero-length blob is bound
+  against a real one-byte buffer (`SQLite.swift`'s `emptyByte`), or a media row
+  with no bytes comes back as "no media".
+- **A prepared statement outlives a schema change.** `sqlite3_prepare_v2`
+  re-prepares by itself, so the cache can keep the pointer across an
+  `ALTER TABLE`; what it cannot survive is the table being gone, which answers
+  `no such table` (the store's tests use exactly that to make a batch fail).
+  `Row` columns, on the other hand, are only valid until the statement steps
+  again: take what you need out of the row inside the closure.
+- **XCTest's assertions on this SDK take non-async autoclosures**, so
+  `XCTAssertEqual(await store.get(k), v)` does not compile: `await` on the line
+  above and assert the local. (Worth knowing before a transport suite, where
+  every check is one hop away.)
 - **CryptoKit's Ed25519 sign is randomized on this OS.** Three calls with one
   key and one message give three signatures, all valid. The web client
   (@noble/curves) is deterministic per RFC 8032, and cha7 puts the signature on
@@ -302,10 +334,12 @@ limits, checked once so a limit that drifts fails something.
 
 ## Not here yet
 
-The storage itself (the app's SQLite tables — the store is a protocol and the
-in-memory one is what the tests use), media on disk, UI. The payload codec is
-in (Stage 1), and `Envelope.open`'s bytes can go straight into
-`Payload.decode`.
+Media on disk, the app layer over the store (the batch planner: chat rows,
+unread counts, the `wait` rule that leaves a message from a trusted contact on
+the server for a newer app — `web/src/lib/batch.ts`), and the UI. The store
+itself is in: the driver's `IncomingStore` and the keyring's `KeyStore` are one
+SQLite file, and the payload codec is in since Stage 1, so `Envelope.open`'s
+bytes go straight into `Payload.decode` and into the `body` column.
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
 the only three things CryptoKit does not give us, and two of the three are in

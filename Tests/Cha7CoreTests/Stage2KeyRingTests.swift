@@ -93,7 +93,6 @@ final class Stage2KeyRingTests: XCTestCase {
     /// happen, so this device drops its own and asks its other devices.
     func testAnotherChainOnTheServerMakesThisDeviceAskItsOthers() async throws {
         let me = try identity(seedA)
-        let other = try identity(seedB)
         let store = MemoryKeyStore()
         let ring = KeyRing(me: me, store: store)
         await ring.load()

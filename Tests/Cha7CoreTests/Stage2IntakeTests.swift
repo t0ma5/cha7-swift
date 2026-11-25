@@ -377,6 +377,65 @@ final class Stage2IntakeTests: XCTestCase {
         session.finishTasksAndInvalidate()
     }
 
+    /// The app's real wiring: ONE database for the keys and for the messages,
+    /// plugged into the driver on the live wire. This is the shape the native
+    /// app uses, so it is worth being a test and not an intention.
+    func testTheAppsDatabaseIsWhatTheDriverWritesTo() async throws {
+        let server = startServer()
+        let store = try Store(path: ":memory:")
+        let me = try Identity(seed: seedA)
+        let origin = "http://127.0.0.1:\(server.boundPort)"
+        let sock = InboxSocket(me: me, origin: origin, deviceId: devA, random: { 0 })
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.waitsForConnectivity = false
+        cfg.urlCache = nil
+        let session = sock.makeSession(configuration: cfg)
+        let driver = InboxDriver(socket: sock, configuration: cfg)
+        let ring = KeyRing(me: me, store: store)
+        let published = await ring.sync(raw: nil, alone: false, now: now)
+        guard case .rkeys(_, let keys)? = published.publish, let first = keys.first else {
+            throw TestError.noChain
+        }
+        _ = await ring.sync(raw: RkeyState(key: first, to: first.epoch).json, alone: false, now: now)
+        await driver.setKeyRing(ring)
+        await driver.setIncomingStore(store)
+
+        let env = try await sealedToMyself(ring, me, text: "a SQLite")
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online, "the driver never came online")
+        server.push(text: ServerFrame.messages(envs: [env.jsonValue], keys: [1_700_000_000_000]).jsonString)
+
+        // The message is in the database, opened, with the server's stamp.
+        var rows: [ReceivedMessage] = []
+        for _ in 0..<200 {
+            rows = try store.messages(peer: me.publicKeyB64, limit: 5)
+            if !rows.isEmpty { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(rows.count, 1, "the message never reached the database")
+        guard case .text(let p)? = rows.first?.payload else {
+            XCTFail("the payload was not opened: \(String(describing: rows.first?.payload))")
+            return
+        }
+        XCTAssertEqual(p.text, "a SQLite")
+        XCTAssertEqual(rows.first?.at, 1_700_000_000)
+        XCTAssertEqual(rows.first?.type, "text")
+
+        // And the chain is in the same file: one database, two uses.
+        let slot = await store.get("fs")
+        XCTAssertNotNil(slot, "the keyring's chain is not in the kv")
+
+        // Acked like any other message, so it never comes back.
+        let acked = await waitAck(server)
+        XCTAssertNotNil(acked, "the message was never acked")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
     // ---------- the helpers ----------
 
     /// The first record of an `rkeys` frame the device wrote.

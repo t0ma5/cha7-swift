@@ -152,7 +152,7 @@ public actor InboxDriver {
                 // The hop that joins this call's consumer: a stop or a new
                 // run moved on, and this consumer is nobody's frame handler
                 // anymore.
-                if await self.notCurrent(loopGen) { break }
+                if self.notCurrent(loopGen) { break }
                 await self.handleEvent(event)
             }
         }

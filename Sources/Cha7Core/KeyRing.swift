@@ -340,7 +340,7 @@ public actor KeyRing {
     /// not the published one.
     public func install(_ p: Payload.KeysPayload) async -> Bool {
         guard case let .give(e, ckB64) = p else { return false }
-        guard chain == nil, let asking, let ck = Base64URL.decode(ckB64), ck.count == 32 else { return false }
+        guard chain == nil, asking != nil, let ck = Base64URL.decode(ckB64), ck.count == 32 else { return false }
         let c = Chain(epoch: e, chainKey: ck)
         if let srv, fits(c, srv.key) == false { return false }
         await confirm(c)

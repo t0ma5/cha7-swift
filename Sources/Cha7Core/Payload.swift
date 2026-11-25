@@ -162,6 +162,25 @@ public enum Payload: Sendable, Equatable {
         var asMedia: MediaKind? { MediaKind(rawValue: rawValue) }
     }
 
+    /// The payload's type tag, as it travels in `t`.
+    public var type: String {
+        switch self {
+        case .text: return "text"
+        case .media: return "media"
+        case .edit: return "edit"
+        case .delete: return "delete"
+        case .react: return "react"
+        case .receipt: return "receipt"
+        case .sync: return "sync"
+        case .hello: return "hello"
+        case .p2p: return "p2p"
+        case .keys: return "keys"
+        case .groupState: return "gstate"
+        case .groupLeave: return "gleave"
+        case .groupJoin: return "gjoin"
+        }
+    }
+
     /// Every payload type this app knows (anything else decrypts as "from a newer cha7").
     public static let knownTypes: [String] = [
         "text", "media", "edit", "delete", "react", "receipt", "sync", "hello", "p2p", "keys",
