@@ -78,7 +78,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 194 tests, every byte-exactness one driven by that file
+cd macos && swift test # 196 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
