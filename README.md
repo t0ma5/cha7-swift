@@ -30,6 +30,11 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/Rkey.swift` | The published rotating-key record — `Rkey`, `RkeyState`, `parseRkey`, `currentRkey`, `oldestNeeded` (`shared/src/rkey.ts`). |
 | `Sources/Cha7Core/Frames.swift` | The WebSocket frames: the six the inbox writes and the twelve the app writes, parsed and printed key-order-exact, both directions strict (`ServerFrame`, `ClientFrame`). |
 | `Sources/Cha7Core/Transport.swift` | The transport contract: the header names, `SendError` (what each status means and whether the outbox retries), the JSON answers of the inbox and the registry as strict parsers, and `ApiRequest` — every HTTP call and the socket URL, built and signed apart from the network. |
+| `Sources/Cha7Core/Net.swift` | The one `URLSession` and the typed calls over `ApiRequest`: upload/download/POST/GET, `batched()` (the `MAX_BATCH` chunking of `api()`), and the errors that carry a status. |
+| `Sources/Cha7Core/Socket.swift` | The socket's brain, with the clock as an argument: `Backoff` (the reconnect ladder), `Liveness` (the ping/pong watchdog), `Unconfirmed` (the sent-frame ledger), `NoKeyWait`, `SocketFate` (what each close code means), and `InkClock` with `SystemClock`/`FakeClock`. |
+| `Sources/Cha7Core/InboxSocket.swift` | One connection's reader over `URLSessionWebSocketTask`: the read loop, the frame stream, the close-code mapping, the probe, and the send that ledger what must survive. No timers here — the driver owns them. |
+| `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
+| `Tests/Cha7CoreTests/Stage2DriverTests.swift` | The same socket on a live wire: a one-client WebSocket server on loopback (`NWListener`, a minimal RFC 6455), a real URLSession task, and every death a connection dies — every join proven by a frame the server counted, never by a nap. |
 | `Tests/Cha7CoreTests/Vectors.swift` | The reader for `Vectors/vectors.json` (`$CHA7_VECTORS` overrides the path). |
 | `Tests/Cha7CoreTests/VectorsTests.swift` | The byte-exactness of the crypto against the web client. |
 | `Tests/Cha7CoreTests/ProtocolVectorsTests.swift` | The byte-exactness of the strings and field lists. |
@@ -40,7 +45,7 @@ bytes are proven first, against vectors the web client itself writes.
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 63 tests, every one of them driven by that file
+cd macos && swift test # 91 tests, every byte-exactness one driven by that file
 ```
 
 `npm run vectors` is part of the contract on the TypeScript side: it runs 54
@@ -58,7 +63,7 @@ bytes.
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
-| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, GRDB storage, media as files on disk | started — frames, rkey record, the transport contract |
+| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, GRDB storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution) |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
@@ -78,7 +83,11 @@ bytes.
 
 `Stage 2` so far: the rkey record's parsed shape (the `parsed` column of
 `rkey_record_rejects`); the frames have no vector section — their tests are
-round-trips through both parsers plus the worker's own refusals.
+round-trips through both parsers plus the worker's own refusals. The socket's
+timing (the ladder, the watchdog, the ledger) has no vector section either:
+it is pinned against `inbox.ts` by running the TypeScript in node (the exact
+arrays and waits are in "Sharp edges"), and the loopback driver tests pin the
+close-code mapping against URLSession's real behavior.
 
 `Stage 4`: `scrypt` (three rows; the backup file is the only thing that wants
 it, and a Swift scrypt is a day of work, not an hour).
@@ -146,12 +155,42 @@ limits, checked once so a limit that drifts fails something.
   `canonB64url`) refuse the rest. A test fixture of `"a" × 42 + "b"` looks
   perfect and is refused by every parser that shares the rule — the transport's
   answer parsers all check canonicality, not just the shape.
+- **URLSession's WebSocket code is `0` on a dropped line, not 1005.** A browser
+  hands `onclose` a 1006 when the TCP dies with no close frame; URLSession
+  throws (POSIX 57, "Socket is not connected") and leaves `closeCode` at 0.
+  `InboxSocket.run` maps "no code on a dead line" (0 or 1005) to 1006 so the
+  fate table sees the same number the web client's ladder sees — and a code
+  the server CHOSE (1000, 4001) survives the mapping verbatim, which the
+  loopback tests pin from both sides.
+- **`NWConnection.receive` before `.ready` answers empty and stops.** It is not
+  left outstanding: the handler fires with zero bytes, no error, not complete.
+  A loopback server that reads once at accept never sees the handshake — the
+  bytes only arrive once someone asks again from the ready state. (Measured
+  against `URLSessionWebSocketTask` and written into the test server's read
+  loop.)
+- **An unmasked frame has no mask key to wait for.** A client frame is always
+  masked, but URLSession answers a server ping with an UNMASKED pong, and a
+  decoder that waits for the 4 key bytes regardless stalls forever on a
+  complete 2-byte frame — every later frame piles up behind it. The test
+  server's decoder returns "advanced" separately from "here is a text frame"
+  for exactly this reason.
+- **A send fired before the WebSocket task is open is dropped**, not queued:
+  URLSession throws and the frame never reaches the wire. `InboxSocket`
+  publishes `opened` (a one-shot gate) so a test's join frame goes out AFTER
+  the upgrade — causal, never a nap.
+- **The reconnect ladder and the watchdog constants are pinned by running the
+  TypeScript.** `node` executed `inbox.ts`'s backoff array and no-key wait:
+  floors `[500, 1000, 2000, 4000, 8000, 15000, 15000, 15000, 128000, 256000,
+  300000, 300000]`, first no-key wait 300 s. If the TS ladder is retuned, the
+  vectors/`Socket.swift` tests fail — rerun the node snippet, don't guess.
 
 ## Not here yet
 
-Networking, storage, UI. The payload codec is in (Stage 1), and
-`Envelope.open`'s bytes can go straight into `Payload.decode`; nothing in this
-package reads or writes a file. `Package.swift` has no dependencies on purpose
+The driver that owns the real timers (it arms `probe()`/`kill()` and the
+backoff ladder on top of `InboxSocket`, which is clock-driven and tested),
+storage, media on disk, UI. The payload codec is in (Stage 1), and
+`Envelope.open`'s bytes can go straight into `Payload.decode`.
+`Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
 the only three things CryptoKit does not give us, and two of the three are in
 here.

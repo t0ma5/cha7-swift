@@ -22,6 +22,9 @@ extension Data {
     var hexString: String {
         map { String(format: "%02x", $0) }.joined()
     }
+
+    /// The one spelling the wire uses for keys, ids and signatures.
+    var base64URL: String { Base64URL.encode(self) }
 }
 
 /// base64url without padding, strict about its alphabet: the same rules as

@@ -1,0 +1,297 @@
+// Stage 2, part four: the one URLSession that serves the whole app, and the
+// one HTTP call the client makes over and over — issue an ApiRequest, get a
+// typed answer, with the web client's rules baked in: a request that never
+// reached the server is SendError.noConnection (retry: true), and the status
+// is what carries the rest of the meaning.
+//
+// The session is configured once and shared (that is what URLSession's
+// connection pooling is for — a fresh session per call would rebuild a TCP/
+// TLS connection per request and make the Free-plan bill worse, not better).
+// No delegate queue is threaded through: the completion handlers run on
+// URLSession's own delegate queue, off the main thread, which is exactly
+// where the crypto wants to run anyway.
+
+import Foundation
+
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// Every HTTP call, and the one WebSocket the app keeps open. This is the
+/// whole networking surface of the app: everything above it is frames,
+/// payloads and keys.
+public final class Net: Sendable {
+    /// "https://host" with no trailing slash: paths are appended as-is
+    /// (`/inbox/…`), the way the web client's fetch calls are written.
+    public let origin: URL
+
+    let session: URLSession
+
+    public init(origin: URL, sessionConfiguration: URLSessionConfiguration = .default) {
+        self.origin = origin
+        let config = sessionConfiguration
+        // The timeouts the browser's fetch effectively had, made explicit.
+        // A connect that hangs 10 s is a phone waking up: give up and retry.
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 120
+        // The web client reads what it needs; nothing here caches, and the
+        // blob answers already say no-store.
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        // cha7 talks to exactly one host; eight parallel connections is
+        // plenty (a media upload is serial by design — one chunk, its answer,
+        // the next chunk).
+        config.httpMaximumConnectionsPerHost = 8
+        config.httpShouldSetCookies = false
+        self.session = URLSession(configuration: config)
+    }
+
+    /// The full URL for a built request.
+    public func url(for request: ApiRequest) -> URL? {
+        URL(string: origin.absoluteString + request.path)
+    }
+
+    /// Runs one ApiRequest, returns its body and status. A transport failure
+    /// (DNS, refused, timeout) is status 0 — the same spelling the web
+    /// client's no-connection SendError uses — never a thrown error, because
+    /// every caller already handles SendError.
+    public func perform(_ request: ApiRequest) async -> (body: Data, status: Int) {
+        await withCheckedContinuation { (k: CheckedContinuation<(Data, Int), Never>) in
+            guard let url = url(for: request) else {
+                k.resume(returning: (Data(), 0))
+                return
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = request.method.rawValue
+            req.httpBody = request.body
+            for (name, value) in request.headers { req.setValue(value, forHTTPHeaderField: name) }
+            let task = session.dataTask(with: req) { data, response, error in
+                if error != nil || data == nil {
+                    k.resume(returning: (Data(), 0))
+                    return
+                }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                k.resume(returning: (data!, status))
+            }
+            task.resume()
+        }
+    }
+}
+
+// MARK: - The typed calls (inbox.ts's fetches, one per function)
+
+extension Net {
+    /// `POST /inbox/<to>/send`: one envelope, or a batch up to MAX_BATCH
+    /// (16) — the caller chunks before calling (see `batched`). 202 =
+    /// accepted. A batch's body answer is `{"s": [...]}`, and a junk answer
+    /// counts as a retryable failure for every envelope, like `post`'s
+    /// "Send failed (bad answer)".
+    public func send(to: String, envs: [Envelope], push: Bool, cert: String) async -> [SendError?] {
+        let (body, status) = await perform(.send(to: to, envs: envs, push: push, cert: cert))
+        if envs.count == 1 || status != 200 { return envs.map { _ in SendError.outcome(status) } }
+        guard let json = JSONValue.tryParse(String(decoding: body, as: UTF8.self)),
+              let answer = BatchAnswer.parse(json, expecting: envs.count) else {
+            let bad = SendError("Send failed (bad answer).", retry: true)
+            return envs.map { _ in bad }
+        }
+        return answer.statuses.map { SendError.outcome($0) }
+    }
+
+    /// The rotating-key lookup (GET /key). The caller's `learn` decides
+    /// whether the record is usable; this only moves bytes: nil answer + the
+    /// reason, or the record the inbox handed over.
+    public enum KeyLookup: Sendable {
+        case record(Rkey)
+        /// 404 (nothing published / removed asker) — the caller's noKey
+        /// cooldown decides the retry.
+        case none
+        case error(SendError)
+    }
+
+    public func keyLookup(to: String, me: Identity, cert: String) async -> KeyLookup {
+        let ts = Int64(Date().millisSinceEpoch)
+        let sig = me.signature(for: Signing.rkeyGetBytes(inbox: to, from: me.publicKeyB64, ts: ts)).base64URL
+        let req = ApiRequest.keyLookup(to: to, from: me.publicKeyB64, ts: ts, sig: sig, cert: cert)
+        let (body, status) = await perform(req)
+        switch status {
+        case 200:
+            guard let json = JSONValue.tryParse(String(decoding: body, as: UTF8.self)),
+                  let answer = KeyAnswer.parse(json) else { return .none }
+            return .record(answer.key)
+        case 404: return .none
+        default: return .error(SendError.statusError(status))
+        }
+    }
+
+    /// One chunk up (PUT). 202 is the only good answer, exactly like
+    /// `uploadChunks`' loop; 429 gets the file-space wording.
+    public func blobPut(to: String, from: Identity, cert: String, id: String, index: Int, total: Int, readers: [String]?, body chunk: Data, bodyHash: String) async -> SendError? {
+        let ts = Int64(Date().millisSinceEpoch)
+        let sig = from.signature(for: readers == nil
+            ? Blob.putSigningBytes(to: to, id: id, index: index, total: total, ts: ts, bodyHash: bodyHash)
+            : Blob.sharePutSigningBytes(to: to, id: id, index: index, total: total, ts: ts, bodyHash: bodyHash, readers: readers!)).base64URL
+        let req = ApiRequest.blobPut(to: to, id: id, index: index, total: total, n: total, from: from.publicKeyB64,
+                                     ts: ts, sig: sig, cert: cert, readers: readers, body: chunk)
+        let (_, status) = await perform(req)
+        if status == 202 { return nil }
+        if status == 429 {
+            return SendError(to == from.publicKeyB64
+                ? "Your file space on the server is full for now; will retry."
+                : "Their inbox is full for now; will retry.", retry: true, status: status)
+        }
+        var e = SendError.statusError(status)
+        if status != 0 { e.message = "Upload failed (\(status))." }
+        return e
+    }
+
+    /// One chunk down (GET). A 404 is GoneError in the web client — the file
+    /// is no longer on the server — which is `.gone` here.
+    public enum BlobFetch: Sendable {
+        case chunk(Data)
+        case gone
+        case error(SendError)
+    }
+
+    public func blobGet(me: Identity, cert: String, at: String, id: String, index: Int) async -> BlobFetch {
+        let ts = Int64(Date().millisSinceEpoch)
+        let nonce = Base64URL.encode(cha7RandomBytes(16))
+        let mine = at == me.publicKeyB64
+        let sig = me.signature(for: Blob.getSigningBytes(inbox: at, id: id, index: index, ts: ts, nonce: nonce)).base64URL
+        let req = ApiRequest.blobGet(at: at, id: id, index: index, ts: ts, nonce: nonce, sig: sig,
+                                     from: mine ? nil : me.publicKeyB64, cert: mine ? nil : cert)
+        let (body, status) = await perform(req)
+        switch status {
+        case 200: return .chunk(body)
+        case 404: return .gone
+        default: return .error(SendError.statusError(status))
+        }
+    }
+
+    /// The registry's JSON POSTs, all of them the same shape: POST a body,
+    /// the status says everything, and on 2xx the body is the answer.
+    /// `post` in web/src/lib/api.ts, with its exact error wording.
+    public func registryCall(_ request: ApiRequest) async -> (json: JSONValue?, status: Int, text: String) {
+        let (body, status) = await perform(request)
+        let text = String(decoding: body, as: UTF8.self)
+        guard (200...299).contains(status) else { return (nil, status, text) }
+        // 204 and the fire-and-forget calls answer with no body at all.
+        guard let json = JSONValue.tryParse(text) else { return (nil, status, text) }
+        return (json, status, text)
+    }
+
+    /// A binary POST with no JSON answer at all (linkput, linkdone): ok is
+    /// 2xx, nothing else to read.
+    public func binaryCall(_ request: ApiRequest) async -> (body: Data, status: Int, total: Int?) {
+        let (body, status) = await perform(request)
+        return (body, status, nil)
+    }
+
+    // ---------- the registry, endpoint by endpoint ----------
+
+    /// `/api/bootstrap` or `/api/join`. The wording is api.ts's: a 403 is the
+    /// invite, a 401 is the clock, a 409 is "not allowed" with the server's
+    /// own sentence when it sent one.
+    public func join(_ request: ApiRequest) async -> Result<JoinAnswer, RegistryFailure> {
+        let (json, status, text) = await registryCall(request)
+        if status == 200, let json, let answer = JoinAnswer.parse(json) { return .success(answer) }
+        return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
+    }
+
+    public func createInvite(_ request: ApiRequest) async -> Result<InviteAnswer, RegistryFailure> {
+        let (json, status, text) = await registryCall(request)
+        if status == 200, let json, let answer = InviteAnswer.parse(json) { return .success(answer) }
+        return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
+    }
+
+    public func members(_ request: ApiRequest) async -> Result<[MemberRow], RegistryFailure> {
+        let (json, status, text) = await registryCall(request)
+        guard status == 200, let json, case .array(let items)? = json["members"] else {
+            return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
+        }
+        var rows = [MemberRow]()
+        for item in items {
+            guard let row = MemberRow.parse(item) else { return .failure(RegistryFailure("Server answer unreadable.")) }
+            rows.append(row)
+        }
+        return .success(rows)
+    }
+
+    public func invites(_ request: ApiRequest) async -> Result<[InviteRow], RegistryFailure> {
+        let (json, status, text) = await registryCall(request)
+        guard status == 200, let json, case .array(let items)? = json["invites"] else {
+            return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
+        }
+        var rows = [InviteRow]()
+        for item in items {
+            guard let row = InviteRow.parse(item) else { return .failure(RegistryFailure("Server answer unreadable.")) }
+            rows.append(row)
+        }
+        return .success(rows)
+    }
+
+    public func turn(_ request: ApiRequest) async -> Result<TurnAnswer, RegistryFailure> {
+        let (json, status, text) = await registryCall(request)
+        if status == 200, let json, let answer = TurnAnswer.parse(json) { return .success(answer) }
+        return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
+    }
+
+    public func serverConfig(_ request: ApiRequest) async -> Result<ConfigAnswer, RegistryFailure> {
+        let (json, status, text) = await registryCall(request)
+        if status == 200, let json, let answer = ConfigAnswer.parse(json) { return .success(answer) }
+        return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
+    }
+
+    /// The calls with no body worth reading (uninvite, remove, delete): the
+    /// status is the whole answer, and 2xx means done.
+    public func registryNoContent(_ request: ApiRequest) async -> Result<Void, RegistryFailure> {
+        let (_, status, text) = await registryCall(request)
+        if (200...299).contains(status) { return .success(()) }
+        return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
+    }
+}
+
+/// api.ts's error wording for a registry answer, kept verbatim: these
+/// sentences are the ones a user reads when joining. A plain message that is
+/// also a thrown Error (`Result`'s failure wants one, and the UI wants the
+/// sentence itself, not an enum to switch on).
+public struct RegistryFailure: Error, Sendable, Equatable {
+    public var message: String
+    public init(_ message: String) { self.message = message }
+}
+
+public enum RegistryError {
+    public static func words(status: Int, serverText: String) -> String {
+        switch status {
+        case 0: return "No connection. Check your internet and try again."
+        case 409: return serverText.isEmpty ? "Not allowed." : serverText
+        case 403: return "This invite is invalid, expired or already used. Ask for a new one."
+        case 401: return "Your device clock looks wrong. Fix the time and try again."
+        case 429: return serverText.isEmpty ? "Too many open invites. Wait until some are used or expire." : serverText
+        default: return "Server error (\(status)). Try again."
+        }
+    }
+}
+
+// MARK: - Batching
+
+/// The chunks `sendMany` cuts a backlog into: at most MAX_BATCH envelopes,
+/// at most MAX_BATCH × MAX_BODY_BYTES per POST. The size of an envelope is
+/// its printed length plus the comma (the TypeScript's `+1`), and the batch
+/// starts at 2 for the brackets.
+public func batched(_ envs: [Envelope]) -> [[Envelope]] {
+    var out = [[Envelope]]()
+    var chunk = [Envelope]()
+    var bytes = 2
+    for env in envs {
+        let size = JSONValue.stringify(env.jsonValue).utf8.count + 1
+        if chunk.count >= Cha7Protocol.maxBatch || bytes + size > Cha7Protocol.maxBatchBodyBytes {
+            if !chunk.isEmpty { out.append(chunk) }
+            chunk = []
+            bytes = 2
+        }
+        chunk.append(env)
+        bytes += size
+    }
+    if !chunk.isEmpty { out.append(chunk) }
+    return out
+}

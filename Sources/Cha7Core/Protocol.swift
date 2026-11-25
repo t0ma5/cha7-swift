@@ -111,6 +111,10 @@ public enum Cha7Protocol {
     /// How long a P2P signal stays worth answering.
     public static let p2pSignalTtlMs: Double = 60_000
     // ---------- the frames (shared/src/protocol.ts, the socket's own caps) ----------
+    /// Envelopes one batched POST may carry (shared/src/protocol.ts's MAX_BATCH).
+    public static let maxBatch = 16
+    /// Bytes one batched POST may carry: MAX_BATCH bodies of MAX_BODY_BYTES.
+    public static let maxBatchBodyBytes = Cha7Protocol.maxBatch * Cha7Protocol.maxBodyBytes
     /// Ack keys one frame may carry.
     public static let maxAckKeys = 500
     /// Contacts (accepted + blocked + group) one frame may carry.
