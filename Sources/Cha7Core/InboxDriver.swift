@@ -57,6 +57,10 @@ public actor InboxDriver {
     /// nothing is stored and nothing is acked: a message that is not
     /// stored comes again.
     public var incomingStore: IncomingStore?
+    /// The state of the keys (the TypeScript's `KeyState`): `ready` (this
+    /// device can open what arrives), `waiting` (it asked another device of
+    /// the account for the chain) or `starting` (neither yet).
+    public var onKeys: (@Sendable (KeyState) -> Void)?
 
     /// Bumped by every death, poke-replace, `stop` and `end`; a timer
     /// compares the world to it before it speaks. It is the TypeScript's
@@ -99,6 +103,12 @@ public actor InboxDriver {
     /// Whether the line is up: the status the app painted last. The app can
     /// read it instead of keeping its own copy of the state.
     public private(set) var isOnline = false
+    /// The keys' state as last told to the app (the TypeScript's
+    /// `keyState`).
+    private var keyStateValue: KeyState?
+    /// Messages came on this connection while there was no chain to open
+    /// them with (they were left on the server).
+    private var leftWaiting = false
 
     /// The driver owns the inbox's session: the socket makes it (with the
     /// delegate that reports the open — a session without it could never say
@@ -116,6 +126,9 @@ public actor InboxDriver {
     public func setOnStatusForTests(_ hook: @escaping @Sendable (SocketStatus) -> Void) { onStatusHook = hook }
     /// The keyring that opens what arrives, and where the messages go.
     public func setKeyRing(_ ring: KeyRing) { keyRing = ring }
+    public func setOnKeysForTests(_ hook: @escaping @Sendable (KeyState) -> Void) { onKeys = hook }
+    /// The keys' state as last told to the app.
+    public var keyState: KeyState? { keyStateValue }
     public func setIncomingStore(_ store: IncomingStore) { incomingStore = store }
     public func setContactsFrameForTests(_ f: @escaping @Sendable () async -> ClientFrame?) { contactsFrame = f }
 
@@ -524,9 +537,12 @@ public actor InboxDriver {
         case .pong(let confirmed):
             socket.pongConfirmed(confirmed)
         case .frame(let frame):
-            if case .hello = frame {
+            if case let .hello(h) = frame {
                 socket.helloAt = clock.monotonicNowMs
                 onHello?(frame)
+                // The hello brings the keys in line (the TypeScript's
+                // `keysHello`).
+                await keysHello(h)
             }
             // The messages of a `msgs` frame: opened, stored, acked.
             if case .messages(let envs, let keys) = frame {
@@ -538,6 +554,74 @@ public actor InboxDriver {
                 resolveSelfWait(id, status)
             }
         }
+    }
+
+    // ---------- the keys ----------
+
+    /// The hello arrived: the keys are brought in line (the TypeScript's
+    /// `keysHello`).
+    ///
+    /// The clock is right — the inbox just accepted a connect signed with
+    /// it — so a wrong one must never delete keys.
+    private func keysHello(_ h: Hello) async {
+        guard let keyRing else { return }
+        let now = clock.wallNowMs
+        // The account has no other device (the last hello says so).
+        let alone = h.devices.count <= 1
+        // How long undelivered things wait on the server: the server says,
+        // the app caps it.
+        let keep = (h.keep ?? 0) > 0 ? min(Double(Cha7Protocol.retentionMs), Double(h.keep!)) : Double(Cha7Protocol.retentionMs)
+        await keyRing.prune(now: now, keepMs: keep)
+        let next = await keyRing.sync(raw: h.rk?.json, alone: alone, now: now)
+        await keysNext(next)
+    }
+
+    /// What to do after looking at the server's state: publish, ask, and
+    /// tell the app (the TypeScript's `keysNext`).
+    private func keysNext(_ next: KeyNext) async {
+        let was = keyStateValue
+        if let publish = next.publish { socket.send(publish) }
+        if let ask = next.ask { await askForChain(hx: ask) }
+        await tellKeys()
+        if keyState != .ready || was == .ready { return }
+        // The messages that arrived before the chain was confirmed were left
+        // on the server: a new connection brings them again.
+        if leftWaiting {
+            replace(now: true)
+            return
+        }
+        if socket.didOpen { report(.online) }
+    }
+
+    /// The app hears the keys' state (the TypeScript's `tellKeys`).
+    private func tellKeys() async {
+        guard let keyRing else { return }
+        let ready = await keyRing.ready
+        let waiting = await keyRing.waiting
+        let state: KeyState = ready ? .ready : (waiting ? .waiting : .starting)
+        if state == keyStateValue { return }
+        keyStateValue = state
+        onKeys?(state)
+    }
+
+    /// Asks my other devices for the chain: an envelope to myself, sealed
+    /// to my rotating key of the current epoch (the device that HAS the
+    /// chain is the one that can open it).
+    private func askForChain(hx: String) async {
+        guard let keyRing else { return }
+        let now = clock.wallNowMs
+        guard let mine = await keyRing.mine(now: now) else { return }
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        let payload = Payload.keys(.ask(hx: hx))
+        guard let env = Envelope.seal(payload: Data(payload.jsonString().utf8), sender: socket.me,
+                                      to: socket.me.publicKeyB64, id: id, ts: Int(now),
+                                      epoch: mine.e, rotating: mine.x,
+                                      senderEpoch: mine.e, senderRotating: mine.x,
+                                      oneTimeSecret: cha7RandomBytes(32))
+        else { return }
+        // Sent over the socket: the status says whether it went.
+        let sent = await sendSelf(env)
+        if sent == 0 { await keyRing.askFailed() }
     }
 
     // ---------- the messages that arrive ----------
@@ -673,6 +757,9 @@ public actor InboxDriver {
             replace(now: true)
             return
         }
+        // Nothing in the frame was the handoff: the messages stay on the
+        // server until the chain is in.
+        if !envs.isEmpty { leftWaiting = true }
     }
 
     /// Another device of mine asked for the chain: answer it, sealed to the

@@ -72,6 +72,10 @@ public enum Cha7Protocol {
     /// Extra time a private key is kept past the last moment a message for it can exist: 2 days.
     public static let rkeyMarginMs: Double = 2 * rotateMs
     /// Epochs published ahead, so an account that stays offline can still be written to.
+    /// How long undelivered things wait on the server (the TypeScript's
+    /// `RETENTION_MS`): 30 days.
+    public static let retentionMs: Double = 30 * 24 * 60 * 60 * 1000
+
     public static let rkeyAhead = 35
     /// Published again once fewer than `rkeyAhead - rkeyTopup` epochs are left.
     public static let rkeyTopup = 7

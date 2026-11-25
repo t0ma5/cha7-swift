@@ -35,10 +35,10 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/InboxSocket.swift` | One connection's reader over `URLSessionWebSocketTask`: the read loop, the frame stream, the close-code mapping, the probe, and the send that ledger what must survive. No timers here — the driver owns them. `makeSession()` creates the session WITH the delegate that reports the open (the browser's `onopen`): `URLSession.delegate` is read-only once the session exists. |
 | `Sources/Cha7Core/IncomingStore.swift` | Where received messages go: the `Incoming` / `Taken` / `onBatch` of the web client, with the store itself left open (the app's SQLite one plugs in here; the tests use the in-memory one). |
 | `Sources/Cha7Core/KeyRing.swift` | This device's rotating keys: the chain all my devices share, what the server holds of it, and the rotating keys of the people I write to. `web/src/lib/keys.ts`. An actor (the store is async); the clock is an argument everywhere. |
-| `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, onopen's opening move (contacts, then the deferred frames), and the `self`-frame ledger (a `self` frame waits for the server's `sent` status, and falls back to HTTP with a 0 when there is no answer). Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
+| `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, onopen's opening move (contacts, then the deferred frames), the `self`-frame ledger (a `self` frame waits for the server's `sent` status, and falls back to HTTP with a 0 when there is no answer), the hello that brings the keys in line, and the decrypt/store/ack pipeline. Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
 | `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
 | `Tests/Cha7CoreTests/Stage2DriverTests.swift` | The same socket on a live wire: a one-client WebSocket server on loopback (`NWListener`, a minimal RFC 6455), a real URLSession task, and every death a connection dies — every join proven by a frame the server counted, never by a nap. |
-| `Tests/Cha7CoreTests/Stage2IntakeTests.swift` | The decrypt/store/ack pipeline against the live wire: a message this app sealed to itself arrives, is opened, stored and acked (with the server's seq); one for somebody else is acked but not stored; one the store could not keep is NOT acked, so it comes again. |
+| `Tests/Cha7CoreTests/Stage2IntakeTests.swift` | The decrypt/store/ack pipeline against the live wire: a message this app sealed to itself arrives, is opened, stored and acked (with the server's seq); one for somebody else is acked but not stored; one the store could not keep is NOT acked, so it comes again. And the hello: a device with no chain yet makes one and publishes it. |
 | `Tests/Cha7CoreTests/Stage2KeyRingTests.swift` | The keyring against a fixed clock: the chain a fresh device makes and publishes, the server's copy confirming it, the top-up, another chain on the server (the device asks its other devices), the handoff (`give`/`install`), the secrets of the epochs the chain still holds, the prune, and the peers' keys. |
 | `Tests/Cha7CoreTests/Stage2DriverLoopTests.swift` | The driver (the owner of the REAL timers) against that server: the connect timeout, the ladder's floors as the driver actually sleeps them, a 4001 that ends `run`, stop as our own hang-up, onopen's frame order on the wire, and a poke cutting a wait short. |
 | `Tests/Cha7CoreTests/Vectors.swift` | The reader for `Vectors/vectors.json` (`$CHA7_VECTORS` overrides the path). |
@@ -51,7 +51,7 @@ bytes are proven first, against vectors the web client itself writes.
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 111 tests, every byte-exactness one driven by that file
+cd macos && swift test # 112 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -286,6 +286,13 @@ limits, checked once so a limit that drifts fails something.
   acked, `wait` (left on the server for a newer app) is not, and `failed`
   (could not be stored) is not — it comes again on the next connection
   instead of being lost.
+- **The hello is where the keys come in line.** The TypeScript's `keysHello`:
+  the inbox's clock is right (it just accepted a connect signed with it),
+  so the chain is pruned there and nowhere else — a clock far in the future
+  would delete keys that are still needed. The device then publishes its
+  chain (`first` when it has none), asks its other devices for one when the
+  server holds a different chain, and the app hears the state: `ready`,
+  `waiting` or `starting`.
 - **`kill()` cancels; it does not write a close frame.** URLSession's
   `.cancel` and `close(with: .goingAway)` both kill the read loop, but
   `goingAway` stamps 1001 on the task, and the fate table would read the

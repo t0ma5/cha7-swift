@@ -21,7 +21,8 @@ final class Stage2IntakeTests: XCTestCase {
 
     /// The driver under test, with a keyring that has a chain and a store
     /// that keeps what it is given.
-    private func makeDriver(_ server: LoopbackWSServer) async throws -> (InboxDriver, KeyRing, MemoryIncomingStore, URLSession) {
+    private func makeDriver(_ server: LoopbackWSServer,
+                            confirmed: Bool = true) async throws -> (InboxDriver, KeyRing, MemoryIncomingStore, URLSession) {
         let me = try Identity(seed: seedA)
         let origin = "http://127.0.0.1:\(server.boundPort)"
         let sock = InboxSocket(me: me, origin: origin, deviceId: devA, random: { 0 })
@@ -33,18 +34,30 @@ final class Stage2IntakeTests: XCTestCase {
         let store = MemoryIncomingStore()
         let ring = KeyRing(me: me, store: MemoryKeyStore())
         // The chain: made here and confirmed by the server, so the device is
-        // ready to open what arrives.
-        let published = await ring.sync(raw: nil, alone: false, now: now)
-        guard case .rkeys(_, let keys)? = published.publish, let first = keys.first else {
-            throw TestError.noChain
+        // ready to open what arrives. Without the confirmation the device
+        // stays a trial, which is what a device that has not spoken to the
+        // server yet looks like.
+        if confirmed {
+            let published = await ring.sync(raw: nil, alone: false, now: now)
+            guard case .rkeys(_, let keys)? = published.publish, let first = keys.first else {
+                throw TestError.noChain
+            }
+            _ = await ring.sync(raw: RkeyState(key: first, to: first.epoch).json, alone: false, now: now)
         }
-        _ = await ring.sync(raw: RkeyState(key: first, to: first.epoch).json, alone: false, now: now)
         await driver.setKeyRing(ring)
         await driver.setIncomingStore(store)
         return (driver, ring, store, session)
     }
 
     private enum TestError: Error { case noChain }
+
+    /// The keys' states the app was told about.
+    private final class KeyStateBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var states: [KeyState] = []
+        func append(_ s: KeyState) { lock.lock(); states.append(s); lock.unlock() }
+        func snapshot() -> [KeyState] { lock.lock(); defer { lock.unlock() }; return states }
+    }
 
     /// A message this device sealed to itself: the frame that comes back is
     /// the one the server would deliver.
@@ -191,6 +204,54 @@ final class Stage2IntakeTests: XCTestCase {
         // ...and nothing was acked.
         let acked = await waitAck(server)
         XCTAssertNil(acked, "a message that was not stored must not be acked: \(String(describing: acked))")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
+    /// The hello brings the keys in line: a device that has no chain yet
+    /// makes one and publishes it (`first`), and the app hears that the
+    /// keys are still starting.
+    func testTheHelloMakesTheDevicePublishItsKeys() async throws {
+        let server = startServer()
+        let (driver, _, _, session) = try await makeDriver(server, confirmed: false)
+        let states = KeyStateBox()
+        await driver.setOnKeysForTests { states.append($0) }
+
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online, "the driver never came online")
+
+        // The server greets: no keys of its own.
+        let hello = ServerFrame.hello(Hello(device: Base64URL.encode(Data(repeating: 41, count: 16)),
+                                            devices: [], vapid: "", rk: nil))
+        server.push(text: hello.jsonString)
+
+        // The device published its chain: a `rkeys` frame with 'first'.
+        var published: String?
+        for _ in 0..<400 {
+            published = server.sentTexts().first(where: { $0.contains("\"t\":\"rkeys\"") })
+            if published != nil { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        guard let published else {
+            XCTFail("the device never published its keys")
+            return
+        }
+        XCTAssertTrue(published.contains("\"mode\":\"first\""), "a device with no chain publishes 'first': \(published)")
+
+        // The app hears that the keys are not ready yet.
+        var seen: [KeyState] = []
+        for _ in 0..<400 {
+            seen = states.snapshot()
+            if seen.contains(.starting) { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(seen.contains(.starting), "the app never heard the keys starting: \(seen)")
+        let ready = await driver.keyState
+        XCTAssertNotEqual(ready, .ready, "the keys are not ready: the chain was never confirmed")
 
         await driver.stop()
         _ = await runTask.value

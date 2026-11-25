@@ -52,6 +52,16 @@ public actor MemoryKeyStore: KeyStore {
     public var all: [String: JSONValue] { values }
 }
 
+/// The state of this device's keys (the TypeScript's `KeyState`).
+public enum KeyState: String, Sendable, Equatable {
+    /// This device can open what arrives.
+    case ready
+    /// It asked another device of the account for the chain.
+    case waiting
+    /// Neither yet.
+    case starting
+}
+
 /// What to do after looking at the server's state: publish keys, and/or ask
 /// my other devices with this one-time key.
 public struct KeyNext: Sendable, Equatable {
