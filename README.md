@@ -32,9 +32,11 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/Transport.swift` | The transport contract: the header names, `SendError` (what each status means and whether the outbox retries), the JSON answers of the inbox and the registry as strict parsers, and `ApiRequest` — every HTTP call and the socket URL, built and signed apart from the network. |
 | `Sources/Cha7Core/Net.swift` | The one `URLSession` and the typed calls over `ApiRequest`: upload/download/POST/GET, `batched()` (the `MAX_BATCH` chunking of `api()`), and the errors that carry a status. |
 | `Sources/Cha7Core/Socket.swift` | The socket's brain, with the clock as an argument: `Backoff` (the reconnect ladder), `Liveness` (the ping/pong watchdog), `Unconfirmed` (the sent-frame ledger), `NoKeyWait`, `SocketFate` (what each close code means), and `InkClock` with `SystemClock`/`FakeClock`. |
-| `Sources/Cha7Core/InboxSocket.swift` | One connection's reader over `URLSessionWebSocketTask`: the read loop, the frame stream, the close-code mapping, the probe, and the send that ledger what must survive. No timers here — the driver owns them. |
+| `Sources/Cha7Core/InboxSocket.swift` | One connection's reader over `URLSessionWebSocketTask`: the read loop, the frame stream, the close-code mapping, the probe, and the send that ledger what must survive. No timers here — the driver owns them. `makeSession()` creates the session WITH the delegate that reports the open (the browser's `onopen`): `URLSession.delegate` is read-only once the session exists. |
+| `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, and onopen's opening move (contacts, then the deferred frames). Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
 | `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
 | `Tests/Cha7CoreTests/Stage2DriverTests.swift` | The same socket on a live wire: a one-client WebSocket server on loopback (`NWListener`, a minimal RFC 6455), a real URLSession task, and every death a connection dies — every join proven by a frame the server counted, never by a nap. |
+| `Tests/Cha7CoreTests/Stage2DriverLoopTests.swift` | The driver (the owner of the REAL timers) against that server: the connect timeout, the ladder's floors as the driver actually sleeps them, a 4001 that ends `run`, stop as our own hang-up, onopen's frame order on the wire, and a poke cutting a wait short. |
 | `Tests/Cha7CoreTests/Vectors.swift` | The reader for `Vectors/vectors.json` (`$CHA7_VECTORS` overrides the path). |
 | `Tests/Cha7CoreTests/VectorsTests.swift` | The byte-exactness of the crypto against the web client. |
 | `Tests/Cha7CoreTests/ProtocolVectorsTests.swift` | The byte-exactness of the strings and field lists. |
@@ -45,8 +47,18 @@ bytes are proven first, against vectors the web client itself writes.
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 91 tests, every byte-exactness one driven by that file
+cd macos && swift test # 97 tests, every byte-exactness one driven by that file
 ```
+
+The transport suites open real loopback listeners and drive URLSession, and
+XCTest's async bridge has been measured to wedge a whole run (the main thread
+idle in the run loop, no output at all). When that happens, run the suites one
+class at a time — `swift test --filter Stage2DriverTests`,
+`swift test --filter Stage2DriverLoopTests` — or one test at a time with
+`--filter Stage2DriverLoopTests/testPokeCutsTheWaitShort`. The tests are
+independent by construction (each one owns its server, its session and its
+port), so a wedged run is a harness problem, never a test that needs the
+others.
 
 `npm run vectors` is part of the contract on the TypeScript side: it runs 54
 self-checks (the web client against itself) before it writes the file — 414 rows
@@ -63,7 +75,7 @@ bytes.
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
-| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, GRDB storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution) |
+| 2 | transport: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, GRDB storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
@@ -86,8 +98,9 @@ bytes.
 round-trips through both parsers plus the worker's own refusals. The socket's
 timing (the ladder, the watchdog, the ledger) has no vector section either:
 it is pinned against `inbox.ts` by running the TypeScript in node (the exact
-arrays and waits are in "Sharp edges"), and the loopback driver tests pin the
-close-code mapping against URLSession's real behavior.
+arrays and waits are in "Sharp edges"), the loopback socket tests pin the
+close-code mapping against URLSession's real behavior, and the driver loop
+tests pin what the real Task.sleep'd schedule looks like on a live wire.
 
 `Stage 4`: `scrypt` (three rows; the backup file is the only thing that wants
 it, and a Swift scrypt is a day of work, not an hour).
@@ -183,13 +196,84 @@ limits, checked once so a limit that drifts fails something.
   floors `[500, 1000, 2000, 4000, 8000, 15000, 15000, 15000, 128000, 256000,
   300000, 300000]`, first no-key wait 300 s. If the TS ladder is retuned, the
   vectors/`Socket.swift` tests fail — rerun the node snippet, don't guess.
+- **`poke` in the TypeScript does NOT shorten the running wait, it CUTS it.**
+  `poke()` resets `attempt = 0`; with a socket it probes (short wait), and
+  with NO socket it clears the reconnect timer (`clearTimeout(this.timer)`)
+  and connects at once. What it never does is wait a *shorter* time: the
+  wait is either left alone or cancelled outright, and no ladder number is
+  drawn for it. A native "improvement" that kept waiting (or waited a
+  fraction) would reconnect sooner than the web client does, and the ladder's
+  floors would drift by a jitter band. The Swift driver's `nap` is a Task the
+  poke CAN cut (`napTask?.cancel()`), and the ladder's own log proves the
+  cut: no second number is ever drawn.
+- **The driver's watchdog sleeps TO a deadline, not FOR a duration.** The
+  TypeScript's `armProbe` re-arms with its own `waitMs` argument, and a
+  resume shortens the armed deadline (`now + waitMs < probeUntil`). Sleeping
+  `waitMs` from whenever a Task wakes re-inflates a resume's 4 s probe to 10
+  s whenever the wake-up is late. `InboxDriver` reads `socket.probeDueMs` and
+  sleeps exactly `due - now`.
+- **A bounded event stream would stall the read loop.** The driver's one
+  consumer hops onto the actor per event; while it does, the reader must keep
+  draining URLSession. `InboxSocket.events` is `.unbounded` — the backlog a
+  slow consumer can build is bounded in practice by the server's own batch
+  caps, not by a buffer that drops frames nobody asked for yet.
+- **The driver is an actor, and its timers hop.** Each public method runs to
+  completion without interleaving (the web client's message loop, exactly),
+  so `generation` and the ladder are plain `var`s. Every Task a timer arms
+  calls back through an actor method before it acts — that hop IS the
+  TypeScript's `if (this.ws === ws)` check, and a timer that wakes after its
+  generation died finds the counter moved and says nothing.
+- **`Task.cancel()` is not `clearTimeout`, and the difference is a hang-up
+  that should not exist.** A cancelled `Task.sleep` RETURNS (it throws
+  `CancellationError`, and `try?` swallows it) — the body after it keeps
+  running. The TypeScript's `clearTimeout` means the callback NEVER RUNS.
+  The driver had both: the connect timeout was cancelled as soon as the
+  socket opened, and then it fired anyway and hung up on the connection it
+  had just opened (the task's receive threw `NSURLErrorCancelled` right
+  after the open, and the connect never reached the wire). Every timer in
+  `InboxDriver` now propagates the cancellation (`sleepMs` throws) and each
+  timer body treats the cancellation as the TS's `clearTimeout`: it says
+  nothing.
+- **The open is the delegate's word, not an optimistic guess.** The browser's
+  `ws.onopen` fires when the HTTP upgrade COMPLETES, and that moment is
+  what cancels the connect timeout (10 s) and starts the watchdog's clock.
+  URLSession has no "ready state" for a WebSocket task, and `receive()` only
+  speaks when a frame arrives — which never happens on a connection that
+  hangs in the upgrade, exactly the case the timeout exists for. The only
+  honest answer is
+  `URLSessionWebSocketDelegate.urlSession(_:webSocketTask:didOpenWithProtocol:)`,
+  so `InboxSocket.makeSession()` creates the session WITH that delegate:
+  `URLSession.delegate` is read-only once the session exists. The reader
+  does NOT wait for the open (the browser delivers `onmessage`/`onclose`
+  from the first moment the socket exists, and the reader is what notices a
+  death); only the driver waits for it.
+- **`replace` is not the end of the loop.** The TypeScript's
+  `replace(ws, now)` drops the current socket and reconnects: `now: false`
+  (the connect timeout) with the usual backoff, `now: true` (a poke, a probe
+  that died) at once, with the attempt reset. Only `stop()` (the TS's
+  `closed`) and a final fate (4001/4003, the TS's `ended`) end the loop.
+  A driver that treated every replacement as "stopped" would reconnect
+  exactly once and then go quiet — the ladder's second floor would never be
+  drawn.
+- **The socket's event stream ends with the SOCKET, not with a
+  connection.** The driver's life is longer than one connection's (it
+  reconnects), so a dying connection must NOT finish the stream — the app's
+  consumer would see the end and stop listening. But a socket nobody drives
+  (a test, or an app that only wants one connection) has to be ended by
+  hand, and a final fate ends it for good.
+- **`kill()` cancels; it does not write a close frame.** URLSession's
+  `.cancel` and `close(with: .goingAway)` both kill the read loop, but
+  `goingAway` stamps 1001 on the task, and the fate table would read the
+  driver's OWN hang-up as a server verdict. `kill()` cancels and `run()`
+  reports 1000 for a generation that ended while its reader was between
+  receives (the web client's `stop()` close).
 
 ## Not here yet
 
-The driver that owns the real timers (it arms `probe()`/`kill()` and the
-backoff ladder on top of `InboxSocket`, which is clock-driven and tested),
-storage, media on disk, UI. The payload codec is in (Stage 1), and
-`Envelope.open`'s bytes can go straight into `Payload.decode`.
+The `sent`-frame self ledger and the decrypt/store/ack pipeline on top of the
+driver (Stage 2 part eight), storage, media on disk, UI. The payload codec is
+in (Stage 1), and `Envelope.open`'s bytes can go straight into
+`Payload.decode`.
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
 the only three things CryptoKit does not give us, and two of the three are in

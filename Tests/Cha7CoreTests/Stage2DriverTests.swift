@@ -34,6 +34,11 @@ final class LoopbackWSServer: @unchecked Sendable {
     /// wants to check the path and signed query arrived as the client built
     /// them.
     private(set) var handshake = ""
+    /// Whether the server answers the upgrade at all. A driver test that
+    /// wants a connect that HANGS (the connect-timeout path — nothing on the
+    /// wire ever says "dead") sets this false: the TCP is accepted, the
+    /// request sits in the buffer, and no 101 is ever written.
+    var answerHandshake = true
     /// Every text frame the client sent after the handshake, unmasked, in
     /// arrival order. Client frames are masked; `takeClientFrame` strips the
     /// headers and the mask.
@@ -58,11 +63,34 @@ final class LoopbackWSServer: @unchecked Sendable {
     /// The tests never hard-code one.
     var boundPort: UInt16 = 0
     var port: UInt16 { listener.port?.rawValue ?? 0 }
+    /// The client's TCP connection was accepted, even if the WebSocket
+    /// handshake was never answered (the silent mode never answers it). A
+    /// driver test waiting for "the dial reached the wire" waits on this.
+    /// Replaced dials stamp it again — the driver's server holds one client
+    /// and cancels the old one, so a redial is always a fresh accept.
+    ///
+    /// The stamp is ALSO the server's own clock (`monotonic`): a test that
+    /// measures a wait between two dials must use one clock for both, and
+    /// `Date`/wall time can step (NTP) while the driver's timers run on the
+    /// monotonic clock. The server stamps monotonic too so the bound
+    /// "the next dial cannot exist before CONNECT_TIMEOUT_MS elapsed" is
+    /// the same clock the timeout Task slept on.
+    private(set) var sawConnectionAtMonotonic: Double?
+    /// Seconds on `LoopbackWSServer.monotonic64()` (boot-referenced,
+    /// process-wide, same in the xctest child and the swift-test parent).
+    private(set) var sawConnectionAt: Double?
 
     /// Opens a connection: the port the OS picked is readable only on the
     /// listener's queue, and `start` blocks until the listener says it is up
     /// (a bind that never happened must fail here, not look like a socket bug
     /// three tests later).
+    ///
+    /// The listener has NO `requiresIPsec`/peer policy and binds `.any`, and
+    /// the tests connect to 127.0.0.1 explicitly. Nothing here rejects a
+    /// peer that is not 127.0.0.1 — and the driver's socket does NOT connect
+    /// to 127.0.0.1 either (its origin is `http://127.0.0.1:<port>`, and a
+    /// WebSocket built from it is the same host), so a "no dial" failure is
+    /// not a refused policy.
     func start(timeout: TimeInterval = 2) {
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { state in
@@ -75,11 +103,25 @@ final class LoopbackWSServer: @unchecked Sendable {
         }
         listener.start(queue: queue)
         precondition(ready.wait(timeout: .now() + timeout) == .success, "the listener never bound")
+        // Draining the queue before returning proves the START ran (and a
+        // bound listener proves .ready fired). The accept itself can still
+        // land a beat after — URLSession's connect is racing a Task the test
+        // only started beside `start` — which is why every dial gate WAITS
+        // (it does not sample once).
+        queue.sync {}
     }
 
     func stop() {
         listener.cancel()
-        queue.async { self.connection?.cancel() }
+        // The in-flight client dies WITH the listener. A silent NWConnection
+        // that outlives its test does more than sit there: URLSession's
+        // connection pool is per-process, and a WebSocket whose TCP is still
+        // half-open in the pool makes the NEXT test's task to a fresh server
+        // hang at state 0 forever (measured standalone: a cancelled task
+        // that never completed poisoned a fresh session's first websocket).
+        // The close is synchronous on `queue` so a test that stops its
+        // server cannot leak its client into the next test's session.
+        queue.sync { self.connection?.cancel(); self.connection = nil }
     }
 
     /// The Sec-WebSocket-Accept the spec demands: SHA-1 of the key plus the
@@ -89,24 +131,65 @@ final class LoopbackWSServer: @unchecked Sendable {
         Data(Insecure.SHA1.hash(data: Data((secKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
     }
 
+    /// The client is gone: its TCP died. The read is what SEES it (the
+    /// receive answers empty at the end of the stream, or with an error),
+    /// and the connection's `state` is not a reliable witness (a peer that
+    /// closes cleanly can leave it `.ready`).
+    private(set) var clientGone = false
+
     /// One client at a time, and a new one replaces the old: a test that
     /// retries a connection (or a session that outlived its test) must not
     /// leave a dead reader pumping behind the live one.
+    /// The body runs INLINE on the queue the listener delivered it on, NOT
+    /// via `queue.async` onto the server's own queue — and that hop is what
+    /// starved the silent-mode driver tests: a test parked in a poll loop
+    /// whose first move is `queue.sync` holds the server queue, and an
+    /// accept BLOCKED BEHIND that sync never runs while the poll waits on
+    /// the queue it is blocking (measured standalone: the handler fired,
+    /// the queued body never did, and 2 000 polls saw nothing). Inline, the
+    /// stamp is down before anyone can poll for it. `connection?.cancel()`
+    /// of the replaced client is safe here: it is a different NWConnection,
+    /// and cancel takes that connection's own queue.
+    ///
+    /// The reader is armed through `armReader`, the CANONICAL order: start,
+    /// then receive when the connection is `.ready`. A receive issued while
+    /// the connection is still `.setup` was measured (standalone, twice) to
+    /// be swallowed by NWConnection — no completion for seconds, and the
+    /// request line sat unread until the connection's OWN first
+    /// post-ready ask. The old code's single eager read was that bug, and
+    /// the silent mode (nobody pumps afterwards) is where it always showed.
     private func accept(_ conn: NWConnection) {
-        queue.async {
-            self.connection?.cancel()
-            self.connection = conn
-            self.reading = false
-            self.buffer = Data()
-            self.handshakeDone = false
-            conn.start(queue: self.queue)
-            // The read issued while the connection is still .setup answers
-            // empty (see `read`), so ask once more from the state that has a
-            // path: this is the read that actually sees the request line.
-            conn.stateUpdateHandler = { state in
-                if case .ready = state { self.queue.async { self.read() } }
+        self.connection?.cancel()
+        self.connection = conn
+        self.clientGone = false
+        self.sawConnectionAt = Self.monotonic64()
+        self.sawConnectionAtMonotonic = Self.monotonic64() * 1000
+        self.wireLog = []
+        self.reading = false
+        self.buffer = Data()
+        self.handshakeDone = false
+        conn.start(queue: self.queue)
+        armReader(conn)
+    }
+
+    /// Awaits `.ready` on the server's queue and then starts the one-read-
+    /// at-a-time loop against THIS connection (identity-checked: a reader
+    /// armed for a replaced client must not hijack the new one).
+    private func armReader(_ conn: NWConnection) {
+        conn.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                conn.stateUpdateHandler = nil
+                self.queue.async {
+                    guard self.connection === conn else { return }
+                    self.read()
+                }
+            case .failed, .cancelled:
+                conn.stateUpdateHandler = nil
+            default:
+                break
             }
-            self.read()
         }
     }
 
@@ -128,6 +211,9 @@ final class LoopbackWSServer: @unchecked Sendable {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 128 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if let data { self.buffer.append(data) }
+            // The end of the stream: the client hung up. (An error is the
+            // same story: the peer is gone.)
+            if isComplete || error != nil { self.clientGone = true }
             if !self.handshakeDone, let range = self.buffer.range(of: Data("\r\n\r\n".utf8)) {
                 self.handshake = String(decoding: self.buffer[..<range.lowerBound], as: UTF8.self)
                 self.buffer.removeSubrange(..<range.upperBound)
@@ -139,13 +225,16 @@ final class LoopbackWSServer: @unchecked Sendable {
             } else if self.handshakeDone {
                 self.drainFrames()
             }
-            if isComplete || error != nil { self.reading = false; return }
-            self.read()
             self.reading = false
+            if isComplete || error != nil { return }
+            self.read()
         }
     }
 
     private func handshakeBack() {
+        // The hanging-connect mode: the request arrived, the server stays
+        // silent, and only the driver's own timer says the connect is dead.
+        guard answerHandshake else { return }
         guard let key = handshake.split(separator: "\r\n").first(where: { $0.lowercased().hasPrefix("sec-websocket-key:") })
             .map({ String($0.split(separator: ":", maxSplits: 1)[1].drop(while: { $0 == " " })) }) else { return }
         let response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(Self.acceptKey(for: key))\r\n\r\n"
@@ -168,10 +257,24 @@ final class LoopbackWSServer: @unchecked Sendable {
         // behind it. Stopping at the first undecoded frame would strand a
         // pong in front of the hello the test is waiting for.
         while true {
-            let (frame, advanced) = Self.takeClientFrame(&buffer)
+            let (frame, opcode, advanced) = Self.takeClientFrame(&buffer)
             if !advanced { return }
             allClientFrames += 1
-            if let frame { clientTexts.append(String(decoding: frame, as: UTF8.self)) }
+            if opcode == 1 || opcode == 2, let frame {
+                clientTexts.append(String(decoding: frame, as: UTF8.self))
+                wireLog.append("text:" + String(decoding: frame, as: UTF8.self))
+            } else if opcode == 8 {
+                // A close: the 2-byte status decoded when present, so a test
+                // can tell OUR hang-up's 1000 from the server's verdict.
+                var code = -1
+                if frame?.count ?? 0 >= 2 {
+                    let b = [UInt8](frame!)
+                    code = Int(b[0]) << 8 | Int(b[1])
+                }
+                wireLog.append("close:\(code)")
+            } else {
+                wireLog.append("op\(opcode)")
+            }
         }
     }
 
@@ -233,6 +336,71 @@ final class LoopbackWSServer: @unchecked Sendable {
         queue.async { self.connection?.cancel() }
     }
 
+    /// Drops ONLY the TCP, leaving the server's NWConnection object (and
+    /// its buffers) intact: the client's receive sees EOF, and the next
+    /// dial is a fresh `accept` that replaces it.
+    func dropCurrentConnection() {
+        queue.async { self.connection?.cancel() }
+    }
+
+    /// Blocks until the connection the server is holding has ended — the
+    /// TCP died, whatever wrote the last byte. A silent-mode test (no 101
+    /// was ever written) has no `awaitOpen` to join on, and a test that
+    /// hangs up on its client needs to know the hang-up landed before it
+    /// reads `wire()`: a close frame still in the kernel when you call
+    /// `wire()` is a frame the test "never saw".
+    ///
+    /// `previous` is the connection identity to wait BEHIND (nil = "any
+    /// death, including one that already happened"). Pass the identity
+    /// read BEFORE the hang-up and the answer is only yes if THAT
+    /// connection is gone — a stale "already dead" read cannot hang or
+    /// lie about a connection that has not died yet.
+    func awaitDialClosed(after previous: AnyObject?, timeout: TimeInterval = 30) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let dead: Bool = queue.sync {
+                guard let conn = self.connection else { return true }
+                if previous != nil && conn !== previous { return true } // replaced: the old one is gone
+                if self.clientGone { return true }   // the read saw the end
+                switch conn.state {
+                case .failed, .cancelled: return true
+                default: return false
+                }
+            }
+            if dead { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return false
+    }
+
+    /// The identity of the connection the server is holding right now —
+    /// the handle `awaitDialClosed(after:)` waits behind.
+    func currentConnection() -> AnyObject? { queue.sync { self.connection as AnyObject? } }
+
+    /// Blocks until the server has decoded a close frame FROM the client it
+    /// is holding. In silent mode no `awaitOpen` exists (the 101 was never
+    /// written) and the driver never sends any app frame, so the ONLY thing
+    /// a test can join on to prove "the connect timeout hung up on its own
+    /// task" is the close URLSession's cancel writes (its `remoteHostName`
+    /// test proved URLSession writes a close on cancel — code -1, no
+    /// status). The wait names the connection it holds behind: a close
+    /// logged by the PREVIOUS client of this one-slot server cannot answer
+    /// for the client the test is watching.
+    func awaitClose(timeout: TimeInterval = 15) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            // The pump matters the same way `waitFrames`' does: NWConnection
+            // hands the next bytes only when asked, and in silent mode (no
+            // 101) nobody's read loop is guaranteed outstanding when the
+            // client's cancel-written close arrives. Ask, always.
+            queue.sync { self.read() }
+            let seen: Bool = queue.sync { self.wireLog.contains { $0.hasPrefix("close:") } }
+            if seen { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return false
+    }
+
     /// Closes with a status the fate table maps (4001, 4003, 1013, 1000): the
     /// close frame goes first, then the TCP dies after a beat, so the client
     /// reads the code it was given.
@@ -262,17 +430,106 @@ final class LoopbackWSServer: @unchecked Sendable {
     /// server's storage from its own thread).
     func sentTexts() -> [String] { queue.sync { clientTexts } }
 
+    /// Every text frame the client wrote SINCE THE LAST ACCEPT, with the
+    /// close frames noted (opcode 8, with the 2-byte status decoded when
+    /// present). Control frames carry no text, so `sentTexts` cannot show a
+    /// close at all — and "did the client write a close on its own hang-up"
+    /// is exactly what a driver test must see. `wireLog` is per connection:
+    /// a redial resets it (the server's one-client rule makes "since the
+    /// last accept" the same thing as "since the dial I am waiting on").
+    private(set) var wireLog: [String] = []
+    func wire() -> [String] { queue.sync { wireLog } }
+
     /// Blocks until the server has written the 101 for THIS client (or the
     /// timeout expires). The join gate: a client send fired before the
     /// upgrade is done dies in URLSession, so a test sends its join only
     /// after this returns true.
-    func awaitOpen(timeout: TimeInterval = 3) -> Bool {
+    func awaitOpen(timeout: TimeInterval = 3) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if queue.sync(execute: { self.handshakeDone }) { return true }
-            Thread.sleep(forTimeInterval: 0.005)
+            try? await Task.sleep(nanoseconds: 5_000_000)
         }
         return queue.sync(execute: { self.handshakeDone })
+    }
+
+    /// Blocks until the client's TCP has been accepted — in silent mode the
+    /// handshake is never answered, so `awaitOpen` cannot be the gate on a
+    /// connect the driver will time out; this is.
+    ///
+    /// This server holds ONE client slot (`accept` cancels the previous
+    /// connection). A test that waits for "a dial I have not counted yet"
+    /// passes `after:` the stamp of the last dial it DID count: `accept`
+    /// re-stamps the slot on every fresh TCP, so a moved stamp IS the new
+    /// connection, and a test that started after a previous client died
+    /// cannot "see" that dead client's stamp as a new dial. A test with no
+    /// prior dial passes `after:` the instant it acted (started the driver),
+    /// and the answer is "a stamp strictly after that instant exists".
+    func awaitDial(after previous: Double, timeout: TimeInterval = 30) async -> Bool {
+        // One clock (`monotonic64`, boot-referenced, process-wide): the
+        // accept stamp and the test's `previous` are directly comparable
+        // seconds. `Date`/wall time was measured SECONDS off across the
+        // xctest child and its parent for milliseconds of real time, so an
+        // ordering check dressed in Date lied about dials that HAD arrived.
+        let timeoutNs = UInt64(timeout * 1_000_000_000)
+        let start = DispatchTime.now().uptimeNanoseconds
+        while DispatchTime.now().uptimeNanoseconds - start < timeoutNs {
+            if let seen = queue.sync(execute: { self.sawConnectionAt }), seen > previous { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return false
+    }
+
+    /// The stamp the last `awaitDial` saw — the "prior dial" the timed form
+    /// needs. Reading it (instead of `Date()`) is what makes the bound exact:
+    /// the test's own clock has drifted while it waited, but the server's
+    /// stamp is when the wire actually rang.
+    func dialStamp() -> Double {
+        queue.sync { sawConnectionAt ?? 0 }
+    }
+
+    /// The shared clock every dial gate reads. NOT `Date()`: the wall clock
+    /// is stepped (NTP) and, measured on this machine, a `Date` taken on
+    /// this server's queue and one taken on the test's thread were SECONDS
+    /// apart for events milliseconds apart in reality — every causal gate
+    /// failed on it while the stamps themselves were real. `DispatchTime`
+    /// is boot-referenced and identical in every thread and process, so a
+    /// stamp here and an instant in a test are directly comparable. The
+    /// `Date` wrapper is arithmetic-only: `.timeIntervalSince1970` carries
+    /// the nanoseconds, nothing formats them.
+    /// The one clock every stamp and gate uses: SECONDS on boot, identical
+    /// in every thread AND every process (the xctest bundle runs as a child
+    /// of the swift-test runner, and `Date`-vs-wall readings across them
+    /// were measured SECONDS apart for milliseconds of real time).
+    static func monotonic64() -> Double {
+        Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000
+    }
+
+    /// Kept for call sites that read it as a clock: it is `monotonic64`
+    /// dressed as `Date`, and `.timeIntervalSince1970` on the result is the
+    /// same seconds value, exact.
+    static func sharedNow() -> Date {
+        Date(timeIntervalSince1970: monotonic64())
+    }
+
+    /// `atLeast` holds the two halves of its own promise: a dial no sooner
+    /// than the bound (`seen >= floor`) and one that is genuinely NEWER than
+    /// the dial the test already counted (`seen > previous`). The loop only
+    /// ever ends on a dial that satisfies both — a stale stamp can never
+    /// satisfy the second half, so the test cannot "pass" on the connection
+    /// it is waiting BEHIND.
+    func awaitDial(after previous: Double, atLeast minGap: TimeInterval, timeout: TimeInterval = 30) async -> Bool {
+        // Same single clock, plus the floor: the new dial cannot exist
+        // before `minGap` seconds after the dial already counted.
+        let start = DispatchTime.now().uptimeNanoseconds
+        let floor = previous + minGap
+        let timeoutNs = UInt64(timeout * 1_000_000_000)
+        while DispatchTime.now().uptimeNanoseconds - start < timeoutNs {
+            if let seen = queue.sync(execute: { self.sawConnectionAt }),
+               seen > previous && seen >= floor { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return false
     }
 
     /// Waits until the server has decoded at least `n` of the client's
@@ -292,8 +549,8 @@ final class LoopbackWSServer: @unchecked Sendable {
     /// takes. The pump matters: NWConnection hands the next bytes only when
     /// asked, so a wait that stops re-asking sees a client that "sent
     /// nothing" while its bytes sit in the socket's buffer.
-    func waitFrames(_ n: Int, timeout: TimeInterval = 3) -> Bool {
-        waitFramesWithNote(n, timeout: timeout).ok
+    func waitFrames(_ n: Int, timeout: TimeInterval = 3) async -> Bool {
+        await waitFramesWithNote(n, timeout: timeout).ok
     }
 
     /// Waits for ANY frame the socket wrote — app text or a control frame
@@ -302,12 +559,12 @@ final class LoopbackWSServer: @unchecked Sendable {
     /// test cancels, the close goes out, and only then would a queued text
     /// frame have followed), so "one text frame" is the wrong gate and "one
     /// frame of any kind" is the right one.
-    func waitAnyFrame(timeout: TimeInterval = 3) -> (ok: Bool, stalled: String) {
+    func waitAnyFrame(timeout: TimeInterval = 3) async -> (ok: Bool, stalled: String) {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if queue.sync(execute: { self.allClientFrames }) >= 1 { return (true, "") }
             queue.async { self.pump() }
-            Thread.sleep(forTimeInterval: 0.01)
+            try? await Task.sleep(nanoseconds: 10_000_000)
         }
         return (false, stallNote())
     }
@@ -315,12 +572,12 @@ final class LoopbackWSServer: @unchecked Sendable {
     /// The same wait, reporting why it gave up: which side of the loopback
     /// is missing ("no connection" is a client that never dialed; a ready
     /// connection with a full buffer the drain never ate is a decoder bug).
-    func waitFramesWithNote(_ n: Int, timeout: TimeInterval = 3) -> (ok: Bool, stalled: String) {
+    func waitFramesWithNote(_ n: Int, timeout: TimeInterval = 3) async -> (ok: Bool, stalled: String) {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if frameCount() >= n { return (true, "") }
             queue.async { self.pump() }
-            Thread.sleep(forTimeInterval: 0.01)
+            try? await Task.sleep(nanoseconds: 10_000_000)
         }
         return (false, stallNote())
     }
@@ -388,39 +645,42 @@ final class LoopbackWSServer: @unchecked Sendable {
     /// frame is complete, but the check insists on bytes that never come.
     /// So: an unmasked frame has no key; a masked frame (which is every
     /// frame a client sends) waits for its key like always.
-    static func takeClientFrame(_ data: inout Data) -> (payload: Data?, advanced: Bool) {
+    static func takeClientFrame(_ data: inout Data) -> (payload: Data?, opcode: Int, advanced: Bool) {
         let bytes = [UInt8](data)
-        guard bytes.count >= 2 else { return (nil, false) }
-        let opcode = bytes[0] & 0x0F
+        guard bytes.count >= 2 else { return (nil, 0, false) }
+        let opcode = Int(bytes[0] & 0x0F)
         let masked = bytes[1] & 0x80 != 0
         var len = Int(bytes[1] & 0x7F)
         var header = 2
         if len == 127 {
-            guard bytes.count >= 10 else { return (nil, false) }
+            guard bytes.count >= 10 else { return (nil, 0, false) }
             len = 0
             for n in 0..<8 { len = len << 8 | Int(bytes[2 + n]) }
             header = 10
         } else if len == 126 {
-            guard bytes.count >= 4 else { return (nil, false) }
+            guard bytes.count >= 4 else { return (nil, 0, false) }
             len = Int(bytes[2]) << 8 | Int(bytes[3])
             header = 4
         }
         var key = [UInt8](repeating: 0, count: 4)
         if masked {
-            guard bytes.count >= header + 4 else { return (nil, false) }
+            guard bytes.count >= header + 4 else { return (nil, 0, false) }
             key = Array(bytes[header..<header + 4])
             header += 4
         }
-        guard bytes.count >= header + len else { return (nil, false) }
+        guard bytes.count >= header + len else { return (nil, 0, false) }
         var payload = Data(capacity: len)
         for n in 0..<len {
             let b = bytes[header + n]
             payload.append(masked ? b ^ key[n % 4] : b)
         }
         data = Data(bytes[(header + len)...])
-        // ping / pong / close: not app traffic, so a test never sees them.
-        let text = (opcode == 1 || opcode == 2) ? payload : nil
-        return (text, true)
+        // The opcode travels with the frame: `drainFrames` shows every frame
+        // in `wireLog`, and a close (opcode 8) carries its status in the
+        // payload — a test asserting what URLSession wrote on a cancel needs
+        // BOTH, and `payload: nil` for a control frame was the old shape.
+        let text = (opcode == 1 || opcode == 2) ? payload : (opcode == 8 ? payload : nil)
+        return (text, opcode, true)
     }
 }
 
@@ -523,7 +783,7 @@ final class Stage2DriverTests: XCTestCase {
         let sock = InboxSocket(me: me, origin: origin, deviceId: String(repeating: "z", count: 21) + "y")
         let session = URLSession(configuration: .default)
         let code = await withTaskGroup(of: Int.self) { group in
-            group.addTask { await sock.run(session: session, onOpen: { _ in }) }
+            group.addTask { await sock.run(onOpen: { _ in }) }
             // The join must be a send we KNOW the server will see. URLSession
             // drops a send fired while the task is still connecting (the
             // harness races the socket itself), so the join waits for the
@@ -531,7 +791,7 @@ final class Stage2DriverTests: XCTestCase {
             // not a nap.
             await sock.opened
             sock.send(.blobdone(id: "join"))
-            let joined = server.waitFramesWithNote(1)
+            let joined = await server.waitFramesWithNote(1)
             XCTAssertTrue(joined.ok, "the socket never delivered its opening frame: \(joined.stalled) texts=\(server.sentTexts())")
             do { try await body(sock, server, server.frameCount()) }
             catch { XCTFail("the test body threw: \(error)") }
@@ -553,7 +813,7 @@ final class Stage2DriverTests: XCTestCase {
         let sock = InboxSocket(me: me, origin: origin, deviceId: String(repeating: "z", count: 21) + "y")
         let session = URLSession(configuration: .default)
         let code = await withTaskGroup(of: Int.self) { group in
-            group.addTask { await sock.run(session: session, onOpen: { _ in }) }
+            group.addTask { await sock.run(onOpen: { _ in }) }
             try? await Task.sleep(nanoseconds: 300_000_000)
             server.close(code: 1000)
             let code = await group.next() ?? 0
@@ -605,8 +865,15 @@ final class Stage2DriverTests: XCTestCase {
             // writing again (the ping below) is how the test knows the hello
             // had its turn at the decoder.
             sock.send(.blobdone(id: "seen"))
-            XCTAssertTrue(server.waitFrames(seen + 1), "the hello never reached the client")
+            let gate_98114 = await server.waitFrames(seen + 1)
+        XCTAssertTrue(gate_98114, "the hello never reached the client")
             server.close(code: 1000)
+            // The socket's event stream ends when the socket ends: this
+            // test drives the socket WITHOUT a driver (the driver's life is
+            // longer than one connection's, and IT is what ends the
+            // stream), so the test says goodbye itself — otherwise the
+            // reader waits for an event that will never come.
+            sock.end()
             await reader.value
         }
         XCTAssertEqual(box.values, ["hello", "pong"], "the junk frame was dropped, and the hello after it still arrived")
@@ -627,8 +894,15 @@ final class Stage2DriverTests: XCTestCase {
             }
             server.push(text: "pong")
             sock.send(.blobdone(id: "seen"))
-            XCTAssertTrue(server.waitFrames(seen + 1), "the pong never reached the client")
+            let gate_98114 = await server.waitFrames(seen + 1)
+        XCTAssertTrue(gate_98114, "the pong never reached the client")
             server.close(code: 1000)
+            // The socket's event stream ends when the socket ends: this
+            // test drives the socket WITHOUT a driver (the driver's life is
+            // longer than one connection's, and IT is what ends the
+            // stream), so the test says goodbye itself — otherwise the
+            // reader waits for an event that will never come.
+            sock.end()
             await reader.value
         }
         XCTAssertEqual(box.values, ["pong"])
@@ -655,9 +929,13 @@ final class Stage2DriverTests: XCTestCase {
         let sock = InboxSocket(me: me, origin: origin, deviceId: String(repeating: "z", count: 21) + "y")
         let session = URLSession(configuration: .default)
         let code = await withTaskGroup(of: Int.self) { group in
-            group.addTask { await sock.run(session: session, onOpen: { _ in }) }
-            XCTAssertTrue(server.awaitOpen(), "the client never finished the HTTP upgrade")
+            group.addTask { await sock.run(onOpen: { _ in }) }
+            let gate_94647 = await server.awaitOpen()
+        XCTAssertTrue(gate_94647, "the client never finished the HTTP upgrade")
             server.dieWithoutClose()
+            // The join has a BOUND: a reader that never ends must fail the
+            // test, not hang the suite (measured: the run waits for the
+            // open that a dead connection can never deliver).
             let code = await group.next() ?? 0
             group.cancelAll()
             return code
@@ -690,7 +968,8 @@ final class Stage2DriverTests: XCTestCase {
     func testSentFrameReachesTheServerAndIsLedgered() async throws {
         _ = try await withConnection { sock, server, seen in
             sock.send(.blobdone(id: "abc"))
-            XCTAssertTrue(server.waitFrames(seen + 1), "the frame never reached the server")
+            let gate_98114 = await server.waitFrames(seen + 1)
+        XCTAssertTrue(gate_98114, "the frame never reached the server")
             // The join frame the harness sent first is still on the list, so
             // what this test owns is the TAIL of it, not the whole wire.
             XCTAssertEqual(Array(server.sentTexts().dropFirst(seen)), [blobdoneJSON], "the frame, as the server must see it")
@@ -714,7 +993,8 @@ final class Stage2DriverTests: XCTestCase {
             XCTAssertTrue(sock.probe(), "a probe on a live socket must send a ping")
             server.pushPing()
             server.push(text: #"{\"t\":\"no-such-frame\"}"#)
-            XCTAssertTrue(server.waitFrames(2), "the client's ping never reached the server")
+            let gate_50617 = await server.waitFrames(2)
+        XCTAssertTrue(gate_50617, "the client's ping never reached the server")
             box.note(server.sentTexts())
             server.close(code: 1000)
         }
@@ -767,7 +1047,8 @@ final class Stage2DriverTests: XCTestCase {
             sock.send(.contacts(accepted: ["a"], blocked: [], group: []))
             sock.unconfirmed.deferIfNeeded(.contact(pub: "p", state: .blocked))
             sock.flushDeferred()
-            XCTAssertTrue(server.waitFrames(seen + 2), "both frames never reached the server")
+            let gate_54526 = await server.waitFrames(seen + 2)
+        XCTAssertTrue(gate_54526, "both frames never reached the server")
             let sent = Array(server.sentTexts().dropFirst(seen))
             XCTAssertEqual(sent.count, 2, "the full list, then the deferred removal")
             XCTAssertTrue(sent[0].hasPrefix(#"{"t":"contacts","#), "the full list goes first: \(sent[0])")
