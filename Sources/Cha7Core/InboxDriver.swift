@@ -61,6 +61,10 @@ public actor InboxDriver {
     /// device can open what arrives), `waiting` (it asked another device of
     /// the account for the chain) or `starting` (neither yet).
     public var onKeys: (@Sendable (KeyState) -> Void)?
+    /// The HTTP client: the sends that do not go over the socket.
+    public var net: Net?
+    /// The certificate the API calls carry (this device's).
+    public var cert: String = ""
 
     /// Bumped by every death, poke-replace, `stop` and `end`; a timer
     /// compares the world to it before it speaks. It is the TypeScript's
@@ -642,6 +646,142 @@ public actor InboxDriver {
         // Sent over the socket: the status says whether it went.
         let sent = await sendSelf(env)
         if sent == 0 { await keyRing.askFailed() }
+    }
+
+    // ---------- sending ----------
+
+    /// One message to send (the TypeScript's `Outgoing`).
+    public struct Outgoing: Sendable {
+        public var id: String
+        /// The sender's clock, in milliseconds.
+        public var ts: Double
+        public var payload: Payload
+        /// Ask the server to push it (a phone that is not connected).
+        public var push: Bool
+
+        public init(id: String, ts: Double, payload: Payload, push: Bool = false) {
+            self.id = id
+            self.ts = ts
+            self.payload = payload
+            self.push = push
+        }
+    }
+
+    /// Sends one message to one inbox (the TypeScript's `send`).
+    ///
+    /// nil: it went out. Otherwise the error to show the person.
+    public func send(to: String, id: String, ts: Double, payload: Payload, push: Bool = false) async -> SendError? {
+        let results = await sendMany(to: to, items: [Outgoing(id: id, ts: ts, payload: payload, push: push)])
+        return results.first ?? nil
+    }
+
+    /// Several envelopes to one inbox, in order (the TypeScript's `sendMany`).
+    /// One result per item: nil is sent, else the error.
+    public func sendMany(to: String, items: [Outgoing]) async -> [SendError?] {
+        var out: [SendError?] = items.map { _ in nil }
+        var envs: [(i: Int, env: Envelope, push: Bool)] = []
+        // Sealed now, to the newest key known for them: nothing sealed
+        // earlier waits in the outbox.
+        let keys: (their: (e: Int, x: String), mine: (e: Int, x: String))
+        do {
+            keys = try await sealKeys(to: to)
+        } catch {
+            let err = (error as? SendError) ?? SendError("Could not send.", retry: true)
+            return items.map { _ in err }
+        }
+        for (i, o) in items.enumerated() {
+            do {
+                envs.append((i, try seal(to: to, o: o, keys: keys), o.push))
+            } catch {
+                out[i] = (error as? SendError) ?? SendError("Could not send.", retry: false)
+            }
+        }
+        var rest = envs
+        // To myself with the socket open: `self` frames instead of HTTP.
+        if to == socket.me.publicKeyB64, socket.didOpen {
+            var unanswered: [Int] = []
+            for e in envs {
+                let status = await sendSelf(e.env)
+                if status == 0 {
+                    unanswered.append(e.i)   // no answer: try HTTP
+                } else {
+                    out[e.i] = SendError.outcome(status)   // 202 = held for my other devices
+                }
+            }
+            rest = envs.filter { unanswered.contains($0.i) }
+        }
+        // The rest goes by HTTP.
+        if !rest.isEmpty {
+            let res = await post(to: to, envs: rest.map { $0.env }, push: rest.contains { $0.push })
+            for (k, e) in rest.enumerated() { out[e.i] = res[k] }
+        }
+        // 410: their inbox says that key is too old to seal to. Ask for the
+        // current one next time.
+        if out.contains(where: { $0?.status == 410 }) {
+            await keyRing?.forgetPeer(to)
+        }
+        return out
+    }
+
+    /// The keys an envelope is sealed to: theirs (the newest known) and
+    /// mine (what the envelope announces).
+    private func sealKeys(to: String) async throws -> (their: (e: Int, x: String), mine: (e: Int, x: String)) {
+        guard FieldPattern.isPubkey(to) else {
+            throw SendError("That is not a valid contact key.", retry: false)
+        }
+        let now = clock.wallNowMs
+        guard let keyRing else {
+            throw SendError("Setting up encryption. It goes out by itself in a moment.", retry: true)
+        }
+        let ready = await keyRing.ready
+        let mine = ready ? await keyRing.mine(now: now) : nil
+        guard let mine else {
+            let waiting = await keyRing.waiting
+            throw SendError(waiting ? "This device is waiting for its keys. Open cha7 on your other device."
+                                   : "Setting up encryption. It goes out by itself in a moment.", retry: true)
+        }
+        if to == socket.me.publicKeyB64 { return (mine, mine) }
+        if let peer = await keyRing.peer(to, now: now) { return (peer, mine) }
+        return (try await lookup(to: to, now: now), mine)
+    }
+
+    /// One envelope, sealed (the TypeScript's `seal`).
+    private func seal(to: String, o: Outgoing, keys: (their: (e: Int, x: String), mine: (e: Int, x: String))) throws -> Envelope {
+        if case let .text(p) = o.payload {
+            let n = p.text.utf8.count
+            if n == 0 { throw SendError("Message is empty.", retry: false) }
+            if n > Cha7Protocol.maxTextBytes { throw SendError("Message is over 10 KB.", retry: false) }
+        }
+        guard let env = Envelope.seal(payload: Data(o.payload.jsonString().utf8), sender: socket.me, to: to,
+                                      id: o.id, ts: Int(o.ts), epoch: keys.their.e, rotating: keys.their.x,
+                                      senderEpoch: keys.mine.e, senderRotating: keys.mine.x,
+                                      oneTimeSecret: cha7RandomBytes(32))
+        else { throw SendError("Could not send.", retry: false) }
+        return env
+    }
+
+    /// Asks `to`'s inbox for their current rotating key (the TypeScript's
+    /// `lookup`): one request per person, and the answer is remembered.
+    private func lookup(to: String, now: Double) async throws -> (e: Int, x: String) {
+        guard let net else { throw SendError("No connection.", retry: true) }
+        switch await net.keyLookup(to: to, me: socket.me, cert: cert) {
+        case .record(let r):
+            // Taken only if the contact signed it and it is usable now.
+            guard await keyRing?.learnRecord(pub: to, raw: r.json, now: now) == true else {
+                throw SendError.noKey
+            }
+            return (r.epoch, r.x)
+        case .none:
+            throw SendError.noKey
+        case .error(let e):
+            throw e
+        }
+    }
+
+    /// The envelopes go out by HTTP (the TypeScript's `post`).
+    private func post(to: String, envs: [Envelope], push: Bool) async -> [SendError?] {
+        guard let net else { return envs.map { _ in SendError("No connection.", retry: true) } }
+        return await net.send(to: to, envs: envs, push: push, cert: cert)
     }
 
     // ---------- the messages that arrive ----------

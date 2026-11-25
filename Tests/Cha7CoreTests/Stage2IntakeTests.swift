@@ -312,6 +312,71 @@ final class Stage2IntakeTests: XCTestCase {
         session.finishTasksAndInvalidate()
     }
 
+    /// A message to myself goes over the socket (`self` frame), and the
+    /// server's answer is the send's answer.
+    func testAMessageToMyselfGoesOverTheSocket() async throws {
+        let server = startServer()
+        let (driver, _, _, session) = try await makeDriver(server)
+        let me = try Identity(seed: seedA)
+
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online, "the driver never came online")
+
+        let id = Base64URL.encode(Data(repeating: 51, count: 16))
+        let to = me.publicKeyB64
+        let at = now
+        let payload = Payload.text(.init(text: "hola", name: "yo"))
+        let sending = Task { @Sendable in
+            await driver.send(to: to, id: id, ts: at, payload: payload)
+        }
+        // The `self` frame went out with the envelope inside.
+        var sawSelf = false
+        for _ in 0..<400 {
+            if server.sentTexts().contains(where: { $0.contains("\"t\":\"self\"") }) {
+                sawSelf = true
+                break
+            }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(sawSelf, "the self frame never went out: \(server.sentTexts())")
+        // The server answers: 202 (held for my other devices).
+        server.push(text: ServerFrame.sent(id: id, s: 202).jsonString)
+        let result = await sending.value
+        XCTAssertNil(result, "the send failed: \(String(describing: result))")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
+    /// An empty message never leaves the device (the TypeScript's check on
+    /// the text's length).
+    func testAnEmptyMessageNeverLeavesTheDevice() async throws {
+        let server = startServer()
+        let (driver, _, _, session) = try await makeDriver(server)
+        let me = try Identity(seed: seedA)
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online)
+
+        let err = await driver.send(to: me.publicKeyB64, id: Base64URL.encode(Data(repeating: 52, count: 16)),
+                                    ts: now, payload: .text(.init(text: "", name: "yo")))
+        XCTAssertEqual(err?.message, "Message is empty.")
+        XCTAssertEqual(err?.retry, false)
+        // Nothing went out.
+        for _ in 0..<20 {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertFalse(server.sentTexts().contains { $0.contains("\"t\":\"self\"") })
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
     // ---------- the helpers ----------
 
     /// The first record of an `rkeys` frame the device wrote.
