@@ -1,0 +1,229 @@
+// Stage 2, part eight (c): the decrypt/store/ack pipeline — what happens
+// to a `msgs` frame. Mirrors the TypeScript's `onFrame` (web/src/lib/inbox.ts).
+//
+// The frame arrives with its envelopes RAW, and the app decides about each
+// one: is it mine, is the signature good, does it open? What opens is
+// stored (one batch, one transaction), and what was stored is acked — one
+// `ack` frame for the whole batch.
+//
+// The wire is real: the server sends a frame with an envelope this app
+// sealed to itself, and the test reads what went back.
+
+import Foundation
+import XCTest
+@testable import Cha7Core
+
+final class Stage2IntakeTests: XCTestCase {
+    private let seedA = Data(hex: "1111111111111111111111111111111111111111111111111111111111111111")!
+    private let seedB = Data(hex: "2222222222222222222222222222222222222222222222222222222222222222")!
+    /// A fixed instant: 2023-11-14T22:13:20Z, in milliseconds.
+    private let now: Double = 1_700_000_000_000
+
+    /// The driver under test, with a keyring that has a chain and a store
+    /// that keeps what it is given.
+    private func makeDriver(_ server: LoopbackWSServer) async throws -> (InboxDriver, KeyRing, MemoryIncomingStore, URLSession) {
+        let me = try Identity(seed: seedA)
+        let origin = "http://127.0.0.1:\(server.boundPort)"
+        let sock = InboxSocket(me: me, origin: origin, deviceId: devA, random: { 0 })
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.waitsForConnectivity = false
+        cfg.urlCache = nil
+        let session = sock.makeSession(configuration: cfg)
+        let driver = InboxDriver(socket: sock, configuration: cfg)
+        let store = MemoryIncomingStore()
+        let ring = KeyRing(me: me, store: MemoryKeyStore())
+        // The chain: made here and confirmed by the server, so the device is
+        // ready to open what arrives.
+        let published = await ring.sync(raw: nil, alone: false, now: now)
+        guard case .rkeys(_, let keys)? = published.publish, let first = keys.first else {
+            throw TestError.noChain
+        }
+        _ = await ring.sync(raw: RkeyState(key: first, to: first.epoch).json, alone: false, now: now)
+        await driver.setKeyRing(ring)
+        await driver.setIncomingStore(store)
+        return (driver, ring, store, session)
+    }
+
+    private enum TestError: Error { case noChain }
+
+    /// A message this device sealed to itself: the frame that comes back is
+    /// the one the server would deliver.
+    private func sealedToMyself(_ ring: KeyRing, _ me: Identity, text: String) async throws -> Envelope {
+        guard let mine = await ring.mine(now: now) else { throw TestError.noChain }
+        let payload = Payload.text(.init(text: text, name: "yo"))
+        guard let env = Envelope.seal(payload: Data(payload.jsonString().utf8),
+                                      sender: me,
+                                      to: me.publicKeyB64,
+                                      id: Base64URL.encode(Data(repeating: 21, count: 16)),
+                                      ts: Int(now),
+                                      epoch: mine.e,
+                                      rotating: mine.x,
+                                      senderEpoch: mine.e,
+                                      senderRotating: mine.x,
+                                      oneTimeSecret: Data(repeating: 31, count: 32))
+        else { throw TestError.noChain }
+        return env
+    }
+
+    /// The message arrives: it is opened, stored, and acked.
+    func testAMessageIsOpenedStoredAndAcked() async throws {
+        let server = startServer()
+        let (driver, ring, store, session) = try await makeDriver(server)
+        let me = try Identity(seed: seedA)
+        let env = try await sealedToMyself(ring, me, text: "hola")
+
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online, "the driver never came online")
+
+        // The server delivers the message.
+        let frame = ServerFrame.messages(envs: [env.jsonValue], keys: [1700000000000])
+        server.push(text: frame.jsonString)
+
+        // The store got it...
+        var stored: [Incoming] = []
+        for _ in 0..<200 {
+            stored = await store.messages
+            if !stored.isEmpty { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(stored.count, 1, "the message was not stored")
+        XCTAssertEqual(stored.first?.id, env.id)
+        XCTAssertEqual(stored.first?.from, me.publicKeyB64)
+        // ...with its payload opened.
+        guard case .text(let p)? = stored.first?.payload else {
+            XCTFail("the payload was not opened: \(String(describing: stored.first?.payload))")
+            return
+        }
+        XCTAssertEqual(p.text, "hola")
+        // The server's stamp is the time (its seq, in seconds).
+        XCTAssertEqual(stored.first?.at, 1_700_000_000)
+
+        // ...and the driver acked it: one `ack` frame with the key.
+        let acked = await waitAck(server)
+        guard let ack = acked else {
+            XCTFail("the message was never acked")
+            return
+        }
+        XCTAssertTrue(ack.contains("\"from\":\"\(me.publicKeyB64)\""))
+        XCTAssertTrue(ack.contains("\"id\":\"\(env.id)\""))
+        XCTAssertTrue(ack.contains("\"k\":1700000000000"), "the seq comes back with the ack: \(ack)")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
+    /// A message this app cannot open (it was sealed to somebody else): it
+    /// is acked anyway, so the server stops offering it — but nothing is
+    /// stored.
+    func testAMessageForSomebodyElseIsAckedButNotStored() async throws {
+        let server = startServer()
+        let (driver, ring, store, session) = try await makeDriver(server)
+        let me = try Identity(seed: seedA)
+        let other = try Identity(seed: seedB)
+
+        // Sealed to the OTHER device: this one cannot open it.
+        guard let mine = await ring.mine(now: now) else { return }
+        let payload = Payload.text(.init(text: "not for me", name: "otro"))
+        guard let env = Envelope.seal(payload: Data(payload.jsonString().utf8),
+                                      sender: other,
+                                      to: other.publicKeyB64,
+                                      id: Base64URL.encode(Data(repeating: 22, count: 16)),
+                                      ts: Int(now),
+                                      epoch: mine.e,
+                                      rotating: mine.x,
+                                      senderEpoch: mine.e,
+                                      senderRotating: mine.x,
+                                      oneTimeSecret: Data(repeating: 32, count: 32))
+        else { return }
+
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online)
+
+        let frame = ServerFrame.messages(envs: [env.jsonValue], keys: nil)
+        server.push(text: frame.jsonString)
+
+        let acked = await waitAck(server)
+        guard let ack = acked else {
+            XCTFail("the message was never acked")
+            return
+        }
+        XCTAssertTrue(ack.contains("\"id\":\"\(env.id)\""))
+        let stored = await store.messages
+        XCTAssertTrue(stored.isEmpty, "a message for somebody else is not stored")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
+    /// A message the store could not keep: no ack. It comes again on the
+    /// next connection instead of being lost.
+    func testAMessageThatCouldNotBeStoredIsNotAcked() async throws {
+        let server = startServer()
+        let (driver, ring, _, session) = try await makeDriver(server)
+        let me = try Identity(seed: seedA)
+        let env = try await sealedToMyself(ring, me, text: "no room")
+
+        // The store refuses everything.
+        let store = MemoryIncomingStore(answers: [.failed])
+        await driver.setIncomingStore(store)
+
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online)
+
+        let frame = ServerFrame.messages(envs: [env.jsonValue], keys: nil)
+        server.push(text: frame.jsonString)
+
+        // The store was asked...
+        var asked = 0
+        for _ in 0..<200 {
+            asked = await store.batches
+            if asked > 0 { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(asked, 1, "the store was never asked")
+        // ...and nothing was acked.
+        let acked = await waitAck(server)
+        XCTAssertNil(acked, "a message that was not stored must not be acked: \(String(describing: acked))")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
+    // ---------- the helpers ----------
+
+    private func startServer(file: StaticString = #filePath, line: UInt = #line) -> LoopbackWSServer {
+        let server = LoopbackWSServer()
+        server.start()
+        let picked = server.queue.sync { server.port }
+        XCTAssertGreaterThan(picked, 0, "an ephemeral port was picked", file: file, line: line)
+        server.boundPort = picked
+        return server
+    }
+
+    /// The driver is online: the status it paints.
+    private func waitOnline(_ driver: InboxDriver) async -> Bool {
+        for _ in 0..<400 {
+            if await driver.isOnline { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return false
+    }
+
+    /// The `ack` frame the driver wrote, if it wrote one.
+    private func waitAck(_ server: LoopbackWSServer) async -> String? {
+        for _ in 0..<400 {
+            if let ack = server.sentTexts().first(where: { $0.contains("\"t\":\"ack\"") }) { return ack }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return nil
+    }
+}

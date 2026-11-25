@@ -49,6 +49,14 @@ public actor InboxDriver {
     /// say). Awaited, so it can come off a database; the answer is dropped
     /// if the connection died while it was being built.
     public var contactsFrame: (@Sendable () async -> ClientFrame?)?
+    /// This device's rotating keys: what opens what arrives. Without them
+    /// the messages that come stay on the server (the TypeScript's
+    /// `awaitHandoff`).
+    public var keyRing: KeyRing?
+    /// Where received messages go (the TypeScript's `onBatch`). Without it
+    /// nothing is stored and nothing is acked: a message that is not
+    /// stored comes again.
+    public var incomingStore: IncomingStore?
 
     /// Bumped by every death, poke-replace, `stop` and `end`; a timer
     /// compares the world to it before it speaks. It is the TypeScript's
@@ -88,6 +96,9 @@ public actor InboxDriver {
     /// The test's status hook, run in the actor's executor beside `onStatus`
     /// (settable so a test can watch a driver it did not build).
     private var onStatusHook: (@Sendable (SocketStatus) -> Void)?
+    /// Whether the line is up: the status the app painted last. The app can
+    /// read it instead of keeping its own copy of the state.
+    public private(set) var isOnline = false
 
     /// The driver owns the inbox's session: the socket makes it (with the
     /// delegate that reports the open — a session without it could never say
@@ -103,6 +114,9 @@ public actor InboxDriver {
     /// layer arrives; these exist so a driver the test built can be watched
     /// and fed without one.
     public func setOnStatusForTests(_ hook: @escaping @Sendable (SocketStatus) -> Void) { onStatusHook = hook }
+    /// The keyring that opens what arrives, and where the messages go.
+    public func setKeyRing(_ ring: KeyRing) { keyRing = ring }
+    public func setIncomingStore(_ store: IncomingStore) { incomingStore = store }
     public func setContactsFrameForTests(_ f: @escaping @Sendable () async -> ClientFrame?) { contactsFrame = f }
 
     // ---------- the public life of the driver ----------
@@ -419,6 +433,7 @@ public actor InboxDriver {
     }
 
     private func report(_ status: SocketStatus) {
+        isOnline = (status == .online)
         onStatus?(status)
         onStatusHook?(status)
     }
@@ -504,7 +519,7 @@ public actor InboxDriver {
     /// `pongs >= pings` early return); the hello starts the ladder's reset
     /// clock and feeds the app. `sent` is the self-frame ledger (Stage 2
     /// part eight); the decrypt/store/ack pipeline arrives with it.
-    private func handleEvent(_ event: InboxEvent) {
+    private func handleEvent(_ event: InboxEvent) async {
         switch event {
         case .pong(let confirmed):
             socket.pongConfirmed(confirmed)
@@ -513,12 +528,170 @@ public actor InboxDriver {
                 socket.helloAt = clock.monotonicNowMs
                 onHello?(frame)
             }
+            // The messages of a `msgs` frame: opened, stored, acked.
+            if case .messages(let envs, let keys) = frame {
+                await handleMessages(envs: envs, keys: keys)
+            }
             // The `sent` frame: the server's answer to a `self` frame, with
             // the status it gave (202 stored, 410 the key is too old, ...).
             if case .sent(let id, let status) = frame {
                 resolveSelfWait(id, status)
             }
         }
+    }
+
+    // ---------- the messages that arrive ----------
+
+    /// A `msgs` frame: the TypeScript's `onFrame`.
+    ///
+    /// First verify and decrypt the whole frame (nothing is stored yet),
+    /// then hand it over as ONE batch (one database transaction for all of
+    /// it), and ack what was stored: one `ack` frame for the whole batch.
+    private func handleMessages(envs: [JSONValue], keys: [Int]?) async {
+        guard let keyRing, let store = incomingStore else { return }
+        // No chain on this device yet: nothing can be opened, so everything
+        // stays on the server (no ack) — except the handoff this device
+        // asked for.
+        guard await keyRing.ready else {
+            await awaitHandoff(envs: envs, keys: keys)
+            return
+        }
+        let now = clock.wallNowMs
+        /// Per envelope of the frame: its ack, or null while it must stay on
+        /// the server.
+        var acks: [AckKey?] = []
+        var items: [Incoming] = []
+        /// Where each item's ack goes in `acks`.
+        var slots: [(n: Int, key: AckKey)] = []
+        for (n, raw) in envs.enumerated() {
+            let k = (n < (keys?.count ?? 0)) ? keys![n] : nil
+            guard let env = Envelope.parse(raw) else {
+                // Not an envelope of this protocol version (one that waited
+                // on the server since before an update): nothing can read
+                // it, so it goes — acked by the from/id it carried.
+                if let junk = Self.junkKey(raw, k) { acks.append(junk) }
+                continue
+            }
+            let key = Self.ackKey(from: env.from, id: env.id, k: k)
+            if env.to == socket.me.publicKeyB64, Self.verify(env) {
+                // Signed by them: the rotating key it announces is theirs.
+                // Replies need no lookup.
+                await keyRing.learn(pub: env.from, e: env.re, x: env.rk, at: Double(env.ts), now: now)
+                let opened = await openEnvelope(env, keyRing: keyRing, now: now)
+                if let payload = opened.payload, case .keys(let p) = payload {
+                    // A device of mine without the chain asks for it:
+                    // answered here, never stored.
+                    if env.from == socket.me.publicKeyB64, case .ask(let hx) = p, env.k != Cha7Protocol.handoffEpoch {
+                        await giveChain(hx: hx)
+                    }
+                    acks.append(key)
+                    continue
+                }
+                if opened.payload != nil || opened.unknown {
+                    items.append(Incoming(id: env.id, from: env.from, ts: Double(env.ts),
+                                          at: (k != nil && k! > 0) ? Double(k!) / 1000 : now,
+                                          payload: opened.payload))
+                    slots.append((n: acks.count, key: key))
+                    acks.append(nil)
+                    continue
+                }
+            }
+            // Junk (a bad signature, a message I cannot decrypt): acked too,
+            // so it does not sit in the inbox forever.
+            acks.append(key)
+        }
+        // One transaction for the whole batch.
+        if !items.isEmpty {
+            let taken = await store.store(items)
+            for (i, slot) in slots.enumerated() where i < taken.count && taken[i] == .done {
+                acks[slot.n] = slot.key
+            }
+        }
+        // Only what is stored (or junk) is acked: one frame for the whole
+        // batch.
+        let toAck = acks.compactMap { $0 }
+        if !toAck.isEmpty { socket.send(.ack(keys: toAck)) }
+    }
+
+    /// The envelope opened: the payload, and whether it is a type this app
+    /// does not know (it decrypted fine, but it is from a newer app).
+    private func openEnvelope(_ env: Envelope, keyRing: KeyRing, now: Double) async -> (payload: Payload?, unknown: Bool) {
+        // The secret of the epoch the envelope names: the keyring holds it,
+        // or the chain has moved past it and the message is unreadable (by
+        // design).
+        guard let secret = await keyRing.secretFor(env.k, now: now) else { return (nil, false) }
+        switch env.open(recipient: socket.me, recipientPub: socket.me.publicKeyB64, secretFor: { _ in secret }) {
+        case .failure: return (nil, false)
+        case .success(let plain):
+            let decoded = Payload.decode(bytes: [UInt8](plain))
+            return (decoded.payload, decoded.unknownType)
+        }
+    }
+
+    /// The envelope's signature: signed by the sender it claims.
+    private static func verify(_ env: Envelope) -> Bool {
+        guard let sig = Base64URL.decode(env.sig), let pub = Base64URL.decode(env.from), pub.count == 32 else { return false }
+        return Identity.verify(signature: sig, message: env.signingBytes, publicKey: pub)
+    }
+
+    /// The ack for something in a `msgs` frame that is not an envelope this
+    /// app reads, if it at least says whose and which.
+    private static func junkKey(_ raw: JSONValue, _ k: Int?) -> AckKey? {
+        guard case .object = raw,
+              let from = raw["from"]?.stringValue, let id = raw["id"]?.stringValue,
+              FieldPattern.isPubkey(from), FieldPattern.isMsgId(id)
+        else { return nil }
+        return ackKey(from: from, id: id, k: k)
+    }
+
+    /// The ack of one message: its sender, its id, and the seq the inbox
+    /// gave it (the server deletes by key, no lookup).
+    private static func ackKey(from: String, id: String, k: Int?) -> AckKey {
+        (k != nil && k! > 0) ? AckKey(from: from, id: id, k: k!) : AckKey(from: from, id: id)
+    }
+
+    /// A frame of messages while this device has no chain: only the handoff
+    /// it asked for can be opened. Once the chain is in, the connection is
+    /// replaced so everything that was left on the server comes again.
+    private func awaitHandoff(envs: [JSONValue], keys: [Int]?) async {
+        guard let keyRing else { return }
+        let now = clock.wallNowMs
+        for (n, raw) in envs.enumerated() {
+            guard let env = Envelope.parse(raw),
+                  env.k == Cha7Protocol.handoffEpoch,
+                  env.from == socket.me.publicKeyB64,
+                  env.to == socket.me.publicKeyB64,
+                  Self.verify(env)
+            else { continue }
+            let opened = await openEnvelope(env, keyRing: keyRing, now: now)
+            guard let payload = opened.payload, case .keys(let p) = payload, case .give = p else { continue }
+            guard await keyRing.install(p) else { continue }
+            let k = (n < (keys?.count ?? 0)) ? keys![n] : nil
+            socket.send(.ack(keys: [Self.ackKey(from: env.from, id: env.id, k: k)]))
+            // The messages that were left on the server come again on the
+            // next connection.
+            replace(now: true)
+            return
+        }
+    }
+
+    /// Another device of mine asked for the chain: answer it, sealed to the
+    /// one-time key it brought.
+    private func giveChain(hx: String) async {
+        guard let keyRing else { return }
+        let now = clock.wallNowMs
+        guard let mine = await keyRing.mine(now: now) else { return }
+        guard let keys = await keyRing.give(hx) else { return }
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        let bytes = Data(Payload.keys(keys).jsonString().utf8)
+        guard let env = Envelope.seal(payload: bytes, sender: socket.me, to: socket.me.publicKeyB64,
+                                      id: id, ts: Int(now), epoch: Cha7Protocol.handoffEpoch,
+                                      rotating: hx, senderEpoch: mine.e, senderRotating: mine.x,
+                                      oneTimeSecret: cha7RandomBytes(32))
+        else { return }
+        // The answer goes over the socket when there is one; the status is
+        // what tells the asking device it worked.
+        _ = await sendSelf(env)
     }
 
     // ---------- the timers ----------

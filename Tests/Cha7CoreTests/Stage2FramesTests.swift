@@ -147,7 +147,7 @@ final class Stage2FramesTests: XCTestCase {
         let device = Hello.Device(id: msgId, added: 1_700_000_000_000, seen: 1_700_000_001_000, push: true)
         let rk = RkeyState(key: Rkey(epoch: 20_000, x: String(repeating: "x", count: 43), sig: String(repeating: "s", count: 86)), to: 20_035)
         let cases: [ServerFrame] = [
-            .messages(envs: [env], keys: [0, 41]),
+            .messages(envs: [env.jsonValue], keys: [0, 41]),
             .messages(envs: [], keys: nil),
             .hello(Hello(device: msgId, devices: [device], vapid: "BPub", maxFile: 10_485_760, keep: 2_592_000_000, maxGroup: 10, rk: rk)),
             .hello(Hello(device: msgId, devices: [], vapid: "", rk: nil)),
@@ -164,15 +164,16 @@ final class Stage2FramesTests: XCTestCase {
             XCTAssertEqual(back, frame)
             XCTAssertEqual(back.jsonString, text, "the wire form is the contract")
         }
-        // Strict: one unreadable envelope refuses the frame. Lenient (what
-        // inbox.ts actually does): the junk is skipped and the batch arrives,
-        // because an envelope from before an app update waits on the server
-        // until a client that can read it shows up.
+        // An envelope this app cannot read does NOT refuse the frame: the
+        // TypeScript's `onFrame` works on the raw array and acks the unreadable
+        // ones by the from/id they carried, so the server stops offering
+        // them. The frame arrives whole, and the app decides per envelope.
         let mixed = "{\"t\":\"msgs\",\"envs\":[{\"v\":1},\(JSONValue.stringify(env.jsonValue))],\"ks\":[7,8]}"
-        XCTAssertNil(ServerFrame.parse(mixed), "the strict read refuses the frame")
-        if case .messages(let envs, let ks)? = ServerFrame.parse(mixed, droppingJunk: true) {
-            XCTAssertEqual(envs.count, 1, "the junk envelope is skipped, not fatal")
+        if case .messages(let envs, let ks)? = ServerFrame.parse(mixed) {
+            XCTAssertEqual(envs.count, 2, "both envelopes arrive, the unreadable one included")
             XCTAssertEqual(ks, [7, 8], "the seqs arrive as the server wrote them")
+            XCTAssertNotNil(Envelope.parse(envs[1]), "the readable envelope is still readable")
+            XCTAssertNil(Envelope.parse(envs[0]), "the unreadable one stays unreadable")
         } else { XCTFail("a frame with one old envelope must still parse") }
         // A hello whose rk is half a record is refused, whole.
         let badHello = "{\"t\":\"hello\",\"device\":\"\(msgId)\",\"devices\":[],\"vapid\":\"\",\"rk\":{\"e\":1,\"x\":\"\(String(repeating: "x", count: 43))\"}}"
@@ -183,13 +184,13 @@ final class Stage2FramesTests: XCTestCase {
     }
 
     func testLenientReadIsStrictAboutEverythingElse() throws {
-        // droppingJunk forgives an unreadable envelope, nothing else: a frame
-        // with no envs array is still nonsense, and a junk envelope whose
-        // sender is not even a pubkey stays junk (the app acks it by
-        // whatever from/id the frame carried, which is the caller's job).
+        // A frame with no envs array is still nonsense. But an envelope that
+        // is not even an object stays in the batch: the app acks it by
+        // whatever from/id the frame carried, and for that it needs it raw
+        // (the TypeScript's `junkKey` reads the raw object).
         XCTAssertNil(ServerFrame.parse("{\"t\":\"msgs\"}", droppingJunk: true))
         if case .messages(let envs, let ks)? = ServerFrame.parse("{\"t\":\"msgs\",\"envs\":[null,3],\"ks\":[]}", droppingJunk: true) {
-            XCTAssertEqual(envs.count, 0)
+            XCTAssertEqual(envs.count, 2, "the junk envelopes arrive raw")
             XCTAssertEqual(ks, [])
         } else { XCTFail("all-junk is still a msgs frame") }
     }

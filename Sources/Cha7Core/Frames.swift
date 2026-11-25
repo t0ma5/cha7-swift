@@ -32,7 +32,13 @@ extension ContactState {
 public enum ServerFrame: Sendable, Equatable {
     /// `keys`: the stored seq of each envelope (0 = pushed live, not stored);
     /// echo it in the ack.
-    case messages(envs: [Envelope], keys: [Int]?)
+    /// The envelopes of a `msgs` frame, RAW: the TypeScript's `onFrame`
+    /// works on `f.envs` as it arrived and parses each one itself, because
+    /// an envelope this app cannot read is still ACKed (by the from/id it
+    /// carried) — the server must not keep offering it forever. A decoder
+    /// that dropped the unreadable ones would leave them on the server for
+    /// good.
+    case messages(envs: [JSONValue], keys: [Int]?)
     /// The state of my inbox at connect: my devices, the admin's limits, and
     /// what the inbox holds of my rotating keys (nil: nothing published yet).
     case hello(Hello)
@@ -183,12 +189,10 @@ extension ServerFrame {
         guard case .string(let t)? = o["t"] else { return nil }
         switch t {
         case "msgs":
+            // The envelopes stay raw: the app parses each one, and the ones
+            // it cannot read are acked anyway (the TypeScript's `junkKey`).
             guard case .array(let items)? = o["envs"] else { return nil }
-            var envs = [Envelope]()
-            for item in items {
-                if let e = Envelope.parse(item) { envs.append(e) }
-                else if !droppingJunk { return nil }
-            }
+            let envs = items
             // `ks` is optional; when present it is a list of numbers, and the
             // app pairs them with the envelopes by position.
             var keys: [Int]?
@@ -350,7 +354,7 @@ extension ServerFrame {
     public var json: JSONValue {
         switch self {
         case let .messages(envs, keys):
-            var kv: [(key: String, value: JSONValue)] = [("t", .string("msgs")), ("envs", .array(envs.map { $0.jsonValue }))]
+            var kv: [(key: String, value: JSONValue)] = [("t", .string("msgs")), ("envs", .array(envs))]
             if let keys { kv.append(("ks", .array(keys.map { .number(Double($0)) }))) }
             return .object(kv)
         case let .hello(h):
