@@ -259,7 +259,69 @@ final class Stage2IntakeTests: XCTestCase {
         session.finishTasksAndInvalidate()
     }
 
+    /// The server answers the publish: the chain this device made becomes
+    /// the account's, and the app hears that the keys are ready.
+    func testTheServersAnswerMakesTheChainTheAccounts() async throws {
+        let server = startServer()
+        let (driver, _, _, session) = try await makeDriver(server, confirmed: false)
+        let states = KeyStateBox()
+        await driver.setOnKeysForTests { states.append($0) }
+
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online)
+
+        // The hello: the server holds no keys of its own.
+        let hello = ServerFrame.hello(Hello(device: Base64URL.encode(Data(repeating: 41, count: 16)),
+                                            devices: [], vapid: "", rk: nil))
+        server.push(text: hello.jsonString)
+
+        // The device published its chain: a `rkeys` frame with 'first'.
+        var published: String?
+        for _ in 0..<400 {
+            published = server.sentTexts().first(where: { $0.contains("\"t\":\"rkeys\"") })
+            if published != nil { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        guard let published else {
+            XCTFail("the device never published its keys")
+            return
+        }
+
+        // The server took it and says so: the `rkeys` frame with the
+        // record it holds.
+        guard let first = firstPublishedKey(published) else {
+            XCTFail("the publish is not an rkeys frame: \(published)")
+            return
+        }
+        let answer = ServerFrame.rkeys(s: 200, rk: RkeyState(key: first, to: first.epoch))
+        server.push(text: answer.jsonString)
+
+        // The keys are ready now.
+        var ready = false
+        for _ in 0..<400 {
+            if await driver.keyState == .ready { ready = true; break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertTrue(ready, "the chain was never confirmed: the app heard \(states.snapshot())")
+        XCTAssertTrue(states.snapshot().contains(.ready))
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
     // ---------- the helpers ----------
+
+    /// The first record of an `rkeys` frame the device wrote.
+    private func firstPublishedKey(_ text: String) -> Rkey? {
+        guard let json = JSONValue.tryParse(text), case .array(let keys)? = json["keys"], let first = keys.first,
+              case .object = first,
+              let e = first["e"]?.intValue, let x = first["x"]?.stringValue, let sig = first["sig"]?.stringValue
+        else { return nil }
+        return Rkey(epoch: Int(e), x: x, sig: sig)
+    }
 
     private func startServer(file: StaticString = #filePath, line: UInt = #line) -> LoopbackWSServer {
         let server = LoopbackWSServer()

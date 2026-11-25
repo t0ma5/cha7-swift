@@ -109,6 +109,8 @@ public actor InboxDriver {
     /// Messages came on this connection while there was no chain to open
     /// them with (they were left on the server).
     private var leftWaiting = false
+    /// The account has no other device (the last hello said so).
+    private var alone = false
 
     /// The driver owns the inbox's session: the socket makes it (with the
     /// delegate that reports the open — a session without it could never say
@@ -553,6 +555,12 @@ public actor InboxDriver {
             if case .sent(let id, let status) = frame {
                 resolveSelfWait(id, status)
             }
+            // The `rkeys` frame: the server's answer to a publish. This is
+            // where a chain made here becomes the account's (the TypeScript's
+            // `onFrame` for 'rkeys').
+            if case .rkeys(_, let rk) = frame {
+                await keysAnswered(rk)
+            }
         }
     }
 
@@ -567,12 +575,13 @@ public actor InboxDriver {
         guard let keyRing else { return }
         let now = clock.wallNowMs
         // The account has no other device (the last hello says so).
-        let alone = h.devices.count <= 1
+        alone = h.devices.count <= 1
+        let isAlone = alone
         // How long undelivered things wait on the server: the server says,
         // the app caps it.
         let keep = (h.keep ?? 0) > 0 ? min(Double(Cha7Protocol.retentionMs), Double(h.keep!)) : Double(Cha7Protocol.retentionMs)
         await keyRing.prune(now: now, keepMs: keep)
-        let next = await keyRing.sync(raw: h.rk?.json, alone: alone, now: now)
+        let next = await keyRing.sync(raw: h.rk?.json, alone: isAlone, now: now)
         await keysNext(next)
     }
 
@@ -591,6 +600,17 @@ public actor InboxDriver {
             return
         }
         if socket.didOpen { report(.online) }
+    }
+
+    /// The server answered a publish: its copy of the chain is compared
+    /// with this device's (the TypeScript's `onFrame` for 'rkeys').
+    ///
+    /// It is an ANSWER, so nothing is published again on it (`reply: true`).
+    private func keysAnswered(_ rk: RkeyState?) async {
+        guard let keyRing else { return }
+        let now = clock.wallNowMs
+        let next = await keyRing.sync(raw: rk?.json, alone: alone, now: now, reply: true)
+        await keysNext(next)
     }
 
     /// The app hears the keys' state (the TypeScript's `tellKeys`).
