@@ -406,21 +406,30 @@ final class Stage2IntakeTests: XCTestCase {
         XCTAssertTrue(online, "the driver never came online")
         server.push(text: ServerFrame.messages(envs: [env.jsonValue], keys: [1_700_000_000_000]).jsonString)
 
-        // The message is in the database, opened, with the server's stamp.
-        var rows: [ReceivedMessage] = []
+        // The message is in the database as a row of its chat.
+        var rows: [Message] = []
         for _ in 0..<200 {
-            rows = try store.messages(peer: me.publicKeyB64, limit: 5)
+            rows = try store.listMessages(peer: me.publicKeyB64, limit: 5)
             if !rows.isEmpty { break }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertEqual(rows.count, 1, "the message never reached the database")
-        guard case .text(let p)? = rows.first?.payload else {
-            XCTFail("the payload was not opened: \(String(describing: rows.first?.payload))")
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.id, env.id)
+        XCTAssertEqual(row.type, "text")
+        XCTAssertEqual(row.kind, .text)
+        XCTAssertEqual(row.text, "a SQLite")
+        // The chat's order is the server's stamp, and the sender's claim is kept
+        // beside it: both clocks survive the trip from the wire to the row.
+        XCTAssertEqual(row.ts, 1_700_000_000)
+        XCTAssertGreaterThan(row.rcv ?? 0, row.ts, "this device's clock is past the server's stamp, and that is why ts is the stamp")
+
+        // The payload, opened, is what the row keeps next to its columns.
+        guard case .text(let p)? = try store.payload(peer: me.publicKeyB64, id: env.id) else {
+            XCTFail("the payload was not kept with the row")
             return
         }
         XCTAssertEqual(p.text, "a SQLite")
-        XCTAssertEqual(rows.first?.at, 1_700_000_000)
-        XCTAssertEqual(rows.first?.type, "text")
 
         // And the chain is in the same file: one database, two uses.
         let slot = await store.get("fs")

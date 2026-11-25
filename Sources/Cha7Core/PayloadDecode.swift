@@ -111,8 +111,10 @@ extension Payload {
     }
 
     /// A quoted message (reply). The snippet travels along, so it shows even
-    /// if the original is gone.
-    private static func parseQuote(_ x: JSONValue?) -> Quote?? {
+    /// if the original is gone. Internal because a stored row's `reply` column
+    /// is read back through this same parser (`Rows.swift`), so the row and the
+    /// wire cannot disagree about what a quote is.
+    static func parseQuote(_ x: JSONValue?) -> Quote?? {
         guard let x, x != .null else { return .some(nil) }
         guard case .object = x else { return nil }
         guard let id = x["id"]?.stringValue, FieldPattern.isMsgId(id) else { return nil }

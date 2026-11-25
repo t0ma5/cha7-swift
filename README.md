@@ -8,6 +8,22 @@ before any interface code for one reason: a native client that disagrees with
 the web client by one byte does not fail, it silently fails to decrypt. So the
 bytes are proven first, against vectors the web client itself writes.
 
+Two contracts, and they are not the same one:
+
+- **What leaves the device is 1:1.** Payloads, envelope bytes, key derivation,
+  the frames and the timing of the socket: byte-exact with the web client,
+  because the server and the other side's client are that code.
+- **What stays on the device is native.** The web client's storage is
+  IndexedDB-shaped, not app-shaped: no composite key, no query, no partial
+  update, so `db.ts` loads every contact and every message of a chat into a Map
+  and sorts them in JavaScript, and every edit rewrites the whole object
+  (thumbnail included). A Mac app does not have to do that, so it does not: the
+  rows are columns, the chat list is one `SELECT … ORDER BY pinned DESC,
+  last_ts DESC LIMIT n`, an edit is one `UPDATE`, and a page of a chat reads its
+  page. The shapes and the rules come from the web client — three clocks, the
+  `seen` memory, `min(the server's stamp, my clock)` — the browser's
+  limitations do not.
+
 ## Layout
 
 | Path | What |
@@ -39,7 +55,8 @@ bytes are proven first, against vectors the web client itself writes.
 | `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, onopen's opening move (contacts, then the deferred frames), the `self`-frame ledger (a `self` frame waits for the server's `sent` status, and falls back to HTTP with a 0 when there is no answer), the hello that brings the keys in line, and the decrypt/store/ack pipeline. Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
 | `Sources/CSQLite/` | A systemLibrary module map for the system's SQLite (`libsqlite3`, which Apple ships with macOS and iOS). The storage layer's only dependency, and it costs nothing to install. SwiftPM wants the `module.modulemap` at the target's root, not under `include/`. |
 | `Sources/Cha7Core/SQLite.swift` | The binding, with no GRDB and no Codable: `Db` (one open file: WAL, a lock instead of an actor, migrations by `user_version`), `Runner` (what a transaction's body writes with, so nothing interleaves), `Row` (read the column you want; a 4 MB BLOB stays where it is until the screen asks), `SQLValue`, and the prepared-statement cache that makes "one statement per kind of write" true. |
-| `Sources/Cha7Core/Store.swift` | The app's database. The web client's object stores (`web/src/lib/db.ts`) as tables: `kv` (where the keyring lives), `seen` (every message id ever received, so a replay never doubles a message) and `messages` with the `byPeerTs` index. It is both the `KeyStore` the keyring reads and the `IncomingStore` the driver writes to — one file, two uses. Media is NOT here: photos and audio are files on disk. |
+| `Sources/Cha7Core/Rows.swift` | The web client's row types as Swift types: `Message`, `Contact`, `MediaMeta`, `OnceInfo`, the statuses — field for field, with the unit each carries (`dur` is seconds, every other time is ms). This is the file that makes the fields into columns, and it is where the three clocks are spelled out: `ts` (where the message sits in the chat), `sts` (the sender's claim), `rcv` (this device's clock). |
+| `Sources/Cha7Core/Store.swift` | The app's database. The web client's object stores (`web/src/lib/db.ts`) as tables: `kv` (where the keyring lives), `seen` (every message id ever received, so a replay never doubles a message), `messages` keyed `(peer, id)` with the `byPeerTs` index, and `contacts` — the chat list. Reads are the web client's (`listMessages`, `listMessagesBefore` with a `{ts, id}` cursor), and the chat list is a query: `chatList`, `requestList`, `unreadTotal`. It is both the `KeyStore` the keyring reads and the `IncomingStore` the driver writes to — one file, two uses. Media is NOT here: photos and audio are files on disk, and `have` is the column that says whether one is. |
 | `Tests/Cha7CoreTests/Stage2DbTests.swift` | The binding: every kind of column in and out, NULL vs empty, a 100 KB blob byte for byte, a batch that fails halfway leaving nothing behind, a statement run 500 times keeping its own bindings, migrations that only run when the file is behind, and 10 000 messages landing in one transaction (measured: 36 ms). |
 | `Tests/Cha7CoreTests/Stage2StoreTests.swift` | The store's rules: a batch answered item by item, a replayed id acked and written once, a chat's messages newest-first, an unreadable payload keeping its row without a body, a refused batch answering `failed` for all of it (so it comes again), the keys' JSON coming back key-for-key, and a chain written by one keyring read by another over the same file. |
 | `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
@@ -57,7 +74,7 @@ bytes are proven first, against vectors the web client itself writes.
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 155 tests, every byte-exactness one driven by that file
+cd macos && swift test # 148 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -85,7 +102,7 @@ bytes.
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
-| 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, and the database (binding + the kv/seen/messages tables) |
+| 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), and the app's rows with the chat list |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
@@ -331,15 +348,60 @@ limits, checked once so a limit that drifts fails something.
   driver's OWN hang-up as a server verdict. `kill()` cancels and `run()`
   reports 1000 for a generation that ended while its reader was between
   receives (the web client's `stop()` close).
+- **A row read by position and a column list written by hand are two
+  documents.** `Store.row` reads `r.text(11)`, and the SELECT says
+  `peer, id, out, …`. Insert a column in the middle and the compiler says
+  nothing while the media record starts reading the `have` integer as JSON
+  (which it did: `MediaMeta?` came back nil, and the row looked like a text
+  message). `Store.Column` names the indices and one test asserts the list
+  itself, so the two cannot drift in silence.
+- **The dedupe is a statement, not a lookup.** `INSERT OR IGNORE INTO seen`
+  answers "was this (sender, id) already here?" by the rows it changed: 0
+  means it was, and the frame is acked without writing a second row or a
+  second receipt. The web client needs a `get` and a `Set` of its own for the
+  same rule, because IndexedDB has neither IGNORE nor `changes()`.
+- **A whole-row write must not erase a body it never read.** The web client's
+  `put` rewrites the entire object for every change, and it can afford to
+  because the object is what it loaded. Here a screen that stars a message
+  hands over a `Message` with no payload in it, so `putMessage` ends with
+  `body = COALESCE(excluded.body, messages.body)`: nil means "keep what is
+  there", and an edit brings its own body. `have` is written in two places on
+  purpose (its column, and inside the media record, where the web client keeps
+  it); the column is what the download queue queries and what the reader
+  believes.
+- **A migration that deletes rows to look tidy has a bug in it.** Step 1
+  wrote a message row for every delivery it saw, receipts and all. Step 2
+  keeps all of them and gives them no `kind` — "not a bubble" is a fact about
+  the row, not a row to throw away — and reads `kind`, `text` and the media
+  record out of `body` with SQLite's own `json_extract`, so a photo stored by
+  the previous build is still a photo. The old `at` (the server's stamp)
+  becomes both `rcv` and the chat's `ts`, and the old `ts` (the sender's
+  claim) becomes `sts`; that is what those two columns always meant, so the
+  chat keeps its order across the upgrade.
+- **`ALTER TABLE … RENAME` renames the table and leaves the index named.**
+  The old `messages_by_peer_ts` stayed behind pointing at `messages_v1`, and
+  the new table could not take the name. Drop the index by hand first. (A
+  cached prepared statement survives the `ALTER` and answers `no such table`
+  after the `DROP` — which is why migrations run before the app's own
+  statements get made.)
+- **A fixture the wire's validators reject is not a test.** A blob id of 24
+  characters instead of 22 makes the payload `.invalid`: the store wrote the
+  row (it is handed the object, and it does not revalidate), and
+  `payload(peer:id:)` answered nil forever after. The columns said "photo";
+  the body could not be read back. Same trap as `b64("")` producing `""`.
 
 ## Not here yet
 
-Media on disk, the app layer over the store (the batch planner: chat rows,
-unread counts, the `wait` rule that leaves a message from a trusted contact on
-the server for a newer app — `web/src/lib/batch.ts`), and the UI. The store
-itself is in: the driver's `IncomingStore` and the keyring's `KeyStore` are one
-SQLite file, and the payload codec is in since Stage 1, so `Envelope.open`'s
-bytes go straight into `Payload.decode` and into the `body` column.
+Media on disk, the app layer over the store (the batch planner: the contact's
+preview and unread count, the `wait` rule that leaves a message from a trusted
+contact on the server for a newer app — `web/src/lib/batch.ts`), and the UI. The
+store itself is in: the driver's `IncomingStore` and the keyring's `KeyStore` are
+one SQLite file, and the payload codec is in since Stage 1, so `Envelope.open`'s
+bytes go straight into `Payload.decode` and into the `body` column. Nothing
+writes a `contacts` row yet — the chat list can be read the moment the planner
+starts writing it, and the planner is the next thing. The keyring's follow-ups
+(`keys.sync` to the other devices, `topUp`) and the HTTP fallback for sends are
+also still out.
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
 the only three things CryptoKit does not give us, and two of the three are in

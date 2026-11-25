@@ -1,0 +1,368 @@
+// The rows the app keeps: the web client's `db.ts` types — Message, Contact,
+// MediaMeta, OnceInfo — field for field, with the unit each one carries.
+//
+// They are here as types with named fields, and in SQLite as named columns,
+// instead of one JSON blob per row, for one reason: the chat list sorts,
+// filters and counts, and the browser cannot do any of that in its database.
+// The web client loads every contact and every message of a chat into a Map on
+// every frame (`db.ts:643`) and sorts in JS. A Mac app asks for the page it is
+// going to draw. That is only possible if the fields are columns, so this file
+// is the difference between the port and a copy.
+//
+// A message has three clocks and the difference between them is a rule, not a
+// detail (`db.ts:175-184`):
+//
+//   ts    where the message sits in the chat: min(the server's stamp for it,
+//       this device's clock when it landed). A sender cannot backdate a message
+//       into the past, and a device catching up places what waited for it
+//       where it belongs, not all at the bottom.
+//   sts   the sender's own clock — a claim. Never sorted on, never trusted; it
+//       is what the edit and delete windows are measured against.
+//   rcv   this device's clock at the moment of arrival.
+//
+// The nested fields (media, reply, once) are stored as the port's own JSON, in
+// the web client's key order: what this app writes, the web client's importer
+// can read, and the reverse.
+
+import Foundation
+
+// MARK: - The small unions
+
+/// Where a message stands (`MessageStatus`, db.ts:117).
+public enum MessageStatus: String, Sendable, Equatable, CaseIterable {
+    /// On this device, not on the server yet.
+    case sending
+    /// On the server.
+    case sent
+    /// The recipient's device took it off the server (its `delivered` receipt).
+    case delivered
+    /// Someone read it (their `read` receipt).
+    case read
+    /// It did not go, and will not go by itself.
+    case failed
+    /// Mine, of someone else's: it is here and I have not looked at it.
+    case received
+    /// Mine, of someone else's: I have looked at it.
+    case seen
+
+    /// `RANK` (batch.ts:58): how far a message has come, and the rule that a
+    /// receipt only ever moves it forward. `sending` and `failed` share a floor,
+    /// so any receipt lifts them. `received` and `seen` are the other side of
+    /// the conversation and are not on this ladder at all.
+    public var rank: Int? {
+        switch self {
+        case .sending, .failed: return 0
+        case .sent: return 1
+        case .delivered: return 2
+        case .read: return 3
+        case .received, .seen: return nil
+        }
+    }
+}
+
+/// What a bubble is (`Message['kind']`, db.ts:156). It is the same text-or-media
+/// union the payload validators use, so a stored row and what arrived on the
+/// wire cannot disagree about what a message is.
+public typealias MessageKind = Payload.MediaOrTextKind
+
+/// A contact's state (`ContactStatus`, db.ts:11).
+public enum ContactStatus: String, Sendable, Equatable, CaseIterable {
+    case accepted
+    case blocked
+    /// Someone I have not answered yet. They count towards the badge, but a
+    /// message of theirs cannot rename someone I already know.
+    case request
+}
+
+/// A view-once message's state (`OnceInfo.st`, db.ts:78).
+public enum OnceStatus: String, Sendable, Equatable, CaseIterable {
+    /// Here, closed, not opened yet.
+    case closed
+    /// Opened here; its content is gone from the row (`onceScrub`).
+    case opened
+    /// `closed` for longer than ONCE_TTL_MS (14 days), so it will not be opened.
+    case expired
+    /// The web spells it `none`, which in Swift would read as "this message has
+    /// no view-once information". Same string in the column; only a backup or a
+    /// shared link writes it (once.ts's `carryOnce`).
+    case noOnce = "none"
+    /// Mine, and every copy of it has left its recipient's hands.
+    case out
+}
+
+// MARK: - The nested fields
+
+/// A message's file, as the app keeps it (`MediaMeta`, db.ts:119): the blob's
+/// own fields — what to fetch, and with what key — plus what a screen needs
+/// before it fetches, and the flags that say where the bytes are.
+///
+/// The web client keeps the decrypted bytes in a `media` object store. Here
+/// they are a file on disk (stage 2's plan), and `have` is the column that says
+/// so — the one field promoted out of the JSON, because the download queue's
+/// question ("which messages have a file and do not have it yet?") is a query,
+/// and a query wants a column.
+public struct MediaMeta: Sendable, Equatable {
+    /// Blob id: what to fetch.
+    public var id: String
+    /// XChaCha20-Poly1305 key, 32 bytes base64url. It travels in the message,
+    /// which is what makes the server unable to read it.
+    public var key: String
+    /// 16-byte nonce prefix, base64url; chunk i uses prefix || u64be(i).
+    public var nb: String
+    /// How many chunks.
+    public var n: Int
+    /// Plaintext size, in bytes.
+    public var size: Int
+    /// Whose inbox holds the chunks, when it isn't the recipient's (group media).
+    public var at: String?
+
+    public var kind: MediaKind
+    /// Always application/octet-stream for a file.
+    public var mime: String
+    /// Image size, in px.
+    public var w: Double?
+    public var h: Double?
+    /// Audio length in SECONDS — not ms, unlike every other time here.
+    public var dur: Double?
+    /// Tiny JPEG preview, base64url (images only).
+    public var thumb: String?
+    /// A file's name (cleaned); a label for an audio file. Its absence is what
+    /// makes an audio message a recorded voice note.
+    public var fname: String?
+
+    /// The decrypted file is on this device.
+    public var have: Bool
+    /// Mine: every chunk is uploaded to the recipient.
+    public var uploaded: Bool?
+    /// Theirs: the download failed, with this reason.
+    public var error: String?
+    /// Not here and gone from the server: when I asked my other devices to send
+    /// it again (epoch ms).
+    public var asked: Double?
+
+    public init(id: String, key: String, nb: String, n: Int, size: Int, at: String? = nil,
+                kind: MediaKind, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil,
+                thumb: String? = nil, fname: String? = nil, have: Bool = false, uploaded: Bool? = nil,
+                error: String? = nil, asked: Double? = nil) {
+        self.id = id; self.key = key; self.nb = nb; self.n = n; self.size = size; self.at = at
+        self.kind = kind; self.mime = mime; self.w = w; self.h = h; self.dur = dur
+        self.thumb = thumb; self.fname = fname; self.have = have; self.uploaded = uploaded
+        self.error = error; self.asked = asked
+    }
+
+    /// `metaFrom` (batch.ts:81): what a media payload becomes when it is stored.
+    /// `have: false`, always — the true arrives later, from the download.
+    public init(_ p: Payload.MediaPayload, have: Bool = false) {
+        self.init(id: p.blob.id, key: p.blob.key, nb: p.blob.nb, n: p.blob.n, size: p.blob.size,
+                  at: p.blob.at, kind: p.kind, mime: p.mime, w: p.w, h: p.h, dur: p.dur,
+                  thumb: p.thumb, fname: p.fname, have: have)
+    }
+
+    /// The same fields as a blob, for the code that fetches chunks and does not
+    /// care what the file is.
+    public var blob: BlobRef { BlobRef(id: id, key: key, nb: nb, n: n, size: size, at: at) }
+
+    func json() -> JSONValue {
+        var kv: [(key: String, value: JSONValue)] = [
+            ("id", .string(id)), ("key", .string(key)), ("nb", .string(nb)),
+            ("n", .number(Double(n))), ("size", .number(Double(size))),
+        ]
+        if let at { kv.append(("at", .string(at))) }
+        kv.append(("kind", .string(kind.rawValue)))
+        kv.append(("mime", .string(mime)))
+        kv.append(("have", .bool(have)))
+        if let w { kv.append(("w", .number(w))) }
+        if let h { kv.append(("h", .number(h))) }
+        if let dur { kv.append(("dur", .number(dur))) }
+        if let thumb { kv.append(("thumb", .string(thumb))) }
+        if let fname { kv.append(("fname", .string(fname))) }
+        if uploaded == true { kv.append(("uploaded", .bool(true))) }
+        if let error { kv.append(("error", .string(error))) }
+        if let asked { kv.append(("asked", .number(asked))) }
+        return .object(kv)
+    }
+
+    /// nil when the JSON is not a media record. A row does not become unreadable
+    /// because of it: the message is still there, only its file is a mystery.
+    static func parse(_ v: JSONValue) -> MediaMeta? {
+        guard let id = v["id"]?.stringValue, let key = v["key"]?.stringValue, let nb = v["nb"]?.stringValue,
+              let n = v["n"]?.intValue, let size = v["size"]?.intValue,
+              let kindRaw = v["kind"]?.stringValue, let kind = MediaKind(rawValue: kindRaw),
+              let mime = v["mime"]?.stringValue
+        else { return nil }
+        return MediaMeta(
+            id: id, key: key, nb: nb, n: Int(n), size: Int(size), at: v["at"]?.stringValue,
+            kind: kind, mime: mime, w: v["w"]?.numberValue, h: v["h"]?.numberValue,
+            dur: v["dur"]?.numberValue, thumb: v["thumb"]?.stringValue, fname: v["fname"]?.stringValue,
+            have: v["have"]?.boolValue ?? false, uploaded: v["uploaded"]?.boolValue,
+            error: v["error"]?.stringValue, asked: v["asked"]?.numberValue
+        )
+    }
+}
+
+/// A view-once message, as the row keeps it (`OnceInfo`, db.ts:77). While it is
+/// `closed` the row holds no text and no media: what is here is the label of
+/// the closed bubble and the state.
+public struct OnceInfo: Sendable, Equatable {
+    public var st: OnceStatus
+    /// What kind of thing it was, for the closed bubble ("Photo · view once").
+    public var k: OnceKind
+    /// Epoch ms: when it was opened or expired HERE. On a message of mine, when
+    /// the other side opened it (their `opened` receipt wrote it).
+    public var at: Double?
+
+    public init(st: OnceStatus, k: OnceKind, at: Double? = nil) {
+        self.st = st; self.k = k; self.at = at
+    }
+
+    /// `onceKindOf` (once.ts:44): the label a closed bubble shows. An audio file
+    /// carries a name; a recorded voice note carries none, and that is the whole
+    /// difference between "Audio" and "Voice message".
+    public static func kind(of kind: MessageKind, fname: String?) -> OnceKind {
+        switch kind {
+        case .image: return .image
+        case .file: return .file
+        case .audio: return fname == nil || fname!.isEmpty ? .voice : .audio
+        case .text: return .text
+        }
+    }
+
+    func json() -> JSONValue {
+        var kv: [(key: String, value: JSONValue)] = [("st", .string(st.rawValue)), ("k", .string(k.rawValue))]
+        if let at { kv.append(("at", .number(at))) }
+        return .object(kv)
+    }
+
+    static func parse(_ v: JSONValue) -> OnceInfo? {
+        guard let stRaw = v["st"]?.stringValue, let st = OnceStatus(rawValue: stRaw),
+              let kRaw = v["k"]?.stringValue, let k = OnceKind(rawValue: kRaw)
+        else { return nil }
+        return OnceInfo(st: st, k: k, at: v["at"]?.numberValue)
+    }
+}
+
+// MARK: - Message
+
+/// A line of a chat (`Message`, db.ts:139). Keyed by (peer, id), where `peer`
+/// is the chat: the other person's key, or, later, a group's id.
+///
+/// The web client has no partial update: every change rewrites the whole object
+/// (`db.ts:376`), including up to 8 KB of base64 thumbnail. Here an edit is
+/// `UPDATE messages SET text = ?, edited = ?`, which is why `Store` has one
+/// writer per kind of change instead of one `put`.
+public struct Message: Sendable, Equatable {
+    /// The chat this line belongs to.
+    public var peer: String
+    /// The message id — the sender's, and the id the receipts and edits speak of.
+    public var id: String
+    /// Mine, or theirs.
+    public var out: Bool
+    /// Who sent it. Kept when it says something a group chat needs; in a 1:1
+    /// the peer is the sender and the web client leaves it out (db.ts:144).
+    public var sender: String?
+
+    public var ts: Double
+    public var sts: Double?
+    public var rcv: Double?
+
+    public var status: MessageStatus
+    /// The payload's type tag ("text", "media", "edit"…). The row keeps it so a
+    /// screen can tell what a line is without decoding a body — and so "a newer
+    /// cha7 wrote this" is a fact about the row, not a guess.
+    public var type: String?
+    /// What the bubble is, or nil when the row is not a bubble at all.
+    public var kind: MessageKind?
+    /// The text, or a media message's caption. "" when it is deleted, when a
+    /// view-once message was scrubbed, or when a photo came without a caption.
+    public var text: String
+
+    public var media: MediaMeta?
+    public var reply: Quote?
+    public var once: OnceInfo?
+
+    /// Epoch ms of the last edit. Its absence is the normal case.
+    public var edited: Double?
+    /// Deleted for everyone: the row stays as the placeholder that says so.
+    public var deleted: Bool
+    /// Starred, on this device only — never synced, never sent (db.ts:163).
+    public var starred: Bool
+    /// Forwarded from another chat.
+    public var fwd: Bool
+    /// My reaction and theirs, one emoji each. The two fields a 1:1 react writes
+    /// (batch.ts:389); a group's per-member reactions are a different thing.
+    public var reactMe: String?
+    public var reactThem: String?
+
+    public init(peer: String, id: String, out: Bool, sender: String? = nil, ts: Double, sts: Double? = nil,
+                rcv: Double? = nil, status: MessageStatus, type: String? = nil, kind: MessageKind? = nil,
+                text: String = "", media: MediaMeta? = nil, reply: Quote? = nil, once: OnceInfo? = nil,
+                edited: Double? = nil, deleted: Bool = false, starred: Bool = false, fwd: Bool = false,
+                reactMe: String? = nil, reactThem: String? = nil) {
+        self.peer = peer; self.id = id; self.out = out; self.sender = sender; self.ts = ts
+        self.sts = sts; self.rcv = rcv; self.status = status; self.type = type; self.kind = kind
+        self.text = text; self.media = media; self.reply = reply; self.once = once; self.edited = edited
+        self.deleted = deleted; self.starred = starred; self.fwd = fwd
+        self.reactMe = reactMe; self.reactThem = reactThem
+    }
+
+    /// Is this a line a chat window draws? Rows the app keeps for other reasons
+    /// have no kind, and a screen that shows them would show an empty bubble.
+    public var isBubble: Bool { kind != nil }
+}
+
+// MARK: - Contact
+
+/// A chat, and what the list next to it says (`Contact`, db.ts:91). Keyed by the
+/// account's key — or, for a group, by the group's id.
+///
+/// Two names, and the local one wins: `name` is what they called themselves
+/// (never trusted; `cleanName` caps it), `alias` is what I call them.
+///
+/// `pinned` and `muted` are this device's business: the web client never syncs
+/// them, and neither does this one.
+public struct Contact: Sendable, Equatable {
+    public var pub: String
+    public var name: String
+    public var alias: String
+    public var status: ContactStatus
+    /// Epoch ms of when the contact was added.
+    public var added: Double
+    /// Epoch ms of the newest message, and what the list orders by. It is a
+    /// running max of what arrived, never the sender's claim.
+    public var lastTs: Double
+    /// The one-line preview, cut at 120 characters. It is what the batch last
+    /// wrote, which after an out-of-order arrival can describe a message older
+    /// than `lastTs` (batch.ts:427 assigns it without condition).
+    public var lastText: String
+    /// The newest message is mine, which is what makes the list show "You: …".
+    public var lastOut: Bool
+    /// What has not been looked at. It only ever goes up by one and back to
+    /// zero: there is no "mark one as read" in the badge.
+    public var unread: Int
+    public var pinned: Bool
+    public var muted: Bool
+
+    public init(pub: String, name: String, alias: String = "", status: ContactStatus, added: Double,
+                lastTs: Double = 0, lastText: String = "", lastOut: Bool = false, unread: Int = 0,
+                pinned: Bool = false, muted: Bool = false) {
+        self.pub = pub; self.name = name; self.alias = alias; self.status = status; self.added = added
+        self.lastTs = lastTs; self.lastText = lastText; self.lastOut = lastOut; self.unread = unread
+        self.pinned = pinned; self.muted = muted
+    }
+
+    /// `blankContact` (batch.ts:77): a chat that starts because a stranger
+    /// messaged, or because a sync named them.
+    public init(pub: String, name: String, status: ContactStatus, now: Double) {
+        self.init(pub: pub, name: name, status: status, added: now)
+    }
+
+    /// `displayName` (batch.ts:62): mine, then theirs, then the shortest thing
+    /// that still tells two keys apart.
+    public var displayName: String {
+        if !alias.isEmpty { return alias }
+        if !name.isEmpty { return name }
+        let head = String(pub.prefix(6))
+        let tail = String(pub.suffix(4))
+        return head + "…" + tail
+    }
+}

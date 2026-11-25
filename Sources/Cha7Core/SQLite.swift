@@ -93,6 +93,14 @@ public struct Row {
     public func int64(_ index: Int) -> Int64 { sqlite3_column_int64(stmt, Int32(index)) }
     public func double(_ index: Int) -> Double { sqlite3_column_double(stmt, Int32(index)) }
 
+    /// A 0/1 column. SQLite has no boolean: the columns store integers and the
+    /// app reads them back as this.
+    public func bool(_ index: Int) -> Bool { int(index) != 0 }
+
+    /// nil when the column is NULL — the difference a row's optional field lives on.
+    public func optDouble(_ index: Int) -> Double? { isNull(index) ? nil : double(index) }
+    public func optInt(_ index: Int) -> Int? { isNull(index) ? nil : int(index) }
+
     /// nil when the column is NULL. (A TEXT column that is not NULL is never
     /// nil: the empty string is the empty string.)
     public func text(_ index: Int) -> String? {

@@ -1,16 +1,19 @@
-// The store: the web client's IndexedDB shapes (kv, seen, messages) as SQLite,
-// and the rules that go with them.
+// The store: the web client's IndexedDB shapes (kv, seen, messages, contacts)
+// as SQLite, and the rules that go with them.
 //
 // What is pinned here is what a wrong answer would make expensive: a chain key
-// that comes back changed, a replayed envelope shown twice, a batch that
-// answers "stored" when the database said no.
+// that comes back changed, a replayed envelope shown twice, a batch that answers
+// "stored" when the database said no, a chat list in an order that changes
+// between two reloads, and a build's file that the next build's schema reads
+// wrong.
 
 import XCTest
 @testable import Cha7Core
 
 final class Stage2StoreTests: XCTestCase {
     private var files: [URL] = []
-    /// A fixed clock: an epoch of the chain, and the "now" the keyring reads.
+    /// A fixed clock, the one the keyring tests use: `mine(now:)` only gives a
+    /// key for the epoch the chain was made in.
     private let now: Double = 1_700_000_000_000
 
     private var seedA: Data { Data(repeating: 7, count: 32) }
@@ -32,30 +35,52 @@ final class Stage2StoreTests: XCTestCase {
         return try Store(path: url.path)
     }
 
-    private func message(_ id: String, from peer: String = "peerA", ts: Double = 1, text: String = "hi") -> Incoming {
-        Incoming(id: id, from: peer, ts: ts, at: ts + 1, payload: .text(.init(text: text, name: "me")))
+    private func message(_ id: String, from peer: String = "peerA", ts: Double = 1, at: Double? = nil,
+                         text: String = "hi") -> Incoming {
+        Incoming(id: id, from: peer, ts: ts, at: at ?? ts + 1, payload: .text(.init(text: text, name: "me")))
     }
 
-    // ---------- the messages ----------
+    /// A real-shaped blob: 22 base64url chars of id, 43 of key, 22 of nonce.
+    /// A fixture the validators reject would test the store against a payload
+    /// that could never arrive on the wire.
+    private var blob: BlobRef {
+        BlobRef(id: "blobid0000000000000000", key: String(repeating: "k", count: 43),
+                nb: String(repeating: "n", count: 22), n: 3, size: 4_000_000)
+    }
 
-    /// A batch goes in as one answer: every item is stored and every item is
-    /// acked (`done` is what makes the driver send the `ack` frame).
-    func testABatchIsStoredAndAnsweredItemByItem() async throws {
+    private func photo(caption: String? = "sunrise", fwd: Bool? = nil, once: Bool? = nil) -> Payload {
+        .media(.init(kind: .image, name: "me", blob: blob, mime: "image/jpeg", w: 800, h: 600,
+                     thumb: "aabbccddee", caption: caption, fwd: fwd, once: once))
+    }
+
+    private func haveCount(_ store: Store) throws -> Int {
+        Int(try store.db.scalar("SELECT count(*) FROM messages WHERE media IS NOT NULL AND have = 0")?
+            .integerValue ?? 0)
+    }
+
+    // ---------- what a frame becomes ----------
+
+    /// A frame is answered item by item (`done` is what makes the driver send
+    /// the `ack`), and the chat reads back oldest first — the shape a window
+    /// appends to, like the web client's `listMessages`.
+    func testAFrameBecomesRowsAndAnAnswerForEachItem() async throws {
         let store = try Store(path: ":memory:")
         let taken = await store.store([message("m1", ts: 10), message("m2", ts: 20), message("m3", ts: 30)])
         XCTAssertEqual(taken, [.done, .done, .done])
         XCTAssertEqual(try store.messageCount(peer: "peerA"), 3)
 
-        // Newest first, the screen's shape, and the text is the text.
-        let newest = try store.messages(peer: "peerA", limit: 2)
-        XCTAssertEqual(newest.map(\.id), ["m3", "m2"])
-        XCTAssertEqual(newest.first?.payload, .text(.init(text: "hi", name: "me")))
-        XCTAssertEqual(newest.first?.type, "text")
-        XCTAssertEqual(newest.first?.at, 31)
+        let rows = try store.listMessages(peer: "peerA", limit: 10)
+        XCTAssertEqual(rows.map(\.id), ["m1", "m2", "m3"])
+        XCTAssertEqual(rows.last?.text, "hi")
+        XCTAssertEqual(rows.last?.type, "text")
+        XCTAssertEqual(rows.last?.kind, .text)
+        XCTAssertTrue(rows.allSatisfy(\.isBubble))
+        XCTAssertFalse(rows.last!.out)
 
-        // Paging: what is older than m2.
-        let older = try store.messages(peer: "peerA", limit: 10, before: newest[1].ts)
-        XCTAssertEqual(older.map(\.id), ["m1"])
+        // The payload is kept beside the columns, for the screen that wants the
+        // message itself rather than the bubble.
+        let opened = try store.payload(peer: "peerA", id: "m3")
+        XCTAssertEqual(opened, .text(.init(text: "hi", name: "me")))
     }
 
     /// The rule of the `seen` store: an id that was already received is acked
@@ -63,10 +88,9 @@ final class Stage2StoreTests: XCTestCase {
     func testAReplayedMessageIsAckedButNotWrittenTwice() async throws {
         let store = try Store(path: ":memory:")
         _ = await store.store([message("dup", ts: 5)])
-        // The same id again, in a later frame, and one frame that holds the
-        // duplicate twice itself.
         let again = await store.store([message("dup", ts: 5), message("fresh", ts: 6)])
         XCTAssertEqual(again, [.done, .done])
+        // And inside one frame, the same id twice is still one message.
         let inside = await store.store([message("dup", ts: 5), message("dup", ts: 5)])
         XCTAssertEqual(inside, [.done, .done])
 
@@ -75,47 +99,76 @@ final class Stage2StoreTests: XCTestCase {
         XCTAssertFalse(try store.hasSeen(peer: "peerA", id: "never"))
     }
 
-    /// Two chats are two chats: the same id in both is two messages.
-    func testTheSameIdInTwoChatsIsTwoMessages() async throws {
+    /// Two senders are two chats: the same id in both is two messages.
+    func testTheSameIdFromTwoSendersIsTwoMessages() async throws {
         let store = try Store(path: ":memory:")
         _ = await store.store([message("same", from: "alice"), message("same", from: "bob")])
         XCTAssertEqual(try store.messageCount(peer: "alice"), 1)
         XCTAssertEqual(try store.messageCount(peer: "bob"), 1)
-        XCTAssertEqual(try store.messages(peer: "alice", limit: 5).first?.peer, "alice")
+        XCTAssertEqual(try store.listMessages(peer: "alice", limit: 5).first?.peer, "alice")
     }
 
-    /// A payload type from a newer cha7 keeps its row and its id, and no body:
-    /// it is here, it is not shown as a message this app can read.
-    func testAMessageThisAppCannotReadKeepsItsRowWithoutABody() async throws {
+    /// A payload type this app does not know is acked and left out of the chat
+    /// entirely — no row, and no marker of having seen it either (`batch.ts:348`):
+    /// the web client shows nothing rather than an empty bubble, and the message
+    /// either waited on the server for an update or was dropped with an ack.
+    func testAMessageFromANewerAppIsAckedAndLeftOut() async throws {
         let store = try Store(path: ":memory:")
         let unknown = Incoming(id: "u1", from: "peerA", ts: 1, at: 2, payload: nil)
-        let taken = await store.store([unknown])
-        XCTAssertEqual(taken, [.done])
-        let rows = try store.messages(peer: "peerA", limit: 5)
-        XCTAssertEqual(rows.count, 1)
-        XCTAssertNil(rows[0].payload)
-        XCTAssertNil(rows[0].type)
-        XCTAssertEqual(rows[0].id, "u1")
-        // And it is seen, so it does not come back.
-        XCTAssertTrue(try store.hasSeen(peer: "peerA", id: "u1"))
+        let answers = await store.store([unknown])
+        XCTAssertEqual(answers, [.done])
+        XCTAssertEqual(try store.messageCount(peer: "peerA"), 0)
+        XCTAssertFalse(try store.hasSeen(peer: "peerA", id: "u1"))
     }
 
-    /// When the database refuses the batch, the answer is `failed` for every
-    /// item — which is what leaves them on the server to be sent again.
-    func testABatchTheDatabaseRefusesIsNotAcked() async throws {
+    /// Something that is not a bubble — a receipt, an edit, a hello — leaves
+    /// only the memory of having arrived. This writer does not apply them (that
+    /// is the planner's work), and it acks them: the server has done its job.
+    func testSomethingThatIsNotABubbleIsAckedWithoutARow() async throws {
         let store = try Store(path: ":memory:")
-        let kept = await store.store([message("kept")])
-        XCTAssertEqual(kept, [.done])
-        // The table is gone: nothing can be written now.
-        try store.db.exec("DROP TABLE messages")
-        let taken = await store.store([message("lost1"), message("lost2")])
-        XCTAssertEqual(taken, [.failed, .failed])
-        // The seen markers of that batch went back with it: no half-written
-        // trace of a message that was never kept.
-        XCTAssertFalse(try store.hasSeen(peer: "peerA", id: "lost1"))
+        let receipt = Incoming(id: "r1", from: "peerA", ts: 1, at: 2,
+                               payload: .receipt(.init(kind: .delivered, ids: ["x"])))
+        let acked = await store.store([receipt])
+        XCTAssertEqual(acked, [.done])
+        XCTAssertEqual(try store.messageCount(peer: "peerA"), 0)
+        // A photo, next to it, is a bubble and is kept.
+        _ = await store.store([Incoming(id: "p1", from: "peerA", ts: 1, at: 2, payload: photo())])
+        XCTAssertEqual(try store.listMessages(peer: "peerA", limit: 5).map(\.id), ["p1"])
     }
 
-    /// One bad row does not fail the batch it travelled in: the web client's
+    /// The three clocks, and which one orders the chat (`batch.ts:414`): the
+    /// server's stamp, cut off at this device's clock. A sender's claim does not
+    /// move a message, and a stamp from the future cannot put one after now.
+    func testTheChatOrderIsTheServersStampCutAtMyClock() throws {
+        let item = Incoming(id: "x", from: "peerA", ts: 900, at: 500, payload: .text(.init(text: "hi", name: "me")))
+        let mine = try XCTUnwrap(Store.delivery(item, now: 1_000))
+        XCTAssertEqual(mine.ts, 500, "the chat is ordered by where it arrived at the server")
+        XCTAssertEqual(mine.sts, 900, "the sender's clock is kept as the claim it is")
+        XCTAssertEqual(mine.rcv, 1_000)
+
+        let future = Incoming(id: "y", from: "peerA", ts: 1, at: 5_000,
+                              payload: .text(.init(text: "hi", name: "me")))
+        XCTAssertEqual(try XCTUnwrap(Store.delivery(future, now: 1_000)).ts, 1_000)
+    }
+
+    /// Two messages in one millisecond have an order (the id), and a page that
+    /// stops in the middle of them neither skips nor repeats a twin
+    /// (`db.ts:409-428`).
+    func testTwoMessagesInOneMillisecondHaveAnOrderAndAPage() async throws {
+        let store = try Store(path: ":memory:")
+        _ = await store.store([message("b", ts: 3), message("a", ts: 4, at: 5), message("c", ts: 4, at: 5)])
+        let all = try store.listMessages(peer: "peerA", limit: 10)
+        XCTAssertEqual(all.map(\.id), ["b", "a", "c"])
+
+        let beforeC = try store.listMessagesBefore(peer: "peerA", cursor: ChatCursor(ts: 5, id: "c"))
+        XCTAssertEqual(beforeC.map(\.id), ["b", "a"], "the cursor's row and its later twins stay out")
+        let beforeA = try store.listMessagesBefore(peer: "peerA", cursor: ChatCursor(ts: 5, id: "a"))
+        XCTAssertEqual(beforeA.map(\.id), ["b"])
+        let afterA = try store.listMessagesNewerThan(peer: "peerA", cursor: ChatCursor(ts: 5, id: "a"))
+        XCTAssertEqual(afterA.map(\.id), ["c"])
+    }
+
+    /// One bad row does not fail the batch around it: the web client's
     /// `receiveBatch` puts the frame in again one by one, and only the message
     /// that fails on its own is left for the server to send again.
     func testOneBadRowDoesNotFailTheBatchAroundIt() async throws {
@@ -128,16 +181,182 @@ final class Stage2StoreTests: XCTestCase {
             """)
         let taken = await store.store([message("m1", ts: 1), message("m2", ts: 2), message("m3", ts: 3)])
         XCTAssertEqual(taken, [.done, .failed, .done])
-        XCTAssertEqual(try store.messages(peer: "peerA", limit: 5).map(\.id), ["m3", "m1"])
+        XCTAssertEqual(try store.listMessages(peer: "peerA", limit: 5).map(\.id), ["m1", "m3"])
         XCTAssertTrue(try store.hasSeen(peer: "peerA", id: "m1"))
-        XCTAssertFalse(try store.hasSeen(peer: "peerA", id: "m2"))   // no marker: it comes again
         XCTAssertTrue(try store.hasSeen(peer: "peerA", id: "m3"))
+        XCTAssertFalse(try store.hasSeen(peer: "peerA", id: "m2"), "no marker: it comes again")
+    }
+
+    /// When the database refuses the whole batch and the item-by-item retry
+    /// fails too, the answer is `failed` — which is what leaves them on the
+    /// server to be sent again.
+    func testABatchTheDatabaseRefusesIsNotAcked() async throws {
+        let store = try Store(path: ":memory:")
+        _ = await store.store([message("kept")])
+        try store.db.exec("DROP TABLE messages")
+        let taken = await store.store([message("lost1"), message("lost2")])
+        XCTAssertEqual(taken, [.failed, .failed])
+    }
+
+    /// A chat's own rows go, its `seen` markers do not: what the server sends
+    /// again after a deleted chat must not look new (`db.ts:207`).
+    func testDeletingAChatKeepsTheMemoryOfHavingReceived() async throws {
+        let store = try Store(path: ":memory:")
+        _ = await store.store([message("gone", ts: 1), message("kept", ts: 2)])
+        try store.save(Contact(pub: "peerA", name: "Ann", status: .accepted, added: 10, lastTs: 20, unread: 2))
+        XCTAssertEqual(try store.deleteChat(peer: "peerA"), 2)
+        XCTAssertEqual(try store.messageCount(peer: "peerA"), 0)
+        XCTAssertNil(try store.contact(pub: "peerA"))
+        XCTAssertTrue(try store.hasSeen(peer: "peerA", id: "gone"))
+
+        // And the replay of an old envelope after that is acked without coming
+        // back as a message.
+        let again = await store.store([message("gone", ts: 1)])
+        XCTAssertEqual(again, [.done])
+        XCTAssertEqual(try store.messageCount(peer: "peerA"), 0)
+    }
+
+    /// The markers the app is allowed to forget: what arrived before the
+    /// retention window, which is where the server stops sending it again.
+    func testSeenMarkersOlderThanTheRetentionGo() async throws {
+        let store = try Store(path: ":memory:")
+        _ = await store.store([message("fresh", ts: 1)])
+        let day: Double = 24 * 3600_000
+        // A cutoff in the past keeps the marker: this message could still come again.
+        XCTAssertEqual(try store.pruneSeen(olderThan: Date().millisSinceEpoch - 30 * day), 0)
+        XCTAssertTrue(try store.hasSeen(peer: "peerA", id: "fresh"))
+        // One ahead of now forgets everything, and with it the replay protection.
+        XCTAssertEqual(try store.pruneSeen(olderThan: Date().millisSinceEpoch + day), 1)
+        XCTAssertFalse(try store.hasSeen(peer: "peerA", id: "fresh"))
+    }
+
+    /// Everything of theirs that I have not looked at becomes `seen`, and the
+    /// count is what a `read` receipt is made of. One statement, where the web
+    /// client walks a cursor over the chat's whole history.
+    func testMarkAllSeenCountsOnlyTheirUnreadRows() async throws {
+        let store = try Store(path: ":memory:")
+        _ = await store.store([message("a", ts: 1), message("b", ts: 2)])
+        // One of mine, and one already seen: neither counts.
+        try store.save(Message(peer: "peerA", id: "mine", out: true, ts: 3, status: .sent, kind: .text, text: "mine"))
+        var seen = try XCTUnwrap(try store.message(peer: "peerA", id: "a"))
+        seen.status = .seen
+        try store.save(seen)
+
+        XCTAssertEqual(try store.markAllSeen(peer: "peerA"), 1)
+        XCTAssertEqual(try store.message(peer: "peerA", id: "b")?.status, .seen)
+        XCTAssertEqual(try store.message(peer: "peerA", id: "mine")?.status, .sent)
+        XCTAssertEqual(try store.markAllSeen(peer: "peerA"), 0, "and nothing the second time")
+    }
+
+    /// A photo's row says what it is before the file is anywhere near this
+    /// device, and `have` is a column so "what do I still need to download?" is
+    /// a query instead of a decode of every media record.
+    func testAPhotoIsKnownBeforeItsFileArrives() async throws {
+        let store = try Store(path: ":memory:")
+        _ = await store.store([Incoming(id: "p1", from: "peerA", ts: 1, at: 2, payload: photo())])
+        let row = try XCTUnwrap(try store.message(peer: "peerA", id: "p1"))
+        XCTAssertEqual(row.kind, .image)
+        XCTAssertEqual(row.text, "sunrise", "the caption is the text")
+        XCTAssertEqual(row.media?.id, blob.id)
+        XCTAssertEqual(row.media?.size, 4_000_000)
+        XCTAssertEqual(row.media?.thumb, "aabbccddee")
+        XCTAssertEqual(row.media?.have, false)
+        XCTAssertEqual(try haveCount(store), 1)
+
+        // The download reports itself: one column changes, and the payload that
+        // arrived is still there afterwards.
+        var arrived = row
+        arrived.media?.have = true
+        try store.save(arrived)
+        XCTAssertEqual(try haveCount(store), 0)
+        XCTAssertEqual(try store.message(peer: "peerA", id: "p1")?.media?.have, true)
+        XCTAssertEqual(try store.payload(peer: "peerA", id: "p1"), photo())
+    }
+
+    /// A view-once message is kept closed: no caption shown as text, and the
+    /// state that says what it was.
+    func testAViewOnceMessageIsStoredClosed() async throws {
+        let store = try Store(path: ":memory:")
+        _ = await store.store([
+            Incoming(id: "v1", from: "peerA", ts: 1, at: 2, payload: .text(.init(text: "secret", name: "me", once: true))),
+            Incoming(id: "v2", from: "peerA", ts: 1, at: 2, payload: photo(caption: nil, once: true)),
+            Incoming(id: "v3", from: "peerA", ts: 1, at: 2,
+                     payload: .media(.init(kind: .audio, name: "me", blob: blob, mime: "audio/opus", once: true))),
+        ])
+        let once = try store.listMessages(peer: "peerA", limit: 5)
+        XCTAssertEqual(once.map { $0.once?.st }, [.closed, .closed, .closed])
+        XCTAssertEqual(once.map { $0.once?.k }, [.text, .image, .voice])
+        XCTAssertEqual(once.map(\.id), ["v1", "v2", "v3"])
+    }
+
+    // ---------- the chat list ----------
+
+    /// The list the app shows: pinned first, then by what arrived last, and the
+    /// ones waiting for an answer in their own list. Two chats in the same
+    /// millisecond keep an order of their own, which the browser's sort (Map
+    /// order, nothing else) does not give it.
+    func testTheChatListPutsPinnedFirstAndTheNewestNext() async throws {
+        let store = try Store(path: ":memory:")
+        func contact(_ pub: String, _ status: ContactStatus, lastTs: Double, unread: Int = 0,
+                     pinned: Bool = false, muted: Bool = false) throws {
+            try store.save(Contact(pub: pub, name: pub.uppercased(), status: status, added: 1,
+                                   lastTs: lastTs, unread: unread, pinned: pinned, muted: muted))
+        }
+        try contact("alice", .accepted, lastTs: 30, unread: 2)
+        try contact("bob", .accepted, lastTs: 50, unread: 1, pinned: true)
+        try contact("carl", .accepted, lastTs: 40, muted: true)
+        try contact("dana", .request, lastTs: 60, unread: 3)
+        try contact("erin", .accepted, lastTs: 40)
+        // Blocked is not hidden: the web client's list filters out only the ones
+        // waiting for an answer (and a group's pending invite). It is the badge
+        // that ignores a blocked chat.
+        try contact("fred", .blocked, lastTs: 70, unread: 9)
+
+        XCTAssertEqual(try store.chatList().map(\.pub), ["bob", "fred", "carl", "erin", "alice"],
+                       "pinned, then newest; carl before erin (same millisecond) by key")
+        XCTAssertEqual(try store.requestList().map(\.pub), ["dana"])
+        // The badge: blocked never counts, a silenced chat does not nag, and a
+        // stranger who messaged does.
+        XCTAssertEqual(try store.unreadTotal(), 6)
+
+        // The list is what a screen asks for, and the LIMIT is honored.
+        XCTAssertEqual(try store.chatList(limit: 2).map(\.pub), ["bob", "fred"])
+    }
+
+    /// A contact is written whole, like the web client's `put`: a second write
+    /// replaces the row instead of adding one beside it.
+    func testAContactIsWrittenWholeAndNotDuplicated() async throws {
+        let store = try Store(path: ":memory:")
+        try store.save(Contact(pub: "alice", name: "Alice", status: .request, added: 10, lastTs: 20, unread: 2))
+        var c = try XCTUnwrap(try store.contact(pub: "alice"))
+        c.status = .accepted
+        c.alias = "Al"
+        c.unread = 0
+        c.pinned = true
+        try store.save(c)
+
+        XCTAssertEqual(try store.db.scalar("SELECT count(*) FROM contacts")?.integerValue, 1)
+        let back = try XCTUnwrap(try store.contact(pub: "alice"))
+        XCTAssertEqual(back, c)
+        XCTAssertEqual(back.displayName, "Al", "the name I gave them wins")
+        XCTAssertEqual(Contact(pub: "alice", name: "", status: .accepted, added: 10).displayName,
+                       "alice…lice")
+    }
+
+    /// The SELECT list and the reader's column numbers are one list, not two
+    /// files that drift apart (`Store.row` reads by index).
+    func testTheColumnListIsWhatTheReaderReads() throws {
+        let names = Store.columns.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        XCTAssertEqual(names, ["peer", "id", "out", "sender", "ts", "sts", "rcv", "status", "ptype", "kind",
+                               "text", "media", "have", "reply", "once", "edited", "deleted", "starred",
+                               "fwd", "react_me", "react_them"])
+        XCTAssertEqual(Store.contactColumns.split(separator: ",").count, 11)
     }
 
     // ---------- the kv (the keys' home) ----------
 
-    /// The keys' JSON comes back exactly as it went: same keys, same order,
-    /// same numbers. This is the slot the chain lives in.
+    /// The keys' JSON comes back exactly as it went: same keys, same order, same
+    /// numbers. This is the slot the chain lives in.
     func testTheKeysJsonComesBackAsItWent() async throws {
         let store = try Store(path: ":memory:")
         let value: JSONValue = .object([
@@ -166,9 +385,9 @@ final class Stage2StoreTests: XCTestCase {
         XCTAssertNil(deleted)
     }
 
-    /// A chain written by one keyring is read back by another, over a file:
-    /// the same chain, so the same rotating key. That is what "the device
-    /// remembers its keys after a restart" means.
+    /// A chain written by one keyring is read back by another, over a file: the
+    /// same chain, so the same rotating key. That is what "the device remembers
+    /// its keys after a restart" means.
     func testAChainSurvivesARestartThroughTheFile() async throws {
         let store = try fileStore()
         let me = try Identity(seed: seedA)
@@ -200,7 +419,7 @@ final class Stage2StoreTests: XCTestCase {
         XCTAssertEqual(mine?.x.count, 43)     // base64url of 32 bytes
     }
 
-    /// An empty store is a fresh device: no chain, not waiting, nothing to
+    /// An empty store is a fresh device: no chain, not waiting, and nothing to
     /// lose by opening the same file twice.
     func testOpeningTheSameFileTwiceKeepsWhatIsThere() async throws {
         let store = try fileStore()
@@ -218,5 +437,57 @@ final class Stage2StoreTests: XCTestCase {
         guard let path = Store.defaultPath() else { return XCTFail("no Application Support") }
         XCTAssertTrue(path.hasSuffix("cha7/cha7.sqlite"), path)
         XCTAssertTrue(path.contains("Library/Application Support"), path)
+    }
+
+    // ---------- the upgrade ----------
+
+    /// A file from the first build (step 1: one `ts`, one `at`, one `body`) is
+    /// read by the new shape rather than thrown away: the clocks find their new
+    /// columns, a photo from the old build still knows it is a photo, and the
+    /// rows the old build wrote for deliveries it never showed are still there —
+    /// simply not bubbles.
+    func testAFileFromTheFirstBuildIsUpgradedAndNotRewritten() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cha7-tests", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("v1-\(UUID().uuidString).sqlite")
+        files.append(url)
+
+        let db = try Db.open(path: url.path)
+        try db.migrate([Store.steps[0]])            // the first build's schema
+        XCTAssertEqual(try db.userVersion, 1)
+        func v1(_ id: String, _ ts: Double, _ at: Double, _ ptype: String, _ body: String) throws {
+            try db.run("INSERT INTO messages (peer, id, ts, at, ptype, body) VALUES (?, ?, ?, ?, ?, ?)",
+                       [.text("peerA"), .text(id), .real(ts), .real(at), .text(ptype), .text(body)])
+        }
+        try v1("t1", 111, 222, "text", Payload.text(.init(text: "hola", name: "me")).jsonString())
+        try v1("m1", 333, 444, "media", photo(fwd: true).jsonString())
+        try v1("r1", 555, 666, "receipt",
+               Payload.receipt(.init(kind: .delivered, ids: ["x"])).jsonString())
+        db.close()
+
+        let store = try Store(path: url.path)
+        XCTAssertEqual(try store.db.userVersion, Store.steps.count)
+        XCTAssertEqual(try store.messageCount(peer: "peerA"), 3, "a migration does not delete to look tidy")
+
+        let note = try XCTUnwrap(try store.message(peer: "peerA", id: "t1"))
+        XCTAssertEqual(note.kind, .text)
+        XCTAssertEqual(note.text, "hola")
+        XCTAssertEqual(note.ts, 222, "the old `at` was already the arrival, which is the new order")
+        XCTAssertEqual(note.sts, 111, "the old `ts` was the sender's claim, which is the new `sts`")
+        XCTAssertEqual(note.rcv, 222)
+        XCTAssertEqual(note.status, .received)
+        XCTAssertEqual(try store.payload(peer: "peerA", id: "t1"), .text(.init(text: "hola", name: "me")))
+
+        let picture = try XCTUnwrap(try store.message(peer: "peerA", id: "m1"))
+        XCTAssertEqual(picture.kind, .image)
+        XCTAssertEqual(picture.text, "sunrise")
+        XCTAssertEqual(picture.media?.id, blob.id)
+        XCTAssertEqual(picture.media?.thumb, "aabbccddee")
+        XCTAssertEqual(picture.media?.have, false)
+        XCTAssertEqual(picture.fwd, true)
+
+        let receipt = try XCTUnwrap(try store.message(peer: "peerA", id: "r1"))
+        XCTAssertFalse(receipt.isBubble, "a row with no kind is not a bubble")
+        XCTAssertEqual(receipt.type, "receipt")
     }
 }
