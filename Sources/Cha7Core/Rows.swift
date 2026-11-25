@@ -366,3 +366,13 @@ public struct Contact: Sendable, Equatable {
         return head + "…" + tail
     }
 }
+
+// MARK: - Identifiable (SwiftUI's lists)
+
+/// A message already has an `id`, so the conformance is the default one.
+extension Message: Identifiable {}
+
+extension Contact: Identifiable {
+    /// The chat's key: a contact's, or a group's.
+    public var id: String { pub }
+}

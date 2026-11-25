@@ -24,6 +24,10 @@ let package = Package(
         // systemLibrary's module map at the target's root.
         .systemLibrary(name: "CSQLite"),
         .target(name: "Cha7Core", dependencies: ["CSQLite"]),
+        // The app itself: SwiftUI, and nothing else. The window is the only
+        // part of the port that is not a library.
+        .executableTarget(name: "Cha7App", dependencies: ["Cha7Core"],
+                          exclude: ["WEB-UI-SPEC.md"]),
         .testTarget(name: "Cha7CoreTests", dependencies: ["Cha7Core"]),
     ]
 )

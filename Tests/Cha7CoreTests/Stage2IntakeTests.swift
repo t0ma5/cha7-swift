@@ -61,6 +61,29 @@ final class Stage2IntakeTests: XCTestCase {
 
     /// A message this device sealed to itself: the frame that comes back is
     /// the one the server would deliver.
+    /// A message from somebody else, sealed to me.
+    ///
+    /// It has to be from another key: a message of my own account that
+    /// arrives as an envelope is NOT a message — the web client drops it (the
+    /// planner's rule), because what I send to myself travels as a `self`
+    /// frame, not as an envelope.
+    private func sealedFrom(_ ring: KeyRing, _ me: Identity, _ other: Identity, text: String) async throws -> Envelope {
+        guard let mine = await ring.mine(now: now) else { throw TestError.noChain }
+        let payload = Payload.text(.init(text: text, name: "Ann"))
+        guard let env = Envelope.seal(payload: Data(payload.jsonString().utf8),
+                                      sender: other,
+                                      to: me.publicKeyB64,
+                                      id: Base64URL.encode(Data(repeating: 22, count: 16)),
+                                      ts: Int(now),
+                                      epoch: mine.e,
+                                      rotating: mine.x,
+                                      senderEpoch: mine.e,
+                                      senderRotating: mine.x,
+                                      oneTimeSecret: Data(repeating: 33, count: 32))
+        else { throw TestError.noChain }
+        return env
+    }
+
     private func sealedToMyself(_ ring: KeyRing, _ me: Identity, text: String) async throws -> Envelope {
         guard let mine = await ring.mine(now: now) else { throw TestError.noChain }
         let payload = Payload.text(.init(text: text, name: "yo"))
@@ -404,16 +427,19 @@ final class Stage2IntakeTests: XCTestCase {
         await driver.setKeyRing(ring)
         await driver.setIncomingStore(store)
 
-        let env = try await sealedToMyself(ring, me, text: "a SQLite")
+        let other = try Identity(seed: Data(repeating: 44, count: 32))
+        let env = try await sealedFrom(ring, me, other, text: "a SQLite")
         let runTask = Task { await driver.run() }
         let online = await waitOnline(driver)
         XCTAssertTrue(online, "the driver never came online")
         server.push(text: ServerFrame.messages(envs: [env.jsonValue], keys: [1_700_000_000_000]).jsonString)
 
-        // The message is in the database as a row of its chat.
+        // The message is in the database as a row of ITS chat: the chat of
+        // whoever sent it, not of me (a message of my own account is not a
+        // message — the planner's rule, the web client's too).
         var rows: [Message] = []
         for _ in 0..<200 {
-            rows = try store.listMessages(peer: me.publicKeyB64, limit: 5)
+            rows = try store.listMessages(peer: other.publicKeyB64, limit: 5)
             if !rows.isEmpty { break }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
@@ -429,7 +455,7 @@ final class Stage2IntakeTests: XCTestCase {
         XCTAssertGreaterThan(row.rcv ?? 0, row.ts, "this device's clock is past the server's stamp, and that is why ts is the stamp")
 
         // The payload, opened, is what the row keeps next to its columns.
-        guard case .text(let p)? = try store.payload(peer: me.publicKeyB64, id: env.id) else {
+        guard case .text(let p)? = try store.payload(peer: other.publicKeyB64, id: env.id) else {
             XCTFail("the payload was not kept with the row")
             return
         }

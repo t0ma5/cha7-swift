@@ -53,6 +53,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/IncomingStore.swift` | Where received messages go: the `Incoming` / `Taken` / `onBatch` of the web client, with the store itself left open (the app's SQLite one plugs in here; the tests use the in-memory one). |
 | `Sources/Cha7Core/KeyRing.swift` | This device's rotating keys: the chain all my devices share, what the server holds of it, and the rotating keys of the people I write to. `web/src/lib/keys.ts`. An actor (the store is async); the clock is an argument everywhere. |
 | `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, onopen's opening move (contacts, then the deferred frames), the `self`-frame ledger (a `self` frame waits for the server's `sent` status, and falls back to HTTP with a 0 when there is no answer), the hello that brings the keys in line, and the decrypt/store/ack pipeline. Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
+| `Sources/Cha7App/` | The app: SwiftUI, macOS 14, nothing else. `Cha7App.swift` (the scenes), `AppModel.swift` (what the window shows: the chat list, the open chat, the badge, the status line), `ChatListView.swift`, `ChatView.swift`, `MessageBubble.swift`, `Composer.swift`, `SettingsView.swift` and one extension of the model per screen (`AppModel+*.swift`), plus `Snapshot.swift` (the app drawing its own window — see "The app's own pictures"). |
 | `Sources/CSQLite/` | A systemLibrary module map for the system's SQLite (`libsqlite3`, which Apple ships with macOS and iOS). The storage layer's only dependency, and it costs nothing to install. SwiftPM wants the `module.modulemap` at the target's root, not under `include/`. |
 | `Sources/Cha7Core/SQLite.swift` | The binding, with no GRDB and no Codable: `Db` (one open file: WAL, a lock instead of an actor, migrations by `user_version`), `Runner` (what a transaction's body writes with, so nothing interleaves), `Row` (read the column you want; a 4 MB BLOB stays where it is until the screen asks), `SQLValue`, and the prepared-statement cache that makes "one statement per kind of write" true. |
 | `Sources/Cha7Core/Rows.swift` | The web client's row types as Swift types: `Message`, `Contact`, `MediaMeta`, `OnceInfo`, the statuses — field for field, with the unit each carries (`dur` is seconds, every other time is ms). This is the file that makes the fields into columns, and it is where the three clocks are spelled out: `ts` (where the message sits in the chat), `sts` (the sender's claim), `rcv` (this device's clock). |
@@ -61,6 +62,10 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Store.swift` | The app's database. The web client's object stores (`web/src/lib/db.ts`) as tables: `kv` (where the keyring lives), `seen` (every message id ever received, so a replay never doubles a message), `messages` keyed `(peer, id)` with the `byPeerTs` index, and `contacts` — the chat list. Reads are the web client's (`listMessages`, `listMessagesBefore` with a `{ts, id}` cursor), and the chat list is a query: `chatList`, `requestList`, `unreadTotal`. It is both the `KeyStore` the keyring reads and the `IncomingStore` the driver writes to — one file, two uses. Media is NOT here: photos and audio are files on disk, and `have` is the column that says whether one is. |
 | `Tests/Cha7CoreTests/Stage2DbTests.swift` | The binding: every kind of column in and out, NULL vs empty, a 100 KB blob byte for byte, a batch that fails halfway leaving nothing behind, a statement run 500 times keeping its own bindings, migrations that only run when the file is behind, and 10 000 messages landing in one transaction (measured: 36 ms). |
 | `Tests/Cha7CoreTests/Stage2StoreTests.swift` | The store's rules: a batch answered item by item, a replayed id acked and written once, a chat's messages newest-first, an unreadable payload keeping its row without a body, a refused batch answering `failed` for all of it (so it comes again), the keys' JSON coming back key-for-key, and a chain written by one keyring read by another over the same file. |
+| `Sources/Cha7Core/ContactLink.swift` | The link that carries a contact: `#c=<pub>.<b64url(name)>`, the fragment of a URL that two people paste to each other (`shared/src/membership.ts`). It also carries an invitation, a device link and a bootstrap secret. The key is canonicalised: base64url has more than one spelling for the same bytes and only one of them names an inbox. |
+| `Sources/Cha7App/AddContactView.swift` | Adding a contact from a pasted link: the same field and the same words as the web client's `AddContact.svelte`. |
+| `Sources/Cha7App/Sample.swift` | The data the picture modes draw with: two chats, a request, and a chat with messages. The only fake data in the app, and it never touches the real database. |
+| `Tests/Cha7CoreTests/ContactLinkTests.swift` | The contact link, against the web client's own vectors: what it writes, what it reads, and what it refuses (a name is cleaned, not refused; a hand-edited key still names a real inbox). |
 | `Tests/Cha7CoreTests/Stage2BatchTests.swift` | The planner's rules, read back from the database: the dedupe (one message, one receipt), the preview and the unread count, the chat on screen (read) against the app in the background (unread, and a pop-up), a stranger (a request, no receipt, nothing said), a blocked contact (nothing at all), a receipt that only moves forward, an edit and a delete inside and outside their windows, a reaction stored and taken back, a message of a newer app (waiting only for someone trusted, for a few days, twenty per sender), a replay older than the retention, a hello with one of my own invites, and what another device of mine did (a read, a message, a sync). |
 | `Tests/Cha7CoreTests/Stage2TextTests.swift` | The text of a message, against the web client's own vectors: the plain text of a chat-list line and the runs a bubble is drawn with. |
 | `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
@@ -78,7 +83,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 196 tests, every byte-exactness one driven by that file
+cd macos && swift test # 199 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -107,7 +112,7 @@ bytes.
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), and the batch planner |
-| 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | |
+| 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | started — the window, the chat list, the open chat, the composer, the settings |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
 
@@ -422,6 +427,24 @@ limits, checked once so a limit that drifts fails something.
   row (it is handed the object, and it does not revalidate), and
   `payload(peer:id:)` answered nil forever after. The columns said "photo";
   the body could not be read back. Same trap as `b64("")` producing `""`.
+
+## The app's own pictures
+
+The app can draw itself, which is how the UI is checked without a person in
+front of the screen:
+
+```bash
+cd macos
+swift run Cha7App --selftest            # the app layer, from a terminal
+swift run Cha7App --snapshot=/tmp/cha7   # the REAL window, as a PNG
+./make-app.sh && open build/cha7.app     # the app itself, as a .app
+```
+
+`ImageRenderer` cannot draw a view that AppKit backs (a `List`, a
+`TextField`): it draws the 🚫 placeholder, so an offscreen render of the two
+windows is a picture of nothing. The window itself is AppKit, so the honest
+picture is the window's own bitmap (`Snapshot.swift`), and that is the one to
+look at.
 
 ## Not here yet
 

@@ -123,6 +123,8 @@ public actor InboxDriver {
     private var autoDownload: (@Sendable (MediaMeta) -> Bool)?
     /// What the planner decided outside the database.
     private var onEffects: (@Sendable ([BatchEffect]) -> Void)?
+    /// A batch landed in the database: the app redraws what changed.
+    private var onStored: (@Sendable () -> Void)?
 
     /// The driver owns the inbox's session: the socket makes it (with the
     /// delegate that reports the open — a session without it could never say
@@ -138,6 +140,8 @@ public actor InboxDriver {
     /// layer arrives; these exist so a driver the test built can be watched
     /// and fed without one.
     public func setOnStatusForTests(_ hook: @escaping @Sendable (SocketStatus) -> Void) { onStatusHook = hook }
+    /// Every status change the app paints (the web client's `onStatus`).
+    public func setOnStatus(_ hook: @escaping @Sendable (SocketStatus) -> Void) { onStatus = hook }
     /// The keyring that opens what arrives, and where the messages go.
     public func setKeyRing(_ ring: KeyRing) { keyRing = ring }
     public func setOnKeysForTests(_ hook: @escaping @Sendable (KeyState) -> Void) { onKeys = hook }
@@ -163,6 +167,11 @@ public actor InboxDriver {
     /// What the planner decided outside the database: a receipt to send, a
     /// file to fetch, a pop-up to show. The app says what to do with each.
     public func setOnEffects(_ hook: @escaping @Sendable ([BatchEffect]) -> Void) { onEffects = hook }
+
+    /// The app is told when a batch landed, so it can redraw the list and the
+    /// open chat. Without it the window would only change when something else
+    /// happened to poke it.
+    public func setOnStored(_ hook: @escaping @Sendable () -> Void) { onStored = hook }
 
     // ---------- the public life of the driver ----------
 
@@ -882,6 +891,7 @@ public actor InboxDriver {
             // What the planner decided outside the database: a receipt to send,
             // a file to fetch, a pop-up. The app does them.
             if !answer.effects.isEmpty { onEffects?(answer.effects) }
+            onStored?()
         }
         // Only what is stored (or junk) is acked: one frame for the whole
         // batch.

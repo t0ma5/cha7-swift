@@ -284,6 +284,16 @@ public final class Store: Sendable {
     ///
     /// One statement, where the web client opens a cursor over the chat's whole
     /// history and rewrites every row it walks past (`db.ts:726`).
+    /// The ids of the messages of theirs that I have not looked at: what a
+    /// `read` receipt is made of (the web client sends one receipt with all of
+    /// them, `chats.svelte.ts`).
+    public func unreadIds(peer: String) throws -> [String] {
+        var out: [String] = []
+        try db.query("SELECT id FROM messages WHERE peer = ? AND out = 0 AND status = 'received' ORDER BY ts",
+                     [.text(peer)]) { out.append($0.text(0) ?? "") }
+        return out
+    }
+
     @discardableResult
     public func markAllSeen(peer: String) throws -> Int {
         try db.run("UPDATE messages SET status = 'seen' WHERE peer = ? AND out = 0 AND status = 'received'",
