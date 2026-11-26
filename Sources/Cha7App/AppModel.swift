@@ -238,11 +238,17 @@ final class AppModel: ObservableObject {
             self.store = store
             let (identity, name) = try await Self.loadIdentity(store)
             await loadOnceHint()
+            // The membership certificate: the API calls carry it, and the
+            // server refuses the ones without it (403). It comes with the
+            // account — from the join, or from the bundle of another device's
+            // link — and it is per account, not per device.
+            //
             // An account that was never joined has no certificate: it is not a
             // member of the server's registry, and the app has to ask for one
             // (an invitation) or for the account of another device (a link).
             let identityRow = await store.get("identity")
-            needsWelcome = (identityRow?["cert"]?.stringValue ?? "").isEmpty
+            let cert = identityRow?["cert"]?.stringValue ?? ""
+            needsWelcome = cert.isEmpty
             self.identity = identity
             myPub = identity.publicKeyB64
             myName = name
@@ -257,7 +263,8 @@ final class AppModel: ObservableObject {
             let deviceId = await Self.loadDeviceId(store)
             // The network and the files: both are the app's own, and both are
             // here from the first run.
-            self.net = Net(origin: URL(string: origin) ?? URL(string: AppModel.defaultOrigin)!)
+            let net = Net(origin: URL(string: origin) ?? URL(string: AppModel.defaultOrigin)!)
+            self.net = net
             self.mediaStore = try? MediaStore(folder: try MediaStore.defaultFolder())
 
             let ring = KeyRing(me: identity, store: store)
@@ -266,6 +273,10 @@ final class AppModel: ObservableObject {
 
             let socket = InboxSocket(me: identity, origin: origin, deviceId: deviceId)
             let driver = InboxDriver(socket: socket)
+            // The certificate the API calls carry, and the network they go
+            // over.
+            await driver.setCert(cert)
+            await driver.setNet(net)
             await driver.setKeyRing(ring)
             await driver.setIncomingStore(store)
             // The app is in front and nothing is open yet: the first messages
@@ -290,6 +301,11 @@ final class AppModel: ObservableObject {
             Task { await self.sweepOnceEveryHour() }
             // The inbox runs for as long as the app does.
             Task { await driver.run() }
+            // The rows that were already waiting when this run started get
+            // another try — whether a chat is open or not: the web's queue is
+            // global, and a message that waited overnight does not wait for
+            // the person to open a chat.
+            Task { await self.resumeOutbox() }
         } catch {
             errorText = "Could not open the app's database: \(error)"
             statusText = "Not running"
@@ -406,11 +422,20 @@ final class AppModel: ObservableObject {
         _ = try? store.save(row)
         loadMessages()
         let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
-        row.status = error == nil ? .sent : .failed
+        // Two answers, and `SendError.retry` is what tells them apart: a
+        // failure that can go away (no network, a 5xx, an inbox that is full,
+        // a key that is too old) leaves the row QUEUED — the ladder tries it
+        // again — and one that cannot (over 10 KB, not a contact key) leaves
+        // it failed, with the reason in `errorText`, waiting for a tap.
+        row.status = error == nil ? .sent : (error?.retry == true ? .sending : .failed)
         _ = try? store.save(row)
         loadMessages()
         if let error {
             errorText = error.message
+            NSLog("cha7: send failed (%d, retry %@): %@", error.status,
+                  error.retry ? "yes" : "no", error.message)
+            // The queue takes it from here.
+            if error.retry { armOutboxRetry() }
         } else {
             // The message left: this device drops its own copy of the content.
             dropOnceContent(peer: peer, id: id)

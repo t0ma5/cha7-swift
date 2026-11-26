@@ -148,6 +148,13 @@ public actor InboxDriver {
     /// The keys' state as last told to the app.
     public var keyState: KeyState? { keyStateValue }
     public func setIncomingStore(_ store: IncomingStore) { incomingStore = store }
+    /// The membership certificate the API calls carry (the web client's
+    /// `me.cert`): without it the server refuses the send, the key lookup and
+    /// the file upload with a 403.
+    public func setCert(_ cert: String) { self.cert = cert }
+    /// The network the API calls go over. Without it there is no connection:
+    /// every send answers "No connection." and the outbox retries it forever.
+    public func setNet(_ net: Net) { self.net = net }
     public func setContactsFrameForTests(_ f: @escaping @Sendable () async -> ClientFrame?) { contactsFrame = f }
 
     /// What the planner needs that only the app knows: which chat is on

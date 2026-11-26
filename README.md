@@ -535,6 +535,22 @@ limits, checked once so a limit that drifts fails something.
   that has not been read yet. With r = 1 it happens to be safe, and the RFC's
   first vector has r = 1 — which is exactly how the mistake hid until the
   web client's own vectors (r = 8) said no.
+- **A response with no body is a response.** `POST /inbox/<to>/send` answers
+  **202 with nothing in it** — the status IS the answer, and the web client
+  reads it that way. Reading "no data" as "no connection" made every send
+  fail with `No connection.`, and the outbox retried it forever: the message
+  stayed `sending` and the reason was nowhere on the screen.
+- **The driver had no network.** The driver asks its `Net` for the send, the
+  key lookup and the file upload; the app built a `Net` for itself and never
+  gave it to the driver, so every one of those calls answered "No
+  connection." — a failure that looks exactly like a dead line and is not one.
+  The same was true of the membership certificate: without it the server
+  answers **403**, and with the wrong shape of request the answer is **400**.
+- **A message that can go alone stays in the queue.** The two answers are the
+  web's: a failure that can go away (no network, a 5xx, a full inbox, a key
+  that is too old) leaves the row `sending` and the ladder tries it again,
+  and one that cannot (over 10 KB, not a contact key) leaves it `failed`,
+  with the reason on the screen, waiting for a tap.
 - **A fixture the wire's validators reject is not a test.** A blob id of 24
   characters instead of 22 makes the payload `.invalid`: the store wrote the
   row (it is handed the object, and it does not revalidate), and

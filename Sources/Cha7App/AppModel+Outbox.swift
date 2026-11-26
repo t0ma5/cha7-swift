@@ -196,6 +196,8 @@ extension AppModel {
             return nil
         }
         errorText = error.message
+        NSLog("cha7: retry failed (%d, retry %@): %@", error.status,
+              error.retry ? "yes" : "no", error.message)
         // The two answers. `retry` is the server's own word for which one this
         // is: no network, a 5xx, an inbox that is full or slow, a recipient
         // without a usable key yet — all of those leave the row queued and let

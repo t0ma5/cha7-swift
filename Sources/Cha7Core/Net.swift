@@ -66,12 +66,18 @@ public final class Net: Sendable {
             req.httpBody = request.body
             for (name, value) in request.headers { req.setValue(value, forHTTPHeaderField: name) }
             let task = session.dataTask(with: req) { data, response, error in
-                if error != nil || data == nil {
+                if error != nil {
                     k.resume(returning: (Data(), 0))
                     return
                 }
+                // A body is NOT required: the send's answer is the STATUS
+                // alone (`POST /inbox/<to>/send` answers 202 with nothing in
+                // it), and a request that answered with no bytes is a
+                // request that was ANSWERED. Reading "no data" as "no
+                // connection" made every send fail with "No connection." and
+                // the outbox retry it forever.
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                k.resume(returning: (data!, status))
+                k.resume(returning: (data ?? Data(), status))
             }
             task.resume()
         }
