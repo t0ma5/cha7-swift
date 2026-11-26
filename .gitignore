@@ -5,3 +5,6 @@
 xcuserdata/
 DerivedData/
 build/
+
+# The icon set is made by make-icon.sh; the packed .icns is what ships.
+Resources/cha7.iconset/

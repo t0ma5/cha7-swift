@@ -1,0 +1,390 @@
+// What a bubble's menu does: reply, react, edit, delete, forward, star, copy.
+//
+// The web client keeps these beside the rows, in `chats.svelte.ts`, and every
+// one of them is the same three steps: read the row again, write the new one,
+// send the payload that tells the other side. Reading it again is not paranoia
+// — the row on screen may be older than the row in the database (a batch landed
+// while the window was open), and a whole-row write would quietly undo what the
+// planner just stored. So each action starts from `store.message`, exactly like
+// the web's `getMessage(m.peer, m.id)`.
+//
+// Only three of the seven send anything: a react, an edit and a delete are the
+// payloads the other side's app turns into a pill, an "edited" mark and a
+// "This message was deleted" placeholder. The rest are this device's business:
+// a star is never sent and never synced (db.ts:163), and a copy goes to the
+// pasteboard and nowhere else.
+//
+// What is not here is the web's `syncOut` — the copy of every change that goes
+// to my own other devices — and a queue for the three control payloads. A
+// MESSAGE that did not go is picked up again by the outbox (`AppModel+Outbox`);
+// a react, an edit or a delete that did not go is not repeated yet, and the
+// other side keeps the old version until something sends it again. Neither is
+// needed for the row written here, or for the payload, to be right.
+
+import AppKit
+import SwiftUI
+import Cha7Core
+
+/// What the field at the bottom of a chat is doing: writing a new message,
+/// answering one, or fixing one of mine (the web's `replyTo` and `editing`).
+///
+/// The bubble's Reply and Edit items set it and the composer reads it, which is
+/// why it is not a `@Published` on `AppModel`: an extension cannot add a stored
+/// property. One chat window is open at a time, so one shared draft is the
+/// whole truth, and keeping it in one place is what lets the two files that
+/// need it (this one and `MessageBubble`) stay out of each other's way.
+@MainActor
+final class ComposerDraft: ObservableObject {
+    /// The chat window's draft. Shared because there is one window with a
+    /// composer, exactly as the web client has one `replyTo` per ChatView.
+    static let shared = ComposerDraft()
+
+    /// The quote the composer is answering. The quote, not the message: it is
+    /// built once, when Reply is picked, so a message that is edited or deleted
+    /// meanwhile cannot change what the reply says it answers.
+    @Published var reply: Quote?
+    /// One of mine, being rewritten. The composer starts from its `text`.
+    @Published var editing: Message?
+
+    /// Answering and rewriting are never both: the web's `startReply` and
+    /// `startEdit` each clear the other.
+    func beginReply(_ quote: Quote) {
+        editing = nil
+        reply = quote
+    }
+
+    func beginEdit(_ message: Message) {
+        reply = nil
+        editing = message
+    }
+
+    /// Back to writing an ordinary message.
+    func clear() {
+        reply = nil
+        editing = nil
+    }
+}
+
+extension AppModel {
+    /// The draft the composer and the bubbles' menus share.
+    var draft: ComposerDraft { ComposerDraft.shared }
+
+    // ---------- the two window actions that need no send ----------
+
+    /// Pick this message up to answer it: the composer shows the quote until
+    /// the answer goes out.
+    func beginReply(_ message: Message) {
+        draft.beginReply(quote(of: message))
+    }
+
+    /// Start rewriting one of mine. The window is the one that decides whether
+    /// the offer appears at all — see `canEdit`.
+    func beginEdit(_ message: Message) {
+        draft.beginEdit(message)
+    }
+
+    // ---------- answering one ----------
+
+    /// A message that answers another: the same path as `send`, with the quote
+    /// riding along (`Payload.TextPayload.reply`).
+    ///
+    /// The quote is made here, from the row as it is now, and it travels in the
+    /// payload: the other side draws the snippet that comes with it, so a quoted
+    /// message that is gone over there still shows what it said.
+    func sendReply(to peer: String, replyingTo quoted: Message, text: String) async {
+        await sendReply(to: peer, quote: quote(of: quoted), text: text)
+    }
+
+    /// The same, from a quote the draft is already holding — which is the case
+    /// that matters, because the quote is made when Reply is picked and must not
+    /// be re-read afterwards (`ComposerDraft.reply`'s comment).
+    func sendReply(to peer: String, quote: Quote, text: String) async {
+        guard store != nil, driver != nil else { return }
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return }
+        let row = Message(peer: peer, id: Base64URL.encode(cha7RandomBytes(16)), out: true,
+                          ts: Date().millisSinceEpoch, status: .sending,
+                          type: "text", kind: .text, text: body, reply: quote)
+        draft.clear()
+        await deliver(row, payload: .text(.init(text: body, name: myName, reply: quote)))
+    }
+
+    /// Send a copy of one message to another chat (`Forward`), as its own newest
+    /// message with `fwd` set — which is what makes the other chat's bubble say
+    /// "Forwarded".
+    ///
+    /// What travels is the text, or the caption, or the word the chat list would
+    /// have shown ("Photo"): the file's bytes are the media stage's, and until
+    /// they are on this device there is nothing to upload again. A view-once
+    /// message is not offered (the web does not offer it either: what was sent
+    /// was shown once, and a copy would say the same thing twice).
+    func forward(_ message: Message, to peer: String) async {
+        guard store != nil, driver != nil, peer != message.peer else { return }
+        let caption = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = caption.isEmpty ? messagePreview(message) : caption
+        guard !body.isEmpty else { return }
+        let row = Message(peer: peer, id: Base64URL.encode(cha7RandomBytes(16)), out: true,
+                          ts: Date().millisSinceEpoch, status: .sending,
+                          type: "text", kind: .text, text: body, fwd: true)
+        await deliver(row, payload: .text(.init(text: body, name: myName, fwd: true)))
+    }
+
+    // ---------- reacting ----------
+
+    /// React to a message with one of the six, or take it back by choosing the
+    /// same one again.
+    ///
+    /// `mine` says whose half of the pill it is. Only mine is ever sent: theirs
+    /// is their choice, and the payload that carried it is what wrote it here.
+    /// `react(to:id:emoji:mine:)` exists for the other half because a sync or a
+    /// group's reaction list writes the same column, and the rules about it
+    /// (a deleted message holds no reaction) belong in one place.
+    func react(to peer: String, id: String, emoji: String, mine: Bool = true) async {
+        guard let store, var row = try? store.message(peer: peer, id: id), !row.deleted else { return }
+        let held = mine ? row.reactMe : row.reactThem
+        let next = held == emoji ? "" : emoji
+        if mine { row.reactMe = next.isEmpty ? nil : next } else { row.reactThem = next.isEmpty ? nil : next }
+        put(row)
+        guard mine else { return }
+        // My own message that has not gone out (sending or failed): nobody has
+        // it, so a reaction now would point at nothing over there. The web
+        // queues the control to go right behind the message; this queue carries
+        // messages and not controls, so the pill stays on this device — and when
+        // the message finally goes, the other side simply never gets it. Tapping
+        // the reaction again, once, sends it.
+        if row.out, row.status == .sending || row.status == .failed { return }
+        _ = await sendControl(to: peer, payload: .react(.init(id: id, e: next)))
+    }
+
+    // ---------- editing and deleting, and the windows they live in ----------
+
+    /// An edit is offered for a quarter of an hour, a delete for everyone for
+    /// two days, and both are measured from `ts` — where the message sits in the
+    /// chat — because this is the sender's own app, and `ts` is the only stamp of
+    /// its own that it has. (The side that RECEIVES the change is the one that
+    /// has to distrust a clock: that check is `sts`, in `Batch`.)
+    ///
+    /// A view-once message is never edited: what was sent is what was shown,
+    /// once.
+    func canEdit(_ message: Message) -> Bool {
+        message.out && !message.deleted && message.once == nil
+            && Date().millisSinceEpoch - message.ts <= Cha7Protocol.editWindowMs
+    }
+
+    /// Deleted for everyone: their app hides it, and if they already saw it or
+    /// saved a copy, that cannot be undone. The web says so before it asks.
+    func canDeleteForAll(_ message: Message) -> Bool {
+        message.out && !message.deleted
+            && Date().millisSinceEpoch - message.ts <= Cha7Protocol.deleteWindowMs
+    }
+
+    /// Rewrite one of mine. The row keeps the new text and the stamp that says
+    /// it was edited; `Payload.edit` carries the same text to the other side,
+    /// which checks it against its own windows before it believes it.
+    func edit(to peer: String, id: String, text: String) async {
+        guard let store, var row = try? store.message(peer: peer, id: id) else { return }
+        guard canEdit(row) else {
+            errorText = "Messages can only be edited for 15 minutes."
+            return
+        }
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A media message's text is its caption, and a caption is capped far
+        // below a text message.
+        let isCaption = row.media != nil
+        let limit = isCaption ? Cha7Protocol.maxCaptionBytes : Cha7Protocol.maxTextBytes
+        guard body.utf8.count <= limit else {
+            errorText = isCaption ? "Caption is over 2 KB." : "Message is over 10 KB."
+            return
+        }
+        guard !body.isEmpty || isCaption else {
+            errorText = "Message is empty."
+            return
+        }
+        row.text = body
+        row.edited = Date().millisSinceEpoch
+        draft.clear()
+        put(row)
+        refreshLast(peer)
+        // Not sent yet: the message simply goes out with the new text, so there
+        // is nothing to tell them about.
+        if row.status == .sending || row.status == .failed { return }
+        _ = await sendControl(to: peer, payload: .edit(.init(id: id, text: body)))
+    }
+
+    /// Delete one of mine for everyone: the row stays as the placeholder that
+    /// says so, and the other side is asked to do the same.
+    func delete(to peer: String, id: String) async {
+        guard let store, let row = try? store.message(peer: peer, id: id) else { return }
+        guard canDeleteForAll(row) else {
+            errorText = "Messages can only be deleted for everyone within 2 days."
+            return
+        }
+        let unsent = row.status == .sending || row.status == .failed
+        // The web's `wipe`: everything that described the content goes with it,
+        // reactions included — a pill on a placeholder could not be taken back,
+        // and the file it named is not coming back either.
+        var wiped = row
+        let file = row.media?.id
+        wiped.text = ""
+        wiped.media = nil
+        wiped.reply = nil
+        wiped.edited = nil
+        wiped.once = nil
+        wiped.reactMe = nil
+        wiped.reactThem = nil
+        wiped.deleted = true
+        put(wiped)
+        refreshLast(peer)
+        // The file goes with the content: a placeholder has no file, and this is
+        // the one change that can free the bytes on disk (`onceScrub`'s caller
+        // does the same in the web client).
+        if let file { mediaStore?.remove(file) }
+        if unsent { return }
+        _ = await sendControl(to: peer, payload: .delete(.init(id: id)))
+    }
+
+    // ---------- the two that never leave this device ----------
+
+    /// Star it, or take the star off. Nothing is sent and nothing is synced: a
+    /// star is a note this person made on this device.
+    ///
+    /// Not `async` for the same reason: there is nothing to wait for.
+    func star(to peer: String, id: String) {
+        guard let store, var row = try? store.message(peer: peer, id: id) else { return }
+        row.starred.toggle()
+        put(row)
+    }
+
+    /// Put a message's text on the pasteboard and hand back what went there.
+    ///
+    /// The text as it was written, markers and all: the web copies `m.text` for
+    /// the same reason — the markers are what the text is made of, and whoever
+    /// receives the paste can use them again.
+    @discardableResult
+    func copyText(of message: Message) -> String {
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(message.text, forType: .string)
+        return message.text
+    }
+
+    // ---------- the parts the actions are made of ----------
+
+    /// The quote a reply to this message carries (`quoteOf`, chats.svelte.ts).
+    ///
+    /// A snippet, cut at the protocol's limit, or a file's name, or nothing at
+    /// all for a view-once message: what a quoted one says is only that there
+    /// was one, and of what kind.
+    func quote(of message: Message) -> Quote {
+        let author = message.out ? myPub : (message.sender ?? message.peer)
+        let kind = Quote.MediaKindLike(rawValue: message.kind?.rawValue ?? "text") ?? .text
+        if message.once != nil, !message.deleted {
+            return Quote(id: message.id, author: author, kind: kind, snippet: "", once: true)
+        }
+        // A file is quoted by its name; the icon next to it says it is a file.
+        let what = message.kind == .file && !message.deleted
+            ? (message.media?.fname ?? "File")
+            : messagePreview(message)
+        return Quote(id: message.id, author: author, kind: kind, snippet: cut(what, Cha7Protocol.maxSnippetChars))
+    }
+
+    /// Whether this quote is one whose content must not be shown: its own `once`
+    /// flag, or the message it points to being a view-once one here (`quoteText`
+    /// with the web's `knownOnce`, which is built from the messages on screen).
+    func showsOnce(_ quote: Quote) -> Bool {
+        if quote.once == true { return true }
+        guard let peer = openPeer, let row = try? store?.message(peer: peer, id: quote.id) else { return false }
+        return row.once != nil
+    }
+
+    /// The name a quote shows for whoever wrote the quoted message: "You", or
+    /// this chat's name, because in a 1:1 the only other author is the chat.
+    /// (A group quotes by the member's name, which is the group stage's.)
+    func quoteAuthor(_ quote: Quote) -> String {
+        if quote.author == myPub { return "You" }
+        if let contact = chats.first(where: { $0.pub == quote.author })
+            ?? requests.first(where: { $0.pub == quote.author }) {
+            return contact.displayName
+        }
+        // Someone this device has no name for: the shortest thing that still
+        // tells two keys apart, which is what a contact line does.
+        let head = String(quote.author.prefix(6))
+        let tail = String(quote.author.suffix(4))
+        return head + "…" + tail
+    }
+
+    // ---------- the machinery below the actions ----------
+
+    /// A new message: the row first, as "sending", then the wire, then the row
+    /// again with what happened. The three steps of `AppModel.send`, for the
+    /// actions that make a message of their own (a reply, a forward).
+    ///
+    /// A message that did not go stays queued, which is all the bubble needs to
+    /// say `Not sent · retry`; `armOutboxRetry` is called so it does not need a
+    /// tap either — the ladder will bring it back, and `payload(for:)` rebuilds
+    /// its payload from the row, quote and `fwd` included.
+    private func deliver(_ row: Message, payload: Payload) async {
+        guard let driver else { return }
+        var row = row
+        put(row)
+        let error = await driver.send(to: row.peer, id: row.id, ts: row.ts, payload: payload)
+        row.status = error == nil ? .sent : .failed
+        _ = try? store?.save(row)
+        if openPeer == row.peer {
+            if let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
+        }
+        if let error {
+            errorText = error.message
+            armOutboxRetry()
+        }
+        refreshLast(row.peer)
+    }
+
+    /// One of the three payloads that tell the other side something. Its own
+    /// envelope id, and the sender's own clock: the message it speaks about is
+    /// named inside it, and its age is checked there, not here.
+    @discardableResult
+    private func sendControl(to peer: String, payload: Payload) async -> Bool {
+        guard let driver else { return false }
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        let error = await driver.send(to: peer, id: id, ts: Date().millisSinceEpoch, payload: payload)
+        if let error { errorText = error.message }
+        return error == nil
+    }
+
+    /// The row goes to the database and, when its chat is the one on screen,
+    /// onto the screen too.
+    ///
+    /// Onto the screen *in place*: `loadMessages()` would read the newest page
+    /// again and drop whatever the person had scrolled back to, and a reaction
+    /// to a message that is already there should not move the window. Only a row
+    /// that is genuinely new is worth a reload, and that is what appends.
+    private func put(_ row: Message) {
+        guard let store else { return }
+        _ = try? store.save(row)
+        guard openPeer == row.peer else { return }
+        if let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
+        else { loadMessages() }
+    }
+
+    /// The chat list's one-line preview, from the newest row (the web's
+    /// `refreshLast`). The planner writes it when a batch lands, so it is only
+    /// these actions that can leave it stale: an edit changes what the newest
+    /// message says, and a delete turns it into "Message deleted".
+    private func refreshLast(_ peer: String) {
+        guard let store, var contact = try? store.contact(pub: peer),
+              let last = (try? store.listMessages(peer: peer, limit: 1))?.last else { return }
+        contact.lastText = messagePreview(last)
+        contact.lastOut = last.out
+        _ = try? store.save(contact)
+        if let n = chats.firstIndex(where: { $0.pub == peer }) { chats[n] = contact }
+        else if let n = requests.firstIndex(where: { $0.pub == peer }) { requests[n] = contact }
+    }
+
+    /// `slice(0, n)` in UTF-16 units, like the web's: a snippet is cut at a
+    /// number of JavaScript characters, and an emoji is two of them.
+    private func cut(_ text: String, _ characters: Int) -> String {
+        let ns = text as NSString
+        return ns.length <= characters ? text : ns.substring(to: characters)
+    }
+}

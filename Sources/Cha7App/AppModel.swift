@@ -57,6 +57,10 @@ final class AppModel: ObservableObject {
     @Published var myPub: String = ""
     /// Whether the window is in the background (the web's `document.hidden`).
     @Published var inBackground: Bool = false
+    /// Whose chat the current `unreadFrom` belongs to: an opening places one
+    /// line, and the reloads that follow it do not move it.
+    private var unreadPeer: String?
+
     /// The id of the first message that was not looked at when this chat was
     /// opened: the line the web client draws under it ("Unread messages").
     @Published var unreadFrom: String?
@@ -78,28 +82,71 @@ final class AppModel: ObservableObject {
     /// each, and one refresh when something arrived.
     func reload() {
         guard let store else { return }
+        // The open chat is read FIRST, and the lists are read after it: the
+        // unread count a row shows and the count that goes on the Dock come
+        // from the same rows that marking seen rewrites, so reading them first
+        // paints a list that is one reload behind — the chat stays at "2" on
+        // screen while its messages are already read.
+        readOpenChat()
         chats = (try? store.chatList()) ?? []
         requests = (try? store.requestList()) ?? []
         badge = (try? store.unreadTotal()) ?? 0
         // The badge on the Dock icon: the same count, where macOS shows it.
         NSApp.dockTile.badgeLabel = badge > 0 ? String(badge) : nil
         loadMessages()
-        // The open chat is read: what arrived in it while it was open is not
-        // "unread" any more, and the other side is told.
-        readOpenChat()
     }
 
-    /// The open chat is read: the rows that were not looked at become looked
-    /// at, and the other side gets the `read` receipt.
+    /// The open chat is read, in the order the web client's `readAll` does it
+    /// (`chats.svelte.ts:929`): the counter and my other devices first, then —
+    /// only in a chat that is accepted — the rows and the sender's receipt.
     private func readOpenChat() {
         guard let store, let peer = openPeer else { return }
-        let ids = (try? store.unreadIds(peer: peer)) ?? []
+        // Nobody is looking: the app is behind another one. The web client has
+        // the same guard (`document.hidden`), and it is not a detail — a
+        // message that is marked read while I am in Mail is a message that
+        // never gets to show its unread count, and the other side sees a
+        // receipt for a chat nobody read. Coming back to the front calls this
+        // again, and that is when it becomes read.
+        guard !inBackground else { return }
+        guard let contact = try? store.contact(pub: peer) else { return }
+        // Where the unread starts, taken BEFORE anything is marked read: the web
+        // client does the same (`chats.svelte.ts:1500` picks the id out of the
+        // rows it has loaded, `readAll` clears them afterwards), and it is what
+        // lets the line be drawn in a chat whose rows are already read by the
+        // time the bubbles are — the normal case here, because one opening is
+        // one pass: the rows are marked in the same breath they are listed.
+        //
+        // One line per opening, and it belongs to the chat that was opened:
+        // `unreadPeer` is what tells a new opening from the next message of the
+        // chat already on screen, whose line must not jump.
+        let pending = (try? store.unreadIds(peer: peer)) ?? []
+        if unreadPeer != peer {
+            unreadPeer = peer
+            unreadFrom = pending.first
+        }
+        if contact.unread > 0 {
+            // This device read the chat: the other devices of this account are
+            // told, so their badge goes as well.
+            Task { await sendReadSync(peer) }
+        }
+        // A chat that is not answered yet is not "read": its messages wait for
+        // the answer, which is what Accept is for. The web client returns here
+        // too, and it is the reason a request keeps its badge while it is open.
+        guard contact.status == .accepted else { return }
+        guard !pending.isEmpty else { return }
+        let ids = (try? store.markRead(peer: peer)) ?? []
         guard !ids.isEmpty else { return }
-        // Where the unread started: the line under it says so, and the chat is
-        // read from here on.
-        unreadFrom = ids.first
-        _ = try? store.markAllSeen(peer: peer)
         Task { await sendReceipt(peer: peer, kind: .read, ids: ids) }
+    }
+
+    /// The chat is read on THIS device: my own inbox is told, which is the web
+    /// client's `syncOut({ t: 'sync', op: 'read', peer })`. A sync always goes
+    /// to myself — the other devices read it out of my inbox.
+    private func sendReadSync(_ peer: String) async {
+        guard let driver, !myPub.isEmpty else { return }
+        let payload = Payload.sync(.read(peer: peer))
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        _ = await driver.send(to: myPub, id: id, ts: Date().millisSinceEpoch, payload: payload)
     }
 
     /// The messages of the open chat. The newest page is what a window opens
@@ -272,13 +319,11 @@ final class AppModel: ObservableObject {
     /// messages that were read.
     func openChat(_ peer: String) async {
         openPeer = peer
-        guard let store else { return }
-        let ids = (try? store.unreadIds(peer: peer)) ?? []
-        let changed = (try? store.markAllSeen(peer: peer)) ?? 0
-        if changed > 0 { reload() }
-        if !ids.isEmpty {
-            await sendReceipt(peer: peer, kind: .read, ids: ids)
-        }
+        // `reload` is the whole job: it reads the chat (rows, counter, receipt —
+        // and the line that says where the unread began) and then reads the
+        // lists with the new numbers, so a chat that was just read is not also
+        // drawn with a badge.
+        reload()
     }
 
     // ---------- sending ----------
@@ -317,18 +362,80 @@ final class AppModel: ObservableObject {
     private func drawItself() async {
         guard let store = try? Store(path: ":memory:") else { return }
         Sample.populate(store)
+        // The account of the picture: a device with a key and a name, so the
+        // settings screen has what it exists to show. The seed is fixed, because
+        // a picture whose key changes between runs cannot be compared with the
+        // last one.
+        await store.set("identity", .object([
+            ("v", .number(1)),
+            ("seed", .string(Base64URL.encode(Data((0 ..< 32).map { UInt8($0) })))),
+            ("name", .string("Sam Ruiz")),
+            ("cert", .string("")),
+            ("admin", .bool(false)),
+            ("created", .number(Date().millisSinceEpoch - 40 * 24 * 3600 * 1000)),
+            ("backedUpAt", .null),
+        ]))
+        if let (identity, name) = try? await Self.loadIdentity(store) {
+            self.identity = identity
+            myPub = identity.publicKeyB64
+            myName = name
+        }
         use(store)
-        openPeer = "peerA"
+        // A media folder of its own, with the sample's photo written into it:
+        // the picture then shows the file, which is what the media stage is for.
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cha7-sample-media", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        mediaStore = try? MediaStore(folder: folder)
+        if let bytes = Sample.sunset(), let mediaStore {
+            try? mediaStore.store(bytes, for: Sample.photoBlobId)
+            if var row = try? store.message(peer: "peerA", id: "m3"), var meta = row.media {
+                meta.have = true
+                row.media = meta
+                _ = try? store.save(row)
+            }
+        }
+        // The lists are read here; the chat is opened by the window, which is
+        // the path a click takes (`ChatView.onAppear` → `openChat`). Reading it
+        // before the window exists would hide the line that says where the
+        // unread began, and the picture would show a chat that was never unread.
         reload()
+        openPeer = "peerA"
         guard let at = CommandLine.arguments.first(where: { $0.hasPrefix("--snapshot=") }) else { return }
         let dir = String(at.dropFirst("--snapshot=".count))
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        // The picture is of the app IN FRONT: started from a terminal, cha7 is
+        // not the active app, and an app that is not in front keeps its messages
+        // unread (the web's `document.hidden`) — which would hide the very
+        // things the picture is meant to show.
+        NSApp.activate(ignoringOtherApps: true)
+        setBackground(false)
+        // The picture can be asked for one appearance or the other, because
+        // every colour in this app is a named one that changes with it — a
+        // bubble that reads in the dark is not proven until it reads in the
+        // light too.
+        if let want = CommandLine.arguments.first(where: { $0.hasPrefix("--appearance=") }) {
+            let name = String(want.dropFirst("--appearance=".count))
+            NSApp.appearance = NSAppearance(named: name == "light" ? .aqua : .darkAqua)
+        }
+        // A window of a workable size: the picture is looked at for its
+        // content, and a chat with a photo in it does not fit in the default.
+        let main = NSApp.keyWindow ?? NSApp.windows.first
+        main?.setContentSize(NSSize(width: 1000, height: 720))
+        main?.center()
         // Let the window settle: the first draw is not the picture a user
         // would see.
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         let ok = Snapshot.window(to: dir + "/window.png")
-        print(ok ? "snapshot: \(dir)/window.png" : "snapshot: FAILED")
-        exit(ok ? 0 : 1)
+        // The account's own screen, where the server address lives — the one
+        // setting the web client cannot have. It is a sheet, and this is the
+        // same flag the gear and ⌘, move.
+        AppModel.settingsState.shown = true
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okSettings = Snapshot.sheet(to: dir + "/settings.png")
+        print(ok && okSettings ? "snapshot: \(dir)/window.png + settings.png"
+                               : "snapshot: FAILED (\(ok)) (\(okSettings))")
+        exit(ok && okSettings ? 0 : 1)
     }
 
     // ---------- the app's own proof ----------

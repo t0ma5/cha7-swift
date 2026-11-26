@@ -317,6 +317,28 @@ public final class Store: Sendable {
                    [.text(peer)])
     }
 
+    /// The chat is READ, the whole of it: the rows that were not looked at
+    /// become looked at AND the chat list's counter goes to zero, in one
+    /// transaction. The ids that flipped come back, oldest first — they are the
+    /// body of the `read` receipt.
+    ///
+    /// Why this is not just `markAllSeen` plus a saved contact: the web client
+    /// does exactly those two as separate writes (`db.ts:722` marks the rows,
+    /// `chats.svelte.ts:933` saves the contact with `unread: 0`), and two writes
+    /// are two chances to disagree. Here the counter is a column of a row that
+    /// is already being read, so it goes in the same statement — and a chat
+    /// cannot end up with every message seen and a badge that still says
+    /// otherwise, which is a badge that never clears.
+    public func markRead(peer: String) throws -> [String] {
+        let ids = try unreadIds(peer: peer)
+        try db.transaction { w in
+            _ = try w.run("UPDATE messages SET status = 'seen' WHERE peer = ? AND out = 0 AND status = 'received'",
+                          [.text(peer)])
+            _ = try w.run("UPDATE contacts SET unread = 0 WHERE pub = ?", [.text(peer)])
+        }
+        return ids
+    }
+
     /// A chat's rows and its contact, keeping `seen`: the ids this app ever
     /// received stay, so what the server sends again does not come back as new
     /// (`db.ts:207`). The decrypted files go with the rows (they are files on

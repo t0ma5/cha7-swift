@@ -509,4 +509,32 @@ final class Stage2StoreTests: XCTestCase {
         XCTAssertFalse(receipt.isBubble, "a row with no kind is not a bubble")
         XCTAssertEqual(receipt.type, "receipt")
     }
+
+    /// Reading a chat is ONE write, and it clears both halves of it: the rows
+    /// and the number the list shows. The web client needs two writes for the
+    /// same job, and a chat that got only the first one keeps a badge over
+    /// messages that are all read.
+    func testReadingAChatClearsTheRowsAndTheCounter() throws {
+        let now = Date().millisSinceEpoch
+        let store = try Store(path: ":memory:")
+        try store.save(Contact(pub: "peerA", name: "Ann", status: .accepted, added: now,
+                               lastTs: now, lastText: "adiós", unread: 2))
+        try store.save(Message(peer: "peerA", id: "t1", out: false, ts: now - 2000, status: .received,
+                               type: "text", kind: .text, text: "hola"))
+        try store.save(Message(peer: "peerA", id: "t2", out: false, ts: now - 1000, status: .received,
+                               type: "text", kind: .text, text: "adiós"))
+        // One of mine: never unread, and reading the chat does not touch it.
+        try store.save(Message(peer: "peerA", id: "o1", out: true, ts: now, status: .sent,
+                               type: "text", kind: .text, text: "yo"))
+
+        let ids = try store.markRead(peer: "peerA")
+        XCTAssertEqual(ids, ["t1", "t2"], "oldest first: that is what a read receipt carries")
+        XCTAssertEqual(try store.unreadIds(peer: "peerA"), [])
+        XCTAssertEqual(try store.chatList().first?.unread, 0, "the badge goes with the rows")
+        XCTAssertEqual(try store.message(peer: "peerA", id: "o1")?.status, .sent)
+
+        // Read it again: nothing to flip, and the counter stays where it is.
+        XCTAssertEqual(try store.markRead(peer: "peerA"), [])
+        XCTAssertEqual(try store.unreadTotal(), 0)
+    }
 }

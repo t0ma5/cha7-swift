@@ -9,9 +9,10 @@
 // that is the same person's colour on both clients, the name, then the preview
 // (a block first, because it outranks the last message; then "You: "; then
 // "No messages yet"), and on the right when it was, the pin and mute marks and
-// the unread count. What a row does NOT say yet is what a call, a P2P chat or
-// a group's mention would say ("Is calling", the "@"), because none of those
-// exist in this port yet.
+// the unread count. A request is the same row, quieter: a "?" avatar instead of
+// a letter, its last line with no "You:", and no pin or mute mark. What a row
+// does NOT say yet is what a call, a P2P chat or a group's mention would say
+// ("Is calling", the "@"), because none of those exist in this port yet.
 //
 // The actions live in a context menu on the row, and in that same menu in the
 // sidebar's toolbar for whichever chat is selected: on the web they are in the
@@ -26,7 +27,9 @@ struct ChatListView: View {
 
     /// The chat a "Delete chat" is waiting to be confirmed. Deleting is the one
     /// action here that no menu item undoes — the history and the contact are
-    /// gone — so it asks, the way the web's chat panel does.
+    /// gone — so it asks for the same two answers the web asks for inline, "Yes,
+    /// delete chat" and "Keep". Inline is not an option in a menu, so on this
+    /// platform the question is a dialog.
     @State private var pendingDelete: Contact?
 
     var body: some View {
@@ -77,7 +80,7 @@ struct ChatListView: View {
                 .disabled(model.selectedChat == nil)
             }
         }
-        .confirmationDialog(title, isPresented: confirmingDelete, titleVisibility: .visible) {
+        .confirmationDialog(deleteQuestion, isPresented: confirmingDelete, titleVisibility: .visible) {
             if let chat = pendingDelete {
                 Button("Yes, delete chat", role: .destructive) {
                     Task { await model.deleteChat(pub: chat.pub) }
@@ -96,7 +99,7 @@ struct ChatListView: View {
 
     /// The dialog's own question, with the name in it: two chats can be called
     /// "Ana" and only one of them is this one.
-    private var title: String {
+    private var deleteQuestion: String {
         "Delete the chat with \(pendingDelete?.displayName ?? "")?"
     }
 
@@ -122,17 +125,21 @@ struct ChatRow: View {
                         .font(.body.weight(.medium))
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    if chat.pinned {
-                        Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .help("Pinned")
-                    }
-                    if chat.muted {
-                        Image(systemName: "bell.slash")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .help("Muted")
+                    // The Requests section draws neither mark: a chat that is
+                    // not mine yet has nothing to pin or mute.
+                    if chat.status != .request {
+                        if chat.pinned {
+                            Image(systemName: "pin.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .help("Pinned")
+                        }
+                        if chat.muted {
+                            Image(systemName: "bell.slash")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .help("Muted")
+                        }
                     }
                     if chat.lastTs > 0 {
                         Text(ChatRow.when(chat.lastTs))
@@ -167,33 +174,45 @@ struct ChatRow: View {
         .contentShape(Rectangle())
     }
 
-    /// What goes under the name — the web's list, and its order: a block is
-    /// worth more than the last message, and "You: " only ever goes in front of
-    /// a preview that exists.
+    /// What goes under the name.
+    ///
+    /// A request is its raw last line and nothing else (ChatList.svelte:65): no
+    /// "You:" — you have not replied to a chat you have not answered — and no
+    /// wording standing in for an empty one.
+    ///
+    /// A chat that is mine follows the web's order of precedence: a block
+    /// outranks the last message, `You: ` only goes in front of a preview that
+    /// exists, and a chat with nothing in it says so.
     private var preview: String {
+        if chat.status == .request { return chat.lastText }
         if chat.status == .blocked { return "Blocked" }
         if chat.lastText.isEmpty { return "No messages yet" }
         return chat.lastOut ? "You: \(chat.lastText)" : chat.lastText
     }
 
-    /// When the chat was: the time today, the day this week, and the date
-    /// before that — what macOS does, and what a chat list needs. The web's is
-    /// coarser (time today, date otherwise), and loses a day to "yesterday".
+    /// When the chat was: the time for today, the date for anything older — the
+    /// web's `when` (ChatList.svelte:21), and the rule the UI spec names as one
+    /// not to get wrong. macOS's own relative forms are not it: "Mon" is a day
+    /// of an unstated week, and the two clients are meant to say the same thing
+    /// about the same row.
     static func when(_ ms: Double) -> String {
         guard ms > 0 else { return "" }
         let date = Date(timeIntervalSince1970: ms / 1000)
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) {
-            return date.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(date) {
+            // The web asks for `hourCycle: 'h23'`, so this is a 24-hour clock on
+            // every Mac, whatever the locale's habit with AM and PM is.
+            return Self.clock.string(from: date)
         }
-        if calendar.isDateInYesterday(date) {
-            return "Yesterday"
-        }
-        if let days = calendar.dateComponents([.day], from: date, to: Date()).day, days < 7 {
-            return date.formatted(.dateTime.weekday(.abbreviated))
-        }
-        return date.formatted(.dateTime.month(.abbreviated).day())
+        return date.formatted(.dateTime.day().month(.abbreviated))
     }
+
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 }
 
 /// The circle the web draws: the first letter of the name on one of the logo's
@@ -252,9 +271,9 @@ private struct ChatAvatar: View {
     }
 }
 
-/// The menu of one chat — the same four decisions the web's chat panel offers.
-/// Accept only exists while the chat waits for an answer; block and unblock are
-/// one item read backwards, because a block is a state and not an act.
+/// The menu of one chat — the decisions the web's chat panel offers. Accept
+/// only exists while the chat waits for an answer; block and unblock are one
+/// item read backwards, because a block is a state and not an act.
 private struct ChatActions: View {
     let model: AppModel
     let chat: Contact
@@ -301,6 +320,9 @@ private struct EmptyChatList: View {
     private var message: String {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !q.isEmpty { return "No chats match “\(q)”." }
-        return "No chats yet. Paste a friend's contact link, or share yours from Settings."
+        // The web's sentence, with the two controls named the way they are
+        // named here: the sidebar's `Add` and the app's `Settings`.
+        return "No chats yet. Press Add and paste a friend's contact link, "
+            + "or share yours from Settings."
     }
 }

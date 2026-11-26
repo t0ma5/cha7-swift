@@ -1,0 +1,322 @@
+// The composer: the box you write in, and what happens when you press Return.
+//
+// The web client's composer is a textarea that grows to a few lines, a send
+// button that is dead until there is something to send, and three keys: Return
+// sends, Shift+Return makes a line, Arrow Up in an empty box picks up my last
+// message to rewrite it (`ChatView.svelte`'s `onKey`). It empties the box the
+// moment it submits, before the server has answered, so the next message can be
+// typed while this one is on its way — and a message that did not go is not the
+// box's problem any more: it is a row in the chat, waiting, which is the
+// outbox's business (`AppModel+Outbox.swift`).
+//
+// Attachments are NOT here: photos, audio and files are the media stage, and so
+// are the web client's attach and mic buttons. That is why this row has no + on
+// it, and why `placeholder` is an argument — a caption box says `Add a caption`
+// — while the two states the box knows about itself say their own words:
+// `Unblock to send messages` and `Edit message`. The reply and edit banners go
+// above the field, which is where they would be added.
+
+import AppKit
+import SwiftUI
+import Cha7Core
+
+/// The field to write in, and the button that sends what is in it.
+struct ComposerView: View {
+    @EnvironmentObject private var model: AppModel
+
+    /// The chat this box writes to: the open chat, because it is the open chat
+    /// that `AppModel.send` writes to and that `queuedMessages` reads.
+    let peer: String
+    /// Whose draft this is. nil: the composer's own, which is the usual case; a
+    /// chat that keeps a draft per peer, or one that is editing a message, hands
+    /// a binding over and the box is theirs.
+    private let held: Binding<String>?
+    /// The placeholder, when the caller knows better than "Message" (a caption,
+    /// an edit). A blocked chat still wins, as it does in the web client.
+    private let placeholder: String?
+
+    /// The words, while nobody else is holding them.
+    @State private var ownDraft: String = ""
+    /// The box has the cursor. Opening a chat puts it there, the way the web
+    /// client focuses the textarea — and it is what makes Return ours.
+    @FocusState private var focused: Bool
+    /// The key watcher, and its reason for existing: see `handle(_:)`.
+    @State private var returnWatcher: Any?
+
+    init(peer: String, text: Binding<String>? = nil, placeholder: String? = nil) {
+        self.peer = peer
+        self.held = text
+        self.placeholder = placeholder
+    }
+
+    /// The draft, whoever's it is.
+    private var draft: Binding<String> {
+        held ?? Binding(get: { ownDraft }, set: { ownDraft = $0 })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            statusNote
+            HStack(alignment: .bottom, spacing: 8) {
+                field
+                sendButton
+            }
+        }
+        .padding(10)
+        .onAppear {
+            focused = true
+            watchReturn()
+            // The rows that were already waiting when this run started.
+            Task { await model.resumeOutbox() }
+        }
+        .onDisappear { stopWatchingReturn() }
+        // Picking Edit puts that message's own words in the box, the way the web
+        // client fills its textarea; picking Reply leaves the box as it is.
+        .onChange(of: model.draft.editing?.id) { _, id in
+            guard let id, let message = model.messages.first(where: { $0.id == id }) else { return }
+            draft.wrappedValue = message.text
+            focused = true
+        }
+        // The same for the line: the web client flushes its queue the moment the
+        // connection comes back (`onOpen` → `flushOutbox`), so a message that
+        // waited while the app was offline does not wait for the next ladder
+        // step, let alone for a tap.
+        .onChange(of: model.online) { _, up in
+            guard up else { return }
+            Task { await model.resendAllFailed() }
+        }
+    }
+
+    // ---------- the parts ----------
+
+    /// The growing field. `axis: .vertical` plus `lineLimit(1...6)` is the
+    /// textarea that grows to a few lines and then scrolls, which is what the
+    /// web client's `rows="1"` textarea does.
+    private var field: some View {
+        TextField(words.placeholder, text: draft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...6)
+            .disabled(words.blocked)
+            .focused($focused)
+            .onSubmit(sendNow)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+            .accessibilityLabel("Message")   // the web's aria-label, whatever the placeholder says
+    }
+
+    /// The send button. It is enabled by the draft alone: a message on its way
+    /// does not stop the next one, because the queue keeps the order (the web
+    /// client's button stays live through a slow send for the same reason).
+    private var sendButton: some View {
+        Button(action: sendNow) {
+            Image(systemName: words.icon)
+                .font(.title2)
+                .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.5))
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .accessibilityLabel(words.send)
+    }
+
+    /// The one line the web client puts under the log when something of mine is
+    /// still waiting, in its own words: `Offline · {n} waiting to send` while
+    /// the line is down, and the `Not sent · retry` note when a message stopped
+    /// and needs the tap. The per-bubble version of that note is `RetryButton`.
+    @ViewBuilder
+    private var statusNote: some View {
+        let waiting = model.queuedMessages
+        if waiting.isEmpty {
+            EmptyView()
+        } else if !model.online {
+            Label("Offline · \(waiting.count) waiting to send", systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if waiting.contains(where: { $0.status == .sending }) {
+            Label("Sending…", systemImage: "clock")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            Button {
+                Task { await model.resendFailed(peer: peer) }
+            } label: {
+                Label(waiting.count == 1 ? "Not sent · retry" : "\(waiting.count) not sent · retry",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+            }
+            .buttonStyle(.link)
+        }
+    }
+
+    // ---------- sending ----------
+
+    /// Return, and the send button.
+    ///
+    /// The box is emptied BEFORE the send, not after it: the web client does the
+    /// same, so a slow line does not hold the box shut. What the bubble then
+    /// shows is the row, not this call — `sendFromComposer` writes the row
+    /// first, and the outbox marks it sent or failed afterwards.
+    private func sendNow() {
+        let text = draft.wrappedValue
+        guard canSend else { return }
+        draft.wrappedValue = ""
+        // Tapping Send must not take the cursor out of the box.
+        focused = true
+        Task { await model.sendFromComposer(text) }
+    }
+
+    /// Enabled only when there is something to send, which is the web's
+    /// `draft.trim() === ''` rule, and a blocked chat's box is not sendable at
+    /// all whatever is in it.
+    private var canSend: Bool {
+        guard !words.blocked else { return false }
+        return !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// What the box and its button say, worked out in the web client's own
+    /// priority (WEB-UI-SPEC §4): a blocked chat beats everything, rewriting a
+    /// message beats a caption, and only then the caller's placeholder or the
+    /// plain `Message`.
+    private var words: Words {
+        let contact = model.chats.first { $0.pub == peer } ?? model.requests.first { $0.pub == peer }
+        let blocked = contact?.status == .blocked
+        let editing = model.draft.editing != nil
+        let said: String = if blocked { "Unblock to send messages" }
+        else if editing { "Edit message" }
+        else { placeholder ?? "Message" }
+        // The web's edit button is a plain check; a Mac expects the same round
+        // button it already has, so the check comes in the same circle.
+        return Words(placeholder: said, send: editing ? "Save edit" : "Send",
+                     icon: editing ? "checkmark.circle.fill" : "arrow.up.circle.fill",
+                     blocked: blocked, editing: editing)
+    }
+
+    private struct Words {
+        var placeholder: String
+        var send: String
+        var icon: String
+        var blocked: Bool
+        var editing: Bool
+    }
+
+    // ---------- the keys ----------
+
+    /// The web client's keys, because SwiftUI answers only one of them.
+    ///
+    /// A plain Return is the submit that `onSubmit` already answers, and
+    /// SwiftUI's own line break on macOS is Option+Return, so Shift+Return —
+    /// the web's line break, and the one a Mac user learns here — needs this
+    /// watcher. A local monitor sees the key before the field editor does, so
+    /// returning nil is what stops the submit, and the box keeps the key.
+    /// Option+Return is left to SwiftUI, because a Mac expects it.
+    private func watchReturn() {
+        guard returnWatcher == nil else { return }
+        returnWatcher = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            handle(event) ? nil : event
+        }
+    }
+
+    private func stopWatchingReturn() {
+        if let returnWatcher { NSEvent.removeMonitor(returnWatcher) }
+        self.returnWatcher = nil
+    }
+
+    /// true: this box took the key, and nothing else may see it.
+    private func handle(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case Self.returnKey, Self.enterKeyPad: return handleReturn(event)
+        case Self.upArrow: return handleUpArrow()
+        default: return false
+        }
+    }
+
+    /// Return: send, unless Shift asks for a line.
+    private func handleReturn(_ event: NSEvent) -> Bool {
+        guard focused, !words.blocked else { return false }
+        // Return in the middle of Chinese/Japanese/Korean input confirms a word,
+        // it does not send — the web client's `!e.isComposing`.
+        guard !isComposing else { return false }
+        if event.modifierFlags.contains(.shift) {
+            insertLineBreak()
+            return true
+        }
+        // Option, Command or Control means somebody meant something else.
+        guard event.modifierFlags.isDisjoint(with: [.option, .command, .control]) else { return false }
+        sendNow()
+        return true
+    }
+
+    /// Arrow Up in an EMPTY box picks up my last message to rewrite it, which is
+    /// the web client's shortcut and the only one this box has. It takes the key
+    /// only when there really is something to rewrite — the same window, mine,
+    /// not deleted, not view-once, still inside 15 minutes — so in a chat with
+    /// nothing of mine left the arrow still moves the cursor as a Mac expects.
+    private func handleUpArrow() -> Bool {
+        guard focused, !words.blocked, !words.editing, !isComposing else { return false }
+        guard draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard let last = model.messages.reversed().first(where: { $0.peer == peer && model.canEdit($0) })
+        else { return false }
+        model.beginEdit(last)   // `onChange` puts its words in the box
+        return true
+    }
+
+    /// Whether an input method is mid-word (the web's `e.isComposing`). The
+    /// field editor is the one that knows, because it is the input client.
+    private var isComposing: Bool {
+        (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
+    }
+
+    /// A line break AT THE CARET, not one appended to the box: while the field
+    /// has the cursor its editor is an NSTextView, and typing into it that way
+    /// is the same path the keys take, so the draft follows and the caret ends
+    /// up after the break.
+    private func insertLineBreak() {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else {
+            draft.wrappedValue.append("\n")   // no editor to type into
+            return
+        }
+        editor.insertText("\n", replacementRange: editor.selectedRange())
+    }
+
+    /// Return, the keypad's Enter, and Arrow Up.
+    // `UInt16`, because that is the type `NSEvent.keyCode` has and a bare
+    // integer literal in a `case` is an `Int`, which will not match it.
+    static let returnKey: UInt16 = 36
+    static let enterKeyPad: UInt16 = 76
+    static let upArrow: UInt16 = 126
+}
+
+/// The note a message of mine shows when it did not go: the web client's
+/// `Not sent · retry`, a warn icon and the words, as a link under the bubble.
+///
+/// It is its own view so the chat window can put it wherever the bubble's time
+/// line goes — the web client puts it there, and nothing else (WEB-UI-SPEC §3).
+/// It says nothing for a message that is not a failed one of mine, and for
+/// `.sending` the clock glyph is already there, so it is inert by design: a
+/// caller can lay it down beside the ticks and it disappears when it has
+/// nothing to say.
+struct RetryButton: View {
+    @EnvironmentObject private var model: AppModel
+
+    /// The row that stopped.
+    let message: Message
+
+    var body: some View {
+        if message.out, message.status == .failed {
+            Button {
+                Task { await model.retry(message: message) }
+            } label: {
+                Label("Not sent · retry", systemImage: "exclamationmark.triangle")
+            }
+            .buttonStyle(.link)
+            .accessibilityLabel("Not sent. Retry sending this message.")
+        }
+    }
+}
+
+#Preview("composer") {
+    ComposerView(peer: "previewpeer")
+        .environmentObject(AppModel())
+        .frame(width: 460)
+}
+

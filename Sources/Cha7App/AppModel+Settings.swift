@@ -1,0 +1,221 @@
+// The account, the server, and the two things the browser read off its own page.
+//
+// The web client has no setting for either of the two page facts: which chat is
+// open is `chats.active` and whether the tab is behind another one is
+// `document.hidden`, and the batch planner reads both at the moment it plans
+// (`Batch.swift`: `viewing = active == from && !hidden`). That is what decides
+// whether what arrives counts as read or unread, and whether it is worth a
+// pop-up. A Mac app has no page and no tab, so the two facts have to be TOLD to
+// the driver — and told again every time one of them changes, because a driver
+// working from a stale picture of the window marks the wrong chats read.
+//
+// Which is also why this screen's model code and the app's lifecycle are one
+// file: the settings say what the account IS (whose key, which server), and the
+// lifecycle says what the app IS DOING right now (which chat, front or back).
+// The driver needs both to decide what the person has seen.
+//
+// The server's address is the one thing here the web client cannot have: a page
+// is served FROM the origin it talks to, so it never asks. Here it is a row in
+// the kv, and changing it is a restart rather than a redirect — the socket
+// signs its auth over the origin (`Signing.authBytes`), so a new address in the
+// middle of a connection is a different account on a different server, not the
+// same conversation somewhere else.
+
+import AppKit
+import SwiftUI
+import Cha7Core
+
+/// What the settings window shows and remembers, and what only it asks the
+/// store for.
+///
+/// None of this is the protocol's, so the model proper does not carry it, and
+/// an extension cannot add a stored property to the model anyway. There is one
+/// settings window per app, so one shared object is the honest shape: the
+/// window, the gear and ⌘, all talk to the same one.
+@MainActor
+final class SettingsState: ObservableObject {
+    /// Whether the settings are on screen.
+    @Published var shown = false
+    /// When this account was made, in ms since the epoch (the web's `created`).
+    @Published var createdMs: Double?
+    /// The last backup this device saved, or nil. The web shows it next to the
+    /// contact link, and it is the one number that says whether a wipe hurts.
+    @Published var backedUpAtMs: Double?
+    /// The server's name for this device. Two of my devices are otherwise
+    /// indistinguishable, and support asks for exactly this.
+    @Published var deviceId = ""
+    /// The account is gone from this device: what is left on screen is the
+    /// memory of it, until cha7 is started again.
+    @Published var forgotten = false
+}
+
+extension AppModel {
+    /// The settings window's state (`SettingsState`).
+    static let settingsState = SettingsState()
+
+    // ---------- the two facts the page used to know ----------
+
+    /// The driver is told what the window knows: which chat is on the screen,
+    /// and whether anyone is looking at it.
+    ///
+    /// `setBatchInputs` takes the media rule along with the two, so it is
+    /// handed back unchanged — everything downloads without a tap, which is
+    /// what `start()` chose and what the web's "Photos, audio and files"
+    /// setting will replace when that setting is ported.
+    func updateBatchInputs() async {
+        guard let driver else { return }
+        await driver.setBatchInputs(active: openPeer, hidden: inBackground,
+                                    autoOk: downloadsEverything)
+    }
+
+    /// The app went to the background, or came back: the web's
+    /// `document.hidden` and its `visibilitychange` handler.
+    ///
+    /// Coming back does the two things the web does with it: the socket is
+    /// poked (a night of failed retries does not get to charge a long wait to a
+    /// person who is HERE), and what arrived in the open chat while we were
+    /// away becomes read. Going away is the flag alone: from now on what
+    /// arrives is unread and worth a pop-up, which is the driver's decision,
+    /// not ours.
+    func setBackground(_ hidden: Bool) {
+        guard inBackground != hidden else { return }
+        inBackground = hidden
+        Task { await updateBatchInputs() }
+        guard !hidden else { return }
+        Task { await driver?.poke() }
+        reload()
+    }
+
+    /// The AppKit half of the front/back story. `scenePhase` knows about the
+    /// window; only AppKit knows that another app is in front of ours while our
+    /// window is still on the screen — the case the web has no equivalent for,
+    /// because a visible tab is never "not in front".
+    ///
+    /// Installed once, for the life of the process: the model lives as long as
+    /// the app does, so nothing has to let go of the tokens, and a second call
+    /// (a second window) changes nothing.
+    func watchAppActivation() {
+        guard AppModel.appObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        AppModel.appObservers = [
+            center.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                               object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.setBackground(false) }
+            },
+            center.addObserver(forName: NSApplication.didResignActiveNotification,
+                               object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.setBackground(true) }
+            },
+        ]
+    }
+
+    /// The tokens, and the proof they were installed only once.
+    private static var appObservers: [NSObjectProtocol] = []
+
+    // ---------- the account's facts ----------
+
+    /// What the settings window shows that the window itself does not: when the
+    /// account was made, its last backup, and this device's id. The name, the
+    /// key and the server the model already publishes.
+    func loadAccountFacts() async {
+        guard let store else { return }
+        let state = AppModel.settingsState
+        let row = await store.get("identity") ?? .object([])
+        state.createdMs = row["created"]?.numberValue
+        // null until a backup file has been saved, like the web's `backedUpAt`.
+        state.backedUpAtMs = row["backedUpAt"]?.numberValue
+        state.deviceId = await AppModel.loadDeviceId(store)
+    }
+
+    /// The name, cleaned and saved. Returns nothing when it was taken, or the
+    /// words the rule refused.
+    ///
+    /// `cleanName` is not a courtesy: the name travels inside every message's
+    /// payload, and the reader's parser refuses a payload whose name is not
+    /// already clean (`PayloadDecode`), so what a person types here has to be
+    /// cleaned BEFORE it is stored — otherwise the next message out is the one
+    /// that fails, in someone else's chat.
+    func saveName(_ raw: String) async -> String? {
+        let cleaned = Names.cleanName(raw)
+        guard !cleaned.isEmpty else { return "A name is needed: it is what the other side sees." }
+        await rename(cleaned)
+        return nil
+    }
+
+    /// A server address, as the socket wants it: a scheme (a bare host means
+    /// `https://`; `http://` is kept for someone's own test server), a host, and
+    /// no trailing slash — the socket writes `<origin>/api/…`, and the double
+    /// slash is exactly what a person types without thinking about it.
+    static func normalizedOrigin(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if !text.contains("://") { text = "https://" + text }
+        while text.hasSuffix("/") { text.removeLast() }
+        guard let url = URL(string: text), let host = url.host, !host.isEmpty,
+              url.scheme == "https" || url.scheme == "http" else { return nil }
+        return text
+    }
+
+    /// The address, saved. Returns nothing when it was taken, or the words it
+    /// was refused for.
+    func saveOrigin(_ raw: String) async -> String? {
+        guard let origin = AppModel.normalizedOrigin(raw) else {
+            return "That is not an address: cha7 wants https://your.server, or your.server."
+        }
+        await setOrigin(origin)
+        return nil
+    }
+
+    // ---------- forgetting this device ----------
+
+    /// "Forget this device": the keys are gone from this Mac, the chats go with
+    /// them, and the connection is ended.
+    ///
+    /// The chats die with the keys because they are already dead: every message
+    /// on disk was sealed to this device, so without the seed the rows are
+    /// ciphertext nobody can open, and a list of them is a promise the app
+    /// cannot keep. This is what the web means by "everything on it is wiped".
+    ///
+    /// What is NOT here is the server's half. The web sends an `unlink` frame,
+    /// and from then on the server stops keeping messages for the device; that
+    /// frame is not wired for this device yet, so after this the server still
+    /// counts this device as one of mine and stores what arrives for it. The
+    /// local half is exactly the web's `deleteIdentity`: the seed, the chain it
+    /// came from, and the ask that was going.
+    func forgetThisDevice() async {
+        guard let store else { return }
+        // The connection is ended first: after the keys are gone there is
+        // nothing left to send, and an inbox that keeps connecting would be
+        // writing an auth signature with no account behind it.
+        await driver?.end()
+        for key in ["identity", "pendingSeed", "fs", "fsAsk"] {
+            await store.del(key)
+        }
+        var peers: [String] = []
+        peers += ((try? store.chatList()) ?? []).map(\.pub)
+        peers += ((try? store.requestList()) ?? []).map(\.pub)
+        for peer in peers { _ = try? store.deleteChat(peer: peer) }
+
+        myName = ""
+        myPub = ""
+        openPeer = nil
+        reload()
+        statusText = "This device forgot its account"
+        let state = AppModel.settingsState
+        state.forgotten = true
+        state.createdMs = nil
+        state.backedUpAtMs = nil
+    }
+}
+
+/// The media rule the app hands the driver: every file downloads without a tap.
+///
+/// The web's own default is "smaller files only", because a phone on a mobile
+/// connection should not be made to pull a 20 MB video. A Mac is not a phone,
+/// and the row on screen wants its photo, so here the answer is always yes.
+///
+/// A plain function, not a method: the driver calls it from its own actor while
+/// it plans a batch, and a rule that is a constant is not a fact about the
+/// window. (Swift will not hand out a `@Sendable` reference to a `MainActor`
+/// static, so this could not be `AppModel.downloadsEverything`.)
+func downloadsEverything(_ media: MediaMeta) -> Bool { true }

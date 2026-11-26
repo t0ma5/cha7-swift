@@ -15,6 +15,17 @@ struct Cha7App: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // The two things the browser knew by itself: which chat is on
+                // screen and whether the app is in front (the lifecycle), and
+                // where the account's own screen is (⌘,).
+                //
+                // BEFORE the environment object, and that order is not a whim:
+                // these two modifiers ask for the model themselves, and an
+                // `environmentObject` only flows INWARD — a modifier wrapped
+                // around the injection cannot see what it injects, and the app
+                // dies with "No ObservableObject of type AppModel found".
+                .cha7Lifecycle()
+                .cha7Settings()
                 .environmentObject(model)
                 .task { await model.start() }
                 .sheet(isPresented: $addingContact) {
@@ -64,6 +75,9 @@ struct RootView: View {
         .toolbar {
             ToolbarItem(placement: .status) {
                 StatusLine()
+            }
+            ToolbarItem(placement: .primaryAction) {
+                SettingsToolbarButton()
             }
         }
     }

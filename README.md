@@ -85,7 +85,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 205 tests, every byte-exactness one driven by that file
+cd macos && swift test # 187 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -113,8 +113,8 @@ bytes.
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
-| 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | started — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), and the batch planner |
-| 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | started — the window, the chat list, the open chat, the composer, the settings |
+| 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. Out: the HTTP fallback for a send the socket could not carry |
+| 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | in — the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links), the composer (quotes, edits, the retry ladder), the settings, and the app's own lifecycle. Out: groups, the media upload path, the attach and mic buttons, starred |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
 
@@ -424,6 +424,61 @@ limits, checked once so a limit that drifts fails something.
   says 2026 is a message the server would never send again — so the test that
   wants it stored has to give the driver that clock (`FakeClock`), the way the
   store's tests give the batch theirs.
+- **Reading a chat is one transaction, and it happens BEFORE the lists are
+  read.** The web client needs two writes for it — `markAllSeen` over the rows
+  (`db.ts:722`) and a saved contact with `unread: 0` (`chats.svelte.ts:933`) —
+  and a chat that got only the first keeps a badge over messages that are all
+  read. `Store.markRead` does both in one transaction and answers with the ids
+  that flipped, which is the body of the `read` receipt. And in `reload` it runs
+  *first*: the chat list and the Dock badge are read out of the same rows
+  marking seen rewrites, so reading them first paints a list one reload behind
+  — a chat that stays at "2" on screen while its messages are already read.
+- **The unread line belongs to the opening, not to the read.** The web client
+  picks `unreadFrom` out of the rows it has just loaded and `readAll` clears
+  them afterwards (`chats.svelte.ts:1500`), so the line survives the marking.
+  Here one opening is one pass — the rows are marked in the same breath they are
+  listed — so a line captured "after the read" is always captured from an
+  already-read chat, which is to say: never. `AppModel.unreadPeer` remembers
+  whose chat the current line is, so the marking does not erase it and the next
+  message of the same chat does not move it.
+- **An `environmentObject` only flows inward.** A modifier wrapped *around* the
+  injection cannot see what it injects, so `RootView().cha7Lifecycle()
+  .environmentObject(model)` dies at launch with "No ObservableObject of type
+  AppModel found" — where `cha7Lifecycle` is itself a `ViewModifier` holding an
+  `@EnvironmentObject`. Inject first, then wrap.
+- **`scenePhase` is not "is the app in front".** A window of this same app that
+  is not key (the settings window, a palette) reports `.inactive` while the
+  person is still in cha7, and a background tab is a different thing from a
+  window that is merely not key. `hidden` — the input the planner needs to
+  decide unread-vs-read, and whether to pop a notification — is `scenePhase
+  == .background || !NSApp.isActive`, from both sources, and the one asked last
+  is the one believed (`NSApp.didResignActiveNotification` plus the phase). Get
+  this wrong and the app marks everything read while the person is in Mail, or
+  never marks anything read at all.
+- **A photo is a file, and `have` is the column that says it is here.** The web
+  client keeps the bytes in an IndexedDB object store; a Mac has a file system,
+  and the user may want the file. `MediaStore` writes one file per blob, named
+  by the blob's id, atomically (write, then move), in
+  `~/Library/Application Support/cha7/media`, and seals the chunks with the id,
+  the index and the count as associated data, so a chunk cannot move between
+  files or positions. "Which files are missing" is then a query over `have`,
+  where the web client walks every message it holds in memory.
+- **An unpainted region of a snapshot is white, not a bug in the view.** The
+  window's own bitmap captures what is drawn, and a SwiftUI region with no
+  background of its own is left unpainted — it images as white in the PNG and
+  as the window's material on screen. The log needed an explicit
+  `Color(nsColor: .textBackgroundColor)` before its bubbles were visible at
+  all; the composer band and the title bar still read white in the picture.
+- **A bubble's colours are a pair, not two opacities of one.** An incoming
+  bubble at 10 % of the label colour is invisible in dark mode: it is
+  `Color(nsColor: .controlBackgroundColor)` (darker than the window there,
+  lighter in the light theme) with `labelColor` text, and mine is
+  `controlAccentColor` with white. The whole contrast story is
+  appearance-dependent, which is why the snapshot is the check.
+- **`NSEvent.keyCode` is `UInt16`.** A bare integer literal in a `case` is an
+  `Int`, and "expression pattern of type 'Int' cannot match values of type
+  'UInt16'" is what a key-code constant written as `static let returnKey = 36`
+  answers. Write `static let returnKey: UInt16 = 36`.
 - **A fixture the wire's validators reject is not a test.** A blob id of 24
   characters instead of 22 makes the payload `.invalid`: the store wrote the
   row (it is handed the object, and it does not revalidate), and
@@ -437,10 +492,16 @@ front of the screen:
 
 ```bash
 cd macos
-swift run Cha7App --selftest            # the app layer, from a terminal
-swift run Cha7App --snapshot=/tmp/cha7   # the REAL window, as a PNG
-./make-app.sh && open build/cha7.app     # the app itself, as a .app
+swift run Cha7App --selftest                          # the app layer, from a terminal
+swift run Cha7App --snapshot=/tmp/cha7                 # the REAL window, as a PNG
+swift run Cha7App --snapshot=/tmp/cha7 --appearance=light   # ...and the light one
+./make-app.sh && open build/cha7.app                   # the app itself, as a .app
 ```
+
+The snapshot writes two pictures: `window.png` (the chat) and `settings.png` (the
+account's own screen, which is a sheet — a sheet is a window of its own, so it
+needs its own capture). `--appearance=light|dark` picks the one to look at,
+because every colour in the app is a named one that changes with it.
 
 `ImageRenderer` cannot draw a view that AppKit backs (a `List`, a
 `TextField`): it draws the 🚫 placeholder, so an offscreen render of the two
@@ -450,7 +511,15 @@ look at.
 
 ## Not here yet
 
-Media on disk, the UI, and the group chats.
+The group chats, and the pieces of a chat that are not 1:1 text.
+
+The UI is in: the chat list, the open chat, the bubbles (quotes, forwards,
+reactions, media, links, view-once), the composer (with its queue and retry
+ladder), the settings, and the lifecycle that tells the planner whether anyone
+is looking. What it still cannot do is send a file — a photo that fails to go
+tries again without its bytes, because the upload that should precede it is not
+wired — and there is no attach or mic button yet. `starred` has no screen, and
+`Store.starMessage` has no test.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
 receipts, the edits and deletes with their windows, the dedupe, and the `wait`
@@ -458,7 +527,10 @@ rule that leaves a message from a trusted contact on the server for a newer app
 (`web/src/lib/batch.ts`). The store is in: the driver's `IncomingStore` and the
 keyring's `KeyStore` are one SQLite file, and the payload codec has been in
 since Stage 1, so `Envelope.open`'s bytes go straight into `Payload.decode` and
-into the `body` column.
+into the `body` column. The media files are in (`MediaStore.swift`): a
+received blob is decrypted chunk by chunk into
+`~/Library/Application Support/cha7/media/<blob id>`, and the row's `have`
+column is what says it is there.
 
 What the planner does NOT do yet is the groups: a group's payload (a state, a
 join, a leave) is acknowledged and dropped, because there is nowhere to put a
@@ -466,9 +538,9 @@ group yet — the `contacts` table has no group column. A sync about a group
 lands as an ordinary chat until the group port lands, since a group's id has
 the same shape as a key and nothing here can tell them apart.
 
-Also still out: the media on disk (the files a message's `have` column talks
-about), the app layer over the store (the UI), the keyring's follow-ups
-(`keys.sync` to the other devices, `topUp`) and the HTTP fallback for sends.
+Also still out: the keyring's follow-ups (`keys.sync` to the other devices,
+`topUp`) and the HTTP fallback for sends, and the Keychain — the seed is still a
+line in the app's own folder, which is stage 4's work.
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
 the only three things CryptoKit does not give us, and two of the three are in

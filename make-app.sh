@@ -20,12 +20,17 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/Cha7App" "$APP/Contents/MacOS/cha7"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
-# The icon: the web client's SVG is the app's icon too. macOS wants an .icns
-# for the Dock; the conversion needs `iconutil` and a set of PNGs, which is a
-# later stage — until then the app has the system's default icon.
+# The icon: the web client's icon is the app's icon too (the same file, the
+# same picture). macOS wants an .icns for the Dock, and `Resources/cha7.icns`
+# is that file — made from the web client's 512px PNG with `sips` and
+# `iconutil` (see the script below).
 if [ -f Resources/cha7.icns ]; then
   cp Resources/cha7.icns "$APP/Contents/Resources/cha7.icns"
 fi
 
 echo "built $APP"
 echo "open it with: open $APP"
+
+# The icon, if it has to be made again: the web client's 512px PNG is the
+# source, and macOS wants a set of sizes in one .icns.
+#   ./make-icon.sh

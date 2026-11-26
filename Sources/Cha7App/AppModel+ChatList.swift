@@ -16,10 +16,11 @@
 // wait for. Deleting a chat sends the removal, which is a `contact` frame whose
 // state is nil: the key is a stranger to my inbox again.
 //
-// What is NOT here yet: the web's `syncContact` after a change of status — the
-// envelope that tells my OWN other devices that I accepted someone. The driver
-// already plans that effect (`BatchEffect.syncContact`, and `AppModel.apply`
-// lets it pass); the sync stage is where these actions grow a second send.
+// Two of the web's steps are shared rather than repeated: telling my OWN other
+// devices about a contact change (`syncContact`, which `AppModel+Contacts.swift`
+// wraps) and reading a chat that is on screen (`openChat`, in `AppModel`). The
+// web does both after an accept, so this file calls them instead of drawing a
+// second copy of their rules.
 
 import Foundation
 import ObjectiveC
@@ -87,6 +88,9 @@ extension AppModel {
         if openPeer == pub { await openChat(pub) }
         reload()
         await tellServer(pub: pub, state: .accepted)
+        // And my other devices: a contact I changed is the same contact on all
+        // of them, which is what the web's `syncContact` is for.
+        await syncContact(chat)
     }
 
     /// Blocks someone: their messages stop arriving, and this chat stops
@@ -101,6 +105,7 @@ extension AppModel {
         writeContact(chat)
         reload()
         await tellServer(pub: pub, state: .blocked)
+        await syncContact(chat)
     }
 
     /// Unblocks: back to accepted, which is what the web does too — an unblock
@@ -112,6 +117,7 @@ extension AppModel {
         writeContact(chat)
         reload()
         await tellServer(pub: pub, state: .accepted)
+        await syncContact(chat)
     }
 
     /// Pins a chat to the top of the list. This device only: no frame, no sync.
@@ -158,6 +164,11 @@ extension AppModel {
             reload()
             await tellServer(pub: pub, state: nil)
         }
+        // My other devices forget the chat too. This is the web's `remove` sync,
+        // and it is NOT a contact sync: the sentence is "this chat is gone", not
+        // "this contact is accepted", and on a blocked chat the contact clearly
+        // did not go.
+        await syncRemoved(pub)
     }
 }
 
@@ -201,5 +212,14 @@ private extension AppModel {
     func tellServer(pub: String, state: ContactState?) async {
         guard let driver else { return }
         await driver.send(.contact(pub: pub, state: state))
+    }
+
+    /// My other devices forget this chat: a `sync` envelope addressed to my own
+    /// inbox (`{t:'sync', op:'remove', peer}` in the web's `remove`).
+    func syncRemoved(_ pub: String) async {
+        guard let driver else { return }
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        _ = await driver.send(to: myPub, id: id, ts: Date().millisSinceEpoch,
+                              payload: .sync(.remove(peer: pub)))
     }
 }
