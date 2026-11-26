@@ -62,9 +62,11 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Store.swift` | The app's database. The web client's object stores (`web/src/lib/db.ts`) as tables: `kv` (where the keyring lives), `seen` (every message id ever received, so a replay never doubles a message), `messages` keyed `(peer, id)` with the `byPeerTs` index, and `contacts` — the chat list. Reads are the web client's (`listMessages`, `listMessagesBefore` with a `{ts, id}` cursor), and the chat list is a query: `chatList`, `requestList`, `unreadTotal`. It is both the `KeyStore` the keyring reads and the `IncomingStore` the driver writes to — one file, two uses. Media is NOT here: photos and audio are files on disk, and `have` is the column that says whether one is. |
 | `Tests/Cha7CoreTests/Stage2DbTests.swift` | The binding: every kind of column in and out, NULL vs empty, a 100 KB blob byte for byte, a batch that fails halfway leaving nothing behind, a statement run 500 times keeping its own bindings, migrations that only run when the file is behind, and 10 000 messages landing in one transaction (measured: 36 ms). |
 | `Tests/Cha7CoreTests/Stage2StoreTests.swift` | The store's rules: a batch answered item by item, a replayed id acked and written once, a chat's messages newest-first, an unreadable payload keeping its row without a body, a refused batch answering `failed` for all of it (so it comes again), the keys' JSON coming back key-for-key, and a chain written by one keyring read by another over the same file. |
+| `Sources/Cha7Core/BlobUpload.swift` | The upload of a file, chunk by chunk: the hash the server checks a chunk against, and the loop that puts every chunk and stops at the first refusal (the web's `uploadChunks`, without the network). |
 | `Sources/Cha7Core/MediaStore.swift` | The files on disk: one file per blob, named by the blob's id, in the app's own folder (`~/Library/Application Support/cha7/media`). The bytes are the file the user sees — the web client keeps them in an IndexedDB store; here they are a file, and the row's `have` column says whether it is here. `MediaFile` seals and opens the chunks, with the file's id, the chunk's index and the file's count as associated data, so a chunk cannot be moved to another file or another position. |
 | `Sources/Cha7Core/ContactLink.swift` | The link that carries a contact: `#c=<pub>.<b64url(name)>`, the fragment of a URL that two people paste to each other (`shared/src/membership.ts`). It also carries an invitation, a device link and a bootstrap secret. The key is canonicalised: base64url has more than one spelling for the same bytes and only one of them names an inbox. |
 | `Sources/Cha7App/AddContactView.swift` | Adding a contact from a pasted link: the same field and the same words as the web client's `AddContact.svelte`. |
+| `Sources/Cha7App/AppModel+Media.swift` | The files, both ways: the download (the chunks come down, are opened and written) and the upload (the file is read, its facts are taken, it is sealed and put to the recipient's inbox, and the message that announces it goes out AFTER). The preparation of a file — what it is, its size, its preview — is off the main thread, because a forty-megapixel picture is a second of work. |
 | `Sources/Cha7App/Sample.swift` | The data the picture modes draw with: two chats, a request, and a chat with messages. The only fake data in the app, and it never touches the real database. |
 | `Tests/Cha7CoreTests/MediaStoreTests.swift` | The files on disk: a file comes back byte for byte, the chunks are the file, a chunk moved to another position does not open, a chunk of another file does not open, and "which files are missing" is a query over the `have` column (the web client walks every message it has in memory to answer it). |
 | `Tests/Cha7CoreTests/ContactLinkTests.swift` | The contact link, against the web client's own vectors: what it writes, what it reads, and what it refuses (a name is cleaned, not refused; a hand-edited key still names a real inbox). |
@@ -85,7 +87,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 187 tests, every byte-exactness one driven by that file
+cd macos && swift test # 189 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -114,7 +116,7 @@ bytes.
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. Out: the HTTP fallback for a send the socket could not carry |
-| 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | in — the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links), the composer (quotes, edits, the retry ladder), the settings, and the app's own lifecycle. Out: groups, the media upload path, the attach and mic buttons, starred |
+| 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | in — the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links), the composer (quotes, edits, the retry ladder, the attach button and the pending panel), the settings, and the app's own lifecycle. Out: groups, the mic button, the view-once toggle, starred |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
 | 5 | P2P chat and voice calls, WebRTC through SPM | |
 
@@ -479,6 +481,23 @@ limits, checked once so a limit that drifts fails something.
   `Int`, and "expression pattern of type 'Int' cannot match values of type
   'UInt16'" is what a key-code constant written as `static let returnKey = 36`
   answers. Write `static let returnKey: UInt16 = 36`.
+- **The file goes up BEFORE the message that announces it.** The web client
+  uploads the chunks in `payloadFor` (chats.svelte.ts:2292) and sends the
+  message afterwards; a message that arrives first is a message with a photo
+  that never loads. The upload is idempotent — the server keeps the chunk it
+  has — so a retry after a crash is free, and a retry after a half-finished
+  upload continues from the chunk that was refused.
+- **A file's type is what the decoder says, not what its name claims.** The
+  web reads the type off the browser's `File`; here it is the type ImageIO
+  says the bytes are, and a picture whose type the protocol does not carry is
+  re-encoded rather than sent. A picture with transparency stays a PNG: JPEG
+  would flatten the alpha onto black, and a sticker with a black box around it
+  is worse than a big file.
+- **Reading a 40-megapixel picture is a second of work, and it is not the
+  main thread's.** The preparation of a file runs in a detached task, which
+  makes its closure `@Sendable`: what the test's closure writes into has to be
+  safe to write from anywhere, so it writes into a locked recorder and not
+  into a local `var`.
 - **A fixture the wire's validators reject is not a test.** A blob id of 24
   characters instead of 22 makes the payload `.invalid`: the store wrote the
   row (it is handed the object, and it does not revalidate), and
@@ -516,10 +535,14 @@ The group chats, and the pieces of a chat that are not 1:1 text.
 The UI is in: the chat list, the open chat, the bubbles (quotes, forwards,
 reactions, media, links, view-once), the composer (with its queue and retry
 ladder), the settings, and the lifecycle that tells the planner whether anyone
-is looking. What it still cannot do is send a file — a photo that fails to go
-tries again without its bytes, because the upload that should precede it is not
-wired — and there is no attach or mic button yet. `starred` has no screen, and
-`Store.starMessage` has no test.
+is looking. A file goes out too: the attach button, the pending panel with its
+caption, the upload of the chunks and THEN the message that announces them.
+
+What it still cannot do is record a voice note (the mic button needs a
+permission prompt and a recorder), and the view-once toggle is not there — the
+web's `once` state machine (the sender drops the content once it has left, the
+receiver's view is taken out of the database before it is shown) is a stage of
+its own. `starred` has no screen, and `Store.starMessage` has no test.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
 receipts, the edits and deletes with their windows, the dedupe, and the `wait`
@@ -530,7 +553,10 @@ since Stage 1, so `Envelope.open`'s bytes go straight into `Payload.decode` and
 into the `body` column. The media files are in (`MediaStore.swift`): a
 received blob is decrypted chunk by chunk into
 `~/Library/Application Support/cha7/media/<blob id>`, and the row's `have`
-column is what says it is there.
+column is what says it is there. The other way round is in too: the file that
+is going out is read, its facts are taken (the size of a photo, the length of
+an audio, a 40 px preview), the chunks are sealed and put to the recipient's
+inbox, and only then does the message that announces it go out.
 
 What the planner does NOT do yet is the groups: a group's payload (a state, a
 join, a leave) is acknowledged and dropped, because there is nowhere to put a

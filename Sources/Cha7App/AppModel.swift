@@ -427,15 +427,29 @@ final class AppModel: ObservableObject {
         // would see.
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         let ok = Snapshot.window(to: dir + "/window.png")
+        // The composer with a file ready to go: the pending panel REPLACES the
+        // field, so it is a screen of its own and it gets its own picture.
+        if let bytes = Sample.sunset() {
+            let file = folder.appendingPathComponent("sample-photo.png")
+            try? bytes.write(to: file)
+            if let prepared = try? await prepareMedia(from: file) {
+                PendingAttachment.shared.media = prepared
+                PendingAttachment.shared.caption = "el atardecer"
+            }
+        }
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okPending = Snapshot.window(to: dir + "/pending.png")
+        PendingAttachment.shared.clear()
         // The account's own screen, where the server address lives — the one
         // setting the web client cannot have. It is a sheet, and this is the
         // same flag the gear and ⌘, move.
         AppModel.settingsState.shown = true
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okSettings = Snapshot.sheet(to: dir + "/settings.png")
-        print(ok && okSettings ? "snapshot: \(dir)/window.png + settings.png"
-                               : "snapshot: FAILED (\(ok)) (\(okSettings))")
-        exit(ok && okSettings ? 0 : 1)
+        print(ok && okPending && okSettings
+              ? "snapshot: \(dir)/window.png + pending.png + settings.png"
+              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings))")
+        exit(ok && okPending && okSettings ? 0 : 1)
     }
 
     // ---------- the app's own proof ----------
@@ -462,11 +476,38 @@ final class AppModel: ObservableObject {
             print("messages: \(messages.map { "\($0.id): \($0.text)" })")
             print("badge: \(badge)")
 
+            // The file that is going out: its facts, its preview, and the
+            // reference the wire needs. The photo is the sample's own, so this
+            // is the same picture the window draws.
+            var mediaOk = false
+            if let bytes = Sample.sunset() {
+                let file = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("cha7-selftest-photo.png")
+                try? bytes.write(to: file)
+                defer { try? FileManager.default.removeItem(at: file) }
+                if let prepared = try? await MediaPrepare.prepare(from: file) {
+                    let thumb = prepared.thumb.flatMap { Base64URL.decode($0) }
+                    print("media: \(prepared.kind.rawValue) \(prepared.mime) "
+                          + "\(Int(prepared.w ?? 0))×\(Int(prepared.h ?? 0)) "
+                          + "\(prepared.bytes.count) bytes, thumb \(thumb?.count ?? 0) bytes")
+                    mediaOk = prepared.kind == .image
+                        && prepared.mime == "image/png"
+                        // The sample's photo is 4:3, whatever the screen's
+                        // scale made its pixels.
+                        && abs((prepared.w ?? 0) / (prepared.h ?? 1) - 4.0 / 3.0) < 0.01
+                        && prepared.blob.n == 1
+                        && prepared.blob.size == prepared.bytes.count
+                        // The preview is a JPEG: the other side draws it as one.
+                        && (thumb?.starts(with: [0xFF, 0xD8, 0xFF]) == true)
+                }
+            }
+
             let ok = chats.count == 1
                 && chats[0].displayName == "Ann"
                 && messages.count == 1
                 && messages[0].text == "hola *there*"
                 && badge == 1
+                && mediaOk
                 && MessageText.plain(messages[0].text) == "hola there"
             print(ok ? "selftest: ok" : "selftest: FAILED")
             return ok

@@ -106,4 +106,63 @@ final class MediaStoreTests: XCTestCase {
         XCTAssertNil(try store.load(ref.id))
         XCTAssertEqual(store.inventory().count, 0)
     }
+
+    /// The upload: every chunk of the file goes up, oldest first, and each one
+    /// carries the hash of its own bytes — the hash the server checks the
+    /// signature against.
+    func testTheUploadPutsEveryChunkWithItsOwnHash() async throws {
+        let bytes = twoChunks()
+        let ref = try MediaFile.newRef(size: bytes.count)
+        let chunks = try MediaFile.seal(bytes: bytes, ref: ref)
+
+        let seen = Recorder()
+        let error = await BlobUpload.upload(chunks: chunks) { index, chunk, hash in
+            seen.add((index, hash, chunk))
+            return nil
+        }
+        XCTAssertNil(error)
+        let put = seen.all
+        XCTAssertEqual(put.map(\.0), [0, 1], "the chunks go in order")
+        XCTAssertEqual(put.map(\.2), chunks, "the bytes that go up are the sealed ones")
+        for (entry, chunk) in zip(put, chunks) {
+            XCTAssertEqual(entry.1, BlobUpload.bodyHash(chunk))
+            XCTAssertEqual(entry.1, Base64URL.encode(Kdf.sha256(chunk)),
+                           "the hash is base64url of the SHA-256 of the chunk")
+        }
+    }
+
+    /// The upload stops at the chunk the server refused, and says so: the
+    /// chunks before it are there, and the ones after it never went.
+    func testTheUploadStopsAtTheFirstRefusal() async throws {
+        let bytes = twoChunks()
+        let ref = try MediaFile.newRef(size: bytes.count)
+        let chunks = try MediaFile.seal(bytes: bytes, ref: ref)
+
+        let seen = Recorder()
+        let refused = SendError("Their inbox is full for now; will retry.", retry: true, status: 429)
+        let error = await BlobUpload.upload(chunks: chunks) { index, _, _ in
+            seen.add((index, "", Data()))
+            return index == 1 ? refused : nil
+        }
+        XCTAssertEqual(error?.status, 429)
+        XCTAssertTrue(error?.retry == true, "a full inbox is a later, not a lost file")
+        XCTAssertEqual(seen.all.map(\.0), [0, 1], "the chunk after the refusal never went")
+    }
+
+    /// What the upload's closure saw. The closure is `@Sendable`, so what it
+    /// writes into has to be safe to write from anywhere.
+    private final class Recorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [(Int, String, Data)] = []
+
+        func add(_ item: (Int, String, Data)) {
+            lock.lock(); defer { lock.unlock() }
+            items.append(item)
+        }
+
+        var all: [(Int, String, Data)] {
+            lock.lock(); defer { lock.unlock() }
+            return items
+        }
+    }
 }

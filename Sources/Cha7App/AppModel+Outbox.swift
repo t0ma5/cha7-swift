@@ -175,6 +175,15 @@ extension AppModel {
         outbox.inFlight.insert(key)
         defer { outbox.inFlight.remove(key) }
         setMessageStatus(message, .sending)   // the clock, while it tries
+        // The file goes first: the message that announces it must not arrive
+        // before its bytes (the web's `payloadFor`, chats.svelte.ts:2292). A
+        // file that is not on this device any more will never be, so that
+        // failure waits for a tap instead of the ladder.
+        if let error = await uploadMedia(for: message) {
+            errorText = error.message
+            setMessageStatus(message, error.retry ? .sending : .failed)
+            return error
+        }
         // Push: a message that waited is the one worth waking a phone for, and
         // `prepareOutbox` sends the queue with push while the composer does not.
         let error = await driver.send(to: message.peer, id: message.id, ts: message.ts,

@@ -1,9 +1,16 @@
-// The files, from the server to the disk.
+// The files: from the server to the disk, and from the disk to the server.
 //
 // The planner says "fetch this row's file" (`BatchEffect.fetch`), and this is
-// what happens next: the chunks come down one by one, they are opened with
-// the file's own key, and the file is written whole. Then the row is told
-// that it is here (`have`), and the bubble can draw it.
+// what happens next: the chunks come down one by one, they are opened with the
+// file's own key, and the file is written whole. Then the row is told that it
+// is here (`have`), and the bubble can draw it.
+//
+// The other way round: a file that is going out is sealed in chunks and
+// uploaded to the recipient's inbox BEFORE the message that announces it goes
+// out. The web client does exactly that (`payloadFor`, chats.svelte.ts:2292):
+// a message that arrived before its bytes would be a message with a photo that
+// never loads. The upload is idempotent (the server keeps the chunk it has),
+// so a retry is free.
 //
 // The download is a download from MY inbox: the file of a message that was
 // sent to me lies in my own inbox, and the signature that asks for it is
@@ -15,7 +22,385 @@
 // so the message is still there and the file is simply not here.
 
 import Foundation
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+import AVFoundation
 import Cha7Core
+
+// MARK: - What can go wrong with a file that is going out
+
+/// The reasons the web client gives, in its words (`media.ts`).
+enum MediaSendError: Error, Equatable {
+    /// Empty or over the limit: "File is empty or over 10 MB."
+    case tooBig
+    /// Not something that can be sent: "Can't read that image."
+    case notReadable
+    /// An audio file the protocol does not carry: "That audio format is not supported."
+    case notAudio
+    /// The app cannot write its own folder: "The file is no longer on this device."
+    case noLocalCopy
+
+    var message: String {
+        switch self {
+        case .tooBig: return "File is empty or over 10 MB."
+        case .notReadable: return "Can't read that image."
+        case .notAudio: return "That audio format is not supported."
+        case .noLocalCopy: return "The file is no longer on this device."
+        }
+    }
+}
+
+// MARK: - A file that is ready to go
+
+/// The file that was picked and has not gone yet, and the caption that goes
+/// with it.
+///
+/// A shared object, like the draft: the composer's state outlives the view
+/// that draws it — a window that is rebuilt keeps the file it was about to
+/// send — and an extension cannot add a stored property to the model.
+@MainActor
+final class PendingAttachment: ObservableObject {
+    /// The file, prepared and waiting.
+    @Published var media: AppModel.PreparedMedia?
+    /// Its caption.
+    @Published var caption: String = ""
+    /// While the file is being read and prepared (the web's `preparing`).
+    @Published var preparing = false
+
+    /// The one the app has.
+    static let shared = PendingAttachment()
+
+    /// Nothing is waiting.
+    func clear() {
+        media = nil
+        caption = ""
+        preparing = false
+    }
+}
+
+extension AppModel {
+    /// A file the person picked, ready to be sent: what it is, the facts that
+    /// travel with it, and the reference the wire needs.
+    struct PreparedMedia: Sendable {
+        /// Image, audio or file — the web's three kinds.
+        var kind: MediaKind
+        /// One of the protocol's mimes.
+        var mime: String
+        /// The file's name, cleaned. A photo and a voice note have none.
+        var name: String?
+        /// The image's size in px.
+        var w: Double?
+        var h: Double?
+        /// The audio's length, in seconds.
+        var dur: Double?
+        /// The tiny preview that travels inside the message.
+        var thumb: String?
+        /// The blob: its id, its key, its nonce prefix and its size.
+        var blob: BlobRef
+        /// The file's own bytes, as they are on this device.
+        var bytes: Data
+    }
+}
+
+extension AppModel {
+    /// The file the person picked, ready to be sent.
+    ///
+    /// The reading of the file — the bytes, the size of a photo, the length of
+    /// an audio — happens OFF the main thread: a forty-megapixel picture is a
+    /// second of work, and the window has to keep moving while it happens.
+    func prepareMedia(from url: URL) async throws -> PreparedMedia {
+        try await Task.detached(priority: .userInitiated) {
+            try await MediaPrepare.prepare(from: url)
+        }.value
+    }
+}
+
+/// The preparation of a file that is going out: what it is, and the facts
+/// that travel with it.
+///
+/// The web client shrinks an image to 1600 px on the long side and re-encodes
+/// it — which also drops the metadata (the GPS of a phone photo) — makes a
+/// 40 px preview out of it, and reads the length of an audio file. The same
+/// three facts are read here, with ImageIO and AVFoundation instead of a
+/// canvas: a Mac has no canvas, and the file the person picked is already on
+/// the disk.
+///
+/// The bytes that go on the wire are the file's own, sealed in chunks
+/// (`MediaFile.seal`): the wire does not care what they are.
+enum MediaPrepare {
+    /// The long side the web client shrinks to.
+    static let maxImageSide = 1600
+    /// The long side of the preview that travels inside the message.
+    static let thumbSide = 40
+
+    /// The file, ready to be sent.
+    static func prepare(from url: URL) async throws -> AppModel.PreparedMedia {
+        let bytes = try Data(contentsOf: url)
+        guard !bytes.isEmpty, bytes.count <= Blob.maxMediaBytes else { throw MediaSendError.tooBig }
+        let type = UTType(filenameExtension: url.pathExtension.lowercased())
+
+        // An image: its size, its preview, and a smaller copy when it is big
+        // or when its type the protocol does not carry.
+        if let image = imageFacts(bytes: bytes) {
+            let ready = (image.longSide > maxImageSide
+                         || !Cha7Protocol.imageMimes.contains(image.mime)) ? shrink(image) : image
+            return AppModel.PreparedMedia(kind: .image, mime: ready.mime, name: nil,
+                                           w: ready.w, h: ready.h, dur: nil, thumb: ready.thumb,
+                                           blob: try MediaFile.newRef(size: ready.bytes.count),
+                                           bytes: ready.bytes)
+        }
+
+        // An audio file: its length, and the mime the protocol carries.
+        if type?.conforms(to: .audio) == true {
+            let mime = audioMime(for: type)
+            guard Cha7Protocol.audioMimes.contains(mime) else { throw MediaSendError.notAudio }
+            return AppModel.PreparedMedia(kind: .audio, mime: mime, name: nil,
+                                           w: nil, h: nil, dur: await audioDuration(url: url),
+                                           thumb: nil,
+                                           blob: try MediaFile.newRef(size: bytes.count),
+                                           bytes: bytes)
+        }
+
+        // Anything else: only a cleaned name and the bytes, typed so that no
+        // app shows or runs it (the web's `fileAttachment`).
+        return AppModel.PreparedMedia(kind: .file, mime: Cha7Protocol.fileMime,
+                                      name: Names.cleanFileName(url.lastPathComponent),
+                                      w: nil, h: nil, dur: nil, thumb: nil,
+                                      blob: try MediaFile.newRef(size: bytes.count),
+                                      bytes: bytes)
+    }
+
+    /// What an image is: its size in px, its preview, and whether it has
+    /// transparency. nil when the bytes are not an image at all.
+    struct ImageFacts {
+        var bytes: Data
+        var mime: String
+        var w: Double
+        var h: Double
+        var thumb: String
+        var hasAlpha: Bool
+        var longSide: Int { max(Int(w), Int(h)) }
+    }
+
+    /// The facts of an image, read with ImageIO.
+    ///
+    /// The type is the one ImageIO itself says the file is, not the one its
+    /// name claims: a file with a lying extension is still read as what it is.
+    private static func imageFacts(bytes: Data) -> ImageFacts? {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Int,
+              let height = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        guard width > 0, height > 0 else { return nil }
+        let mime = CGImageSourceGetType(source)
+            .flatMap { UTType($0 as String)?.preferredMIMEType } ?? "image/jpeg"
+        let alpha = CGImageSourceCreateImageAtIndex(source, 0, nil)?.alphaInfo
+        let hasAlpha = alpha.map { $0 != .none && $0 != .noneSkipFirst && $0 != .noneSkipLast } ?? false
+        let thumb = thumbnail(source: source) ?? ""
+        return ImageFacts(bytes: bytes, mime: mime, w: Double(width), h: Double(height),
+                          thumb: thumb, hasAlpha: hasAlpha)
+    }
+
+    /// The 40 px preview, as a JPEG's bytes in base64url.
+    ///
+    /// The web client makes it with a canvas and puts it in the message as
+    /// base64url; the other side draws it as a JPEG. Here ImageIO makes the
+    /// same picture and the bytes travel the same way.
+    private static func thumbnail(source: CGImageSource) -> String? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: thumbSide,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        guard let data = encode(small, as: .jpeg, quality: 0.5) else { return nil }
+        return Base64URL.encode(data)
+    }
+
+    /// The smaller copy: 1600 px on the long side.
+    ///
+    /// The web client re-encodes every image (WebP, 0.82; JPEG, 0.85 if the
+    /// browser has no WebP) — which also drops the metadata (the GPS of a phone
+    /// photo). Here the copy is a JPEG at 0.85, or a PNG when the picture has
+    /// transparency: JPEG would flatten the alpha onto black, and a sticker
+    /// with a black box around it is worse than a big file.
+    private static func shrink(_ image: ImageFacts) -> ImageFacts {
+        guard let source = CGImageSourceCreateWithData(image.bytes as CFData, nil) else { return image }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxImageSide,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return image }
+        let type: UTType = image.hasAlpha ? .png : .jpeg
+        guard let data = encode(small, as: type, quality: image.hasAlpha ? 1.0 : 0.85) else { return image }
+        let shrunk = CGImageSourceCreateWithData(data as CFData, nil)
+        let props = shrunk.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        let w = (props?[kCGImagePropertyPixelWidth] as? Int) ?? Int(image.w)
+        let h = (props?[kCGImagePropertyPixelHeight] as? Int) ?? Int(image.h)
+        return ImageFacts(bytes: data, mime: type.preferredMIMEType ?? "image/jpeg",
+                          w: Double(w), h: Double(h), thumb: image.thumb, hasAlpha: image.hasAlpha)
+    }
+
+    /// A CGImage as the bytes of a file of this type.
+    private static func encode(_ image: CGImage, as type: UTType, quality: Double) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: quality]
+        CGImageDestinationAddImage(dest, image, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
+    }
+
+    /// The mime of an audio file, in the spellings the protocol carries.
+    ///
+    /// The web client normalizes the type the browser reports
+    /// ("audio/webm;codecs=opus" → "audio/webm", "audio/m4a" → "audio/x-m4a",
+    /// "audio/mp3" → "audio/mpeg"); here the type comes from the extension, and
+    /// the same three renamings are applied.
+    private static func audioMime(for type: UTType?) -> String {
+        switch type?.preferredFilenameExtension?.lowercased() {
+        case "m4a", "mp4": return "audio/x-m4a"
+        case "mp3": return "audio/mpeg"
+        case "ogg": return "audio/ogg"
+        case "aac": return "audio/aac"
+        case "wav": return "audio/wav"
+        case "flac": return "audio/flac"
+        case "webm": return "audio/webm"
+        case "caf": return "audio/x-m4a"
+        default: return "audio/mp4"
+        }
+    }
+
+    /// The length of an audio file, in seconds, rounded (the web rounds too).
+    private static func audioDuration(url: URL) async -> Double {
+        let asset = AVURLAsset(url: url)
+        guard let duration = try? await asset.load(.duration) else { return 0 }
+        let seconds = CMTimeGetSeconds(duration)
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        return seconds.rounded()
+    }
+}
+
+
+// MARK: - The upload
+
+extension AppModel {
+    /// A file to the open chat, with its caption.
+    ///
+    /// The web's `sendMedia` (chats.svelte.ts:2096): the row goes in first as
+    /// "sending" — so the bubble is there before the server has heard of it —
+    /// the file is uploaded, and only then does the message that announces it
+    /// go out. A message that arrived before its bytes would be a message with
+    /// a photo that never loads.
+    func sendMedia(_ prepared: PreparedMedia, caption: String) async {
+        guard let peer = openPeer, let driver, let store else { return }
+        let body = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Checked here, as the web checks it: an over-long caption would be
+        // refused by the other app after "sent".
+        guard body.utf8.count <= Cha7Protocol.maxCaptionBytes else {
+            errorText = "Caption is over 2 KB."
+            return
+        }
+        // The file is on this device already, under the blob's own name: that
+        // is what a retry reads, and what the bubble draws while the upload
+        // goes. It is written BEFORE the row, because the row says it is here.
+        if let mediaStore {
+            try? mediaStore.store(prepared.bytes, for: prepared.blob.id)
+        }
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        let ts = Date().millisSinceEpoch
+        let media = MediaMeta(id: prepared.blob.id, key: prepared.blob.key, nb: prepared.blob.nb,
+                              n: prepared.blob.n, size: prepared.blob.size,
+                              kind: prepared.kind, mime: prepared.mime,
+                              w: prepared.w, h: prepared.h, dur: prepared.dur,
+                              thumb: prepared.thumb, fname: prepared.name,
+                              have: true, uploaded: false)
+        var row = Message(peer: peer, id: id, out: true, ts: ts, status: .sending,
+                          type: prepared.kind.rawValue,
+                          kind: MessageKind(rawValue: prepared.kind.rawValue),
+                          text: body, media: media)
+        _ = try? store.save(row)
+        loadMessages()
+        // The bytes go up before the message that announces them.
+        if let error = await uploadMedia(for: row) {
+            errorText = error.message
+            row.status = error.retry ? .sending : .failed
+            _ = try? store.save(row)
+            loadMessages()
+            return
+        }
+        guard let payload = payload(for: row) else {
+            row.status = .failed
+            _ = try? store.save(row)
+            loadMessages()
+            errorText = "This message is no longer on this device. Delete it and send it again."
+            return
+        }
+        let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
+        row.status = error == nil ? .sent : .failed
+        _ = try? store.save(row)
+        loadMessages()
+        if let error { errorText = error.message }
+    }
+}
+
+extension AppModel {
+    /// The file of a row goes to the recipient's inbox.
+    ///
+    /// This is the web's `payloadFor` half (`chats.svelte.ts:2292`): the file
+    /// is read from this device, sealed in chunks, and every chunk is PUT to
+    /// the recipient's inbox, signed the way the server checks it. When all of
+    /// them are there the row is told so (`uploaded`), and only then does the
+    /// message that announces the file go out.
+    ///
+    /// The upload is idempotent — the server keeps the chunk it has — so a
+    /// retry after a crash is free.
+    ///
+    /// A file that is not on this device any more is not a failure to retry:
+    /// it will never be there again, so the message waits for a tap and says
+    /// so (the web's "The file is no longer on this device.").
+    func uploadMedia(for row: Message) async -> SendError? {
+        guard let media = row.media else { return nil }
+        guard media.uploaded != true else { return nil }
+        guard let identity, let net, let mediaStore else {
+            return SendError(MediaSendError.noLocalCopy.message, retry: false)
+        }
+        guard let bytes = try? mediaStore.load(media.id) else {
+            return SendError(MediaSendError.noLocalCopy.message, retry: false)
+        }
+        let chunks: [Data]
+        do {
+            chunks = try MediaFile.seal(bytes: bytes, ref: media.blob)
+        } catch {
+            return SendError(MediaSendError.noLocalCopy.message, retry: false)
+        }
+        // Every chunk, oldest first, and the first refusal stops it: the
+        // server keeps the chunks it has, so the retry continues where this
+        // one stopped.
+        let error = await BlobUpload.upload(chunks: chunks) { index, chunk, hash in
+            await net.blobPut(to: row.peer, from: identity, cert: "", id: media.id,
+                              index: index, total: chunks.count, readers: nil,
+                              body: chunk, bodyHash: hash)
+        }
+        if let error { return error }        // And now the row says the file is there. A whole-row write, with the
+        // row read again first: the flag lives inside the media record, and a
+        // copy of the row from before the upload would put it back.
+        if let store, var fresh = try? store.message(peer: row.peer, id: row.id), var meta = fresh.media {
+            meta.uploaded = true
+            fresh.media = meta
+            _ = try? store.save(fresh)
+        }
+        return nil
+    }
+}
+
+// MARK: - Coming down
 
 extension AppModel {
     /// The file of a message: fetched, opened and written.

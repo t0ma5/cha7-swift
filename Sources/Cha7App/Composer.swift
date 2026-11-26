@@ -43,6 +43,14 @@ struct ComposerView: View {
     /// The key watcher, and its reason for existing: see `handle(_:)`.
     @State private var returnWatcher: Any?
 
+    /// The file that was picked and has not gone yet. The web client calls it
+    /// `pending`, and it REPLACES the field: what is on screen then is a
+    /// preview of the file, its facts, and a caption box.
+    ///
+    /// It lives in the model (a shared object), not in the view: a window that
+    /// is rebuilt keeps the file it was about to send.
+    @ObservedObject private var attachment = PendingAttachment.shared
+
     init(peer: String, text: Binding<String>? = nil, placeholder: String? = nil) {
         self.peer = peer
         self.held = text
@@ -57,9 +65,14 @@ struct ComposerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             statusNote
-            HStack(alignment: .bottom, spacing: 8) {
-                field
-                sendButton
+            if attachment.media != nil {
+                pendingPanel
+            } else {
+                HStack(alignment: .bottom, spacing: 8) {
+                    attachButton
+                    field
+                    sendButton
+                }
             }
         }
         .padding(10)
@@ -85,6 +98,10 @@ struct ComposerView: View {
             guard up else { return }
             Task { await model.resendAllFailed() }
         }
+        // The caption is the web's 1000 characters, and no more.
+        .onChange(of: attachment.caption) { _, text in
+            if text.count > 1000 { attachment.caption = String(text.prefix(1000)) }
+        }
     }
 
     // ---------- the parts ----------
@@ -103,6 +120,189 @@ struct ComposerView: View {
             .padding(.vertical, 6)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
             .accessibilityLabel("Message")   // the web's aria-label, whatever the placeholder says
+    }
+
+    /// The attach button: the web's `+`, which opens the file picker. It is
+    /// dead in a blocked chat (nothing can be sent there) and says `…` while
+    /// the file is being read, which is the web's own way of saying so.
+    private var attachButton: some View {
+        Button(action: pickFile) {
+            if attachment.preparing {
+                Text("…").font(.title3).foregroundStyle(.secondary)
+            } else {
+                Image(systemName: "plus.square").font(.title3)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(words.blocked || attachment.preparing)
+        .accessibilityLabel("Attach photo, audio or file")
+        .help("Attach photo, audio or file")
+    }
+
+    /// The pending attachment: what is going to be sent, and the caption that
+    /// goes with it (the web's `preview` panel).
+    ///
+    /// The facts line is the web's `previewInfo`: `Photo · 1024 × 768 · 1.2 MB`,
+    /// `Audio · 0:12 · 12 KB`, `File · 1.2 MB`.
+    private var pendingPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                pendingPreview
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(pendingName)
+                        .font(.callout.weight(.medium))
+                    Text(pendingInfo)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+            }
+            .accessibilityLabel(pendingTitle)
+            HStack(spacing: 8) {
+                TextField("Add a caption", text: $attachment.caption)
+                    .textFieldStyle(.plain)
+                    .onSubmit(sendPending)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+                    .accessibilityLabel("Caption")
+                Button(action: cancelPending) {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Cancel")
+                Button(action: sendPending) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .help("Send")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        .onAppear { focused = true }
+    }
+
+    /// The file the person picked, prepared and waiting.
+    ///
+    /// The panel is a sheet of the window that asked for it, the way every Mac
+    /// file panel is; the reading of the file happens off the main thread, so
+    /// the window keeps moving while a big picture is prepared.
+    private func pickFile() {
+        guard !words.blocked else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Attach"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            attachment.preparing = true
+            Task {
+                defer { attachment.preparing = false }
+                do {
+                    let prepared = try await model.prepareMedia(from: url)
+                    attachment.media = prepared
+                    attachment.caption = ""
+                    focused = true
+                } catch {
+                    model.errorText = (error as? MediaSendError)?.message
+                        ?? "That file cannot be sent."
+                }
+            }
+        }
+    }
+
+    /// The file goes, with its caption.
+    private func sendPending() {
+        guard let pending = attachment.media else { return }
+        let text = attachment.caption
+        attachment.clear()
+        Task { await model.sendMedia(pending, caption: text) }
+    }
+
+    /// The file does not go: the panel goes away and the box is the box again.
+    private func cancelPending() {
+        attachment.clear()
+    }
+
+    /// The picture of the pending file: the photo itself when it is a photo
+    /// (the web draws it), an icon and the name when it is not.
+    @ViewBuilder
+    private var pendingPreview: some View {
+        if let pending = attachment.media, pending.kind == .image,
+           let image = NSImage(data: pending.bytes) {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else {
+            Image(systemName: pendingIcon)
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(width: 64, height: 64)
+        }
+    }
+
+    /// The name of the pending file: the file's own name, and the web's two
+    /// names for the ones that have none.
+    private var pendingName: String {
+        switch attachment.media?.kind {
+        case .image: return "Photo"
+        case .audio: return attachment.media?.name ?? "Voice message"
+        case .file: return attachment.media?.name ?? "File"
+        case nil: return ""
+        }
+    }
+
+    /// What the pending panel says it is: the web's three names.
+    private var pendingTitle: String {
+        switch attachment.media?.kind {
+        case .image: return "Photo to send"
+        case .audio: return "Audio to send"
+        case .file: return "File to send"
+        case nil: return ""
+        }
+    }
+
+    /// The icon of the pending file, as the web's `Icon` would draw it.
+    private var pendingIcon: String {
+        switch attachment.media?.kind {
+        case .image: return "photo"
+        case .audio: return "music.note"
+        case .file: return "doc"
+        case nil: return "doc"
+        }
+    }
+
+    /// The facts of the pending file, in the web's own line.
+    private var pendingInfo: String {
+        guard let pending = attachment.media else { return "" }
+        let bytes = pending.bytes.count
+        let size = bytes >= 1024 * 1024
+            ? String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
+            : "\(max(1, Int((Double(bytes) / 1024).rounded()))) KB"
+        switch pending.kind {
+        case .image:
+            let pixels = (pending.w != nil && pending.h != nil)
+                ? "\(Int(pending.w ?? 0)) × \(Int(pending.h ?? 0))" : ""
+            return ["Photo", pixels, size].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .audio:
+            let length = pending.dur.map { ComposerView.fmtDur($0) } ?? ""
+            return ["Audio", length, size].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .file:
+            return "File · \(size)"
+        }
+    }
+
+    /// `m:ss`, the way the web writes a length (`fmtDur`).
+    static func fmtDur(_ seconds: Double) -> String {
+        let total = Int(seconds)
+        return "\(total / 60):\(String(format: "%02d", total % 60))"
     }
 
     /// The send button. It is enabled by the draft alone: a message on its way
@@ -226,8 +426,17 @@ struct ComposerView: View {
         switch event.keyCode {
         case Self.returnKey, Self.enterKeyPad: return handleReturn(event)
         case Self.upArrow: return handleUpArrow()
+        case Self.escapeKey: return handleEscape()
         default: return false
         }
+    }
+
+    /// Escape puts the pending file away: the web's `Esc cancels`, and it is
+    /// the only layer Escape unwinds here.
+    private func handleEscape() -> Bool {
+        guard attachment.media != nil else { return false }
+        cancelPending()
+        return true
     }
 
     /// Return: send, unless Shift asks for a line.
@@ -284,6 +493,7 @@ struct ComposerView: View {
     static let returnKey: UInt16 = 36
     static let enterKeyPad: UInt16 = 76
     static let upArrow: UInt16 = 126
+    static let escapeKey: UInt16 = 53
 }
 
 /// The note a message of mine shows when it did not go: the web client's
