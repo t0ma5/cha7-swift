@@ -123,7 +123,15 @@ public final class InboxSocket: @unchecked Sendable {
         setOnOpenHook(onOpen)
         let session = self.session
         let url = URL(string: connectURL(nowMs: clock.wallNowMs))!
-        let task = session.webSocketTask(with: url)
+        // The browser sends the page's origin with the upgrade, and the server
+        // checks it (`ALLOWED_ORIGINS`) — and the signature is OVER that same
+        // string, so the two have to be the same one. URLSession sends no
+        // Origin header of its own, so the request has to carry it: without
+        // it the server answers 403, the handshake never completes, and the
+        // connect waits for the timeout that says nothing about why.
+        var request = URLRequest(url: url)
+        request.setValue(origin, forHTTPHeaderField: "Origin")
+        let task = session.webSocketTask(with: request)
         // The generation counter: `end()` (stop, or a final close) bumps it,
         // so a connection that was already opening when the account ended
         // closes itself instead of living past the verdict.
@@ -635,6 +643,19 @@ final class InboxOpenDelegate: NSObject, URLSessionWebSocketDelegate {
         onOpen(webSocketTask)
         (previous as? URLSessionWebSocketDelegate)?
             .urlSession?(session, webSocketTask: webSocketTask, didOpenWithProtocol: proto)
+    }
+
+    /// The task failed: the upgrade was refused (an HTTP status the worker
+    /// answered with) or the line died. Foundation reports it here and NOWHERE
+    /// else — the reader's `receive()` only throws later, when the connection
+    /// is already gone — so this is where the reason for a refused connect is
+    /// to be found.
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            NSLog("cha7: inbox task ended: %@", String(describing: error))
+        }
+        (previous as? URLSessionTaskDelegate)?
+            .urlSession?(session, task: task, didCompleteWithError: error)
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {

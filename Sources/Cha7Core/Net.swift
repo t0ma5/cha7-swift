@@ -144,6 +144,29 @@ extension Net {
         return e
     }
 
+    /// One part of a device link's bundle.
+    ///
+    /// The link's parts are dropped on the server by the other device and
+    /// read once: the first part says how many there are (`Cha7-Total`), and
+    /// the reader keeps what it got so a mistyped code needs no second
+    /// download. This is the whole `/api/linkget` (the web client's
+    /// `download`).
+    public func linkGet(id: String, part: Int) async -> (data: Data?, total: Int, status: Int) {
+        guard let url = URL(string: origin.absoluteString + "/api/linkget?id=\(id)&part=\(part)") else {
+            return (nil, 0, 0)
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        let (data, response) = await withCheckedContinuation { (k: CheckedContinuation<(Data, URLResponse), Never>) in
+            session.dataTask(with: request) { data, response, _ in
+                k.resume(returning: (data ?? Data(), response ?? URLResponse()))
+            }.resume()
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let total = Int((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Cha7-Total") ?? "") ?? part + 1
+        return (status == 200 ? data : nil, max(total, part + 1), status)
+    }
+
     /// One chunk down (GET). A 404 is GoneError in the web client — the file
     /// is no longer on the server — which is `.gone` here.
     public enum BlobFetch: Sendable {

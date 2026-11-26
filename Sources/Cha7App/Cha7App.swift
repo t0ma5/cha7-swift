@@ -14,7 +14,16 @@ struct Cha7App: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            // An account that was never joined: the app asks for one (an
+            // invitation) or for the account of another device (a link). Until
+            // then there is nothing to show but that.
+            Group {
+                if model.needsWelcome {
+                    WelcomeView()
+                } else {
+                    RootView()
+                }
+            }
                 // The two things the browser knew by itself: which chat is on
                 // screen and whether the app is in front (the lifecycle), and
                 // where the account's own screen is (⌘,).

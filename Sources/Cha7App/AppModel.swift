@@ -57,6 +57,10 @@ final class AppModel: ObservableObject {
     @Published var myPub: String = ""
     /// Whether the window is in the background (the web's `document.hidden`).
     @Published var inBackground: Bool = false
+    /// Whether the app has to ask for an account before it can do anything: a
+    /// device whose account was never joined to the server's registry cannot
+    /// read a single message (the inbox refuses the upgrade with a 401).
+    @Published var needsWelcome = false
     /// Whether the view-once hint was already shown. The web shows it the
     /// first time the toggle is switched on, and then never again.
     @Published var onceHintShown = false
@@ -215,6 +219,11 @@ final class AppModel: ObservableObject {
             self.store = store
             let (identity, name) = try await Self.loadIdentity(store)
             await loadOnceHint()
+            // An account that was never joined has no certificate: it is not a
+            // member of the server's registry, and the app has to ask for one
+            // (an invitation) or for the account of another device (a link).
+            let identityRow = await store.get("identity")
+            needsWelcome = (identityRow?["cert"]?.stringValue ?? "").isEmpty
             self.identity = identity
             myPub = identity.publicKeyB64
             myName = name
@@ -271,12 +280,27 @@ final class AppModel: ObservableObject {
     /// What the connection is doing.
     private func show(_ status: SocketStatus) {
         online = status == .online
+        // The connection's story, in the system log: what a Mac app is for,
+        // and the only way to know what it is doing when there is no window
+        // in front.
+        NSLog("cha7: inbox %@", statusText(for: status))
         switch status {
         case .online: statusText = "Connected"
         case .connecting: statusText = "Connecting…"
         case .offline: statusText = "Disconnected"
         case .removed: statusText = "This account was removed on the server"
         case .forgotten: statusText = "Another device of this account forgot this one"
+        }
+    }
+
+    /// What the status says, as a word.
+    private func statusText(for status: SocketStatus) -> String {
+        switch status {
+        case .online: return "connected"
+        case .connecting: return "connecting"
+        case .offline: return "disconnected"
+        case .removed: return "removed"
+        case .forgotten: return "forgotten"
         }
     }
 
@@ -461,16 +485,39 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okPending = Snapshot.window(to: dir + "/pending.png")
         PendingAttachment.shared.clear()
+        // And the first screen: the one a device shows when it has no
+        // account of its own yet.
+        needsWelcome = true
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okWelcome = Snapshot.window(to: dir + "/welcome.png")
+        needsWelcome = false
         // The account's own screen, where the server address lives — the one
         // setting the web client cannot have. It is a sheet, and this is the
         // same flag the gear and ⌘, move.
         AppModel.settingsState.shown = true
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okSettings = Snapshot.sheet(to: dir + "/settings.png")
-        print(ok && okPending && okSettings
-              ? "snapshot: \(dir)/window.png + pending.png + settings.png"
-              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings))")
-        exit(ok && okPending && okSettings ? 0 : 1)
+        print(ok && okPending && okSettings && okWelcome
+              ? "snapshot: \(dir)/window.png + pending.png + settings.png + welcome.png"
+              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome))")
+        exit(ok && okPending && okSettings && okWelcome ? 0 : 1)
+    }
+
+    /// The app starts again with the account it has now: the socket, the
+    /// keyring and the driver are all made of the seed, so a device that
+    /// kept the old ones would be talking to the wrong inbox.
+    ///
+    /// This is what the device link does: the other device's account comes
+    /// over, and everything this app had (a seed of its own, a socket of its
+    /// own) goes with it.
+    func restart() async {
+        await driver?.stop()
+        driver = nil
+        identity = nil
+        ring = nil
+        myPub = ""
+        myName = ""
+        await start()
     }
 
     // ---------- the app's own proof ----------
@@ -598,11 +645,22 @@ final class AppModel: ObservableObject {
 
     /// This device's id: the server's name for it, and the thing that tells
     /// two devices of mine apart.
+    /// This device's id, as the server wants it: TWENTY-TWO characters of
+    /// base64url — sixteen random bytes, the way the web client makes it
+    /// (`toB64url(randomBytes(16))`).
+    ///
+    /// Not a UUID: the server's rule is `/^[A-Za-z0-9_-]{22}$/` (`DEVICE_RE`),
+    /// and a UUID with its dashes is thirty-six characters — so the inbox
+    /// answered the upgrade with a 400 and the socket never opened, and the
+    /// only sign of it was a connect that timed out.
     static func loadDeviceId(_ store: Store) async -> String {
-        if let row = await store.get("device"), let id = row["id"]?.stringValue, !id.isEmpty {
+        if let row = await store.get("device"), let id = row["id"]?.stringValue,
+           id.count == 22, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) {
             return id
         }
-        let id = UUID().uuidString
+        // The old id (a UUID) is replaced: the server never knew it, and a
+        // device that has never connected has no history to keep.
+        let id = Base64URL.encode(cha7RandomBytes(16))
         await store.set("device", .object([("id", .string(id))]))
         return id
     }
