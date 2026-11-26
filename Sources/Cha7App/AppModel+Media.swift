@@ -313,6 +313,9 @@ extension AppModel {
         if let mediaStore {
             try? mediaStore.store(prepared.bytes, for: prepared.blob.id)
         }
+        // View once: the toggle is for the NEXT message only.
+        let once = draft.onceArmed
+        draft.onceArmed = false
         let id = Base64URL.encode(cha7RandomBytes(16))
         let ts = Date().millisSinceEpoch
         let media = MediaMeta(id: prepared.blob.id, key: prepared.blob.key, nb: prepared.blob.nb,
@@ -324,7 +327,8 @@ extension AppModel {
         var row = Message(peer: peer, id: id, out: true, ts: ts, status: .sending,
                           type: prepared.kind.rawValue,
                           kind: MessageKind(rawValue: prepared.kind.rawValue),
-                          text: body, media: media)
+                          text: body, media: media,
+                          once: once ? OnceInfo(st: .out, k: Once.kind(of: MessageKind(rawValue: prepared.kind.rawValue) ?? .text, fname: prepared.name)) : nil)
         _ = try? store.save(row)
         loadMessages()
         // The bytes go up before the message that announces them.
@@ -346,7 +350,12 @@ extension AppModel {
         row.status = error == nil ? .sent : .failed
         _ = try? store.save(row)
         loadMessages()
-        if let error { errorText = error.message }
+        if let error {
+            errorText = error.message
+        } else {
+            // The message left: this device drops its own copy of the content.
+            dropOnceContent(peer: peer, id: id)
+        }
     }
 }
 

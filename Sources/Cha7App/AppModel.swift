@@ -57,6 +57,13 @@ final class AppModel: ObservableObject {
     @Published var myPub: String = ""
     /// Whether the window is in the background (the web's `document.hidden`).
     @Published var inBackground: Bool = false
+    /// Whether the view-once hint was already shown. The web shows it the
+    /// first time the toggle is switched on, and then never again.
+    @Published var onceHintShown = false
+    /// The content of a view-once message that was just opened, and is on
+    /// screen. It is in memory and nowhere else: the file is deleted and the
+    /// row is scrubbed the moment it is opened.
+    @Published var onceContent: OnceContent?
     /// Whose chat the current `unreadFrom` belongs to: an opening places one
     /// line, and the reloads that follow it do not move it.
     private var unreadPeer: String?
@@ -207,6 +214,7 @@ final class AppModel: ObservableObject {
             let store = try Store(path: path)
             self.store = store
             let (identity, name) = try await Self.loadIdentity(store)
+            await loadOnceHint()
             self.identity = identity
             myPub = identity.publicKeyB64
             myName = name
@@ -247,6 +255,11 @@ final class AppModel: ObservableObject {
             }
             self.driver = driver
             reload()
+            // The sweep: a view-once message nobody opened in fourteen days
+            // expires. The web does it at most once a day; here it is one
+            // query, and it runs at the start and then every hour.
+            await sweepOnce()
+            Task { await self.sweepOnceEveryHour() }
             // The inbox runs for as long as the app does.
             Task { await driver.run() }
         } catch {
@@ -337,11 +350,16 @@ final class AppModel: ObservableObject {
         guard let peer = openPeer, let driver, let store else { return }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
+        // View once: the toggle is for the NEXT message only, and then it is
+        // off again.
+        let once = draft.onceArmed
+        draft.onceArmed = false
         let id = Base64URL.encode(cha7RandomBytes(16))
         let ts = Date().millisSinceEpoch
-        let payload = Payload.text(.init(text: body, name: myName))
+        let payload = Payload.text(.init(text: body, name: myName, once: once ? true : nil))
         var row = Message(peer: peer, id: id, out: true, ts: ts, status: .sending,
-                          type: "text", kind: .text, text: body)
+                          type: "text", kind: .text, text: body,
+                          once: once ? OnceInfo(st: .out, k: .text) : nil)
         _ = try? store.save(row)
         loadMessages()
         let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
@@ -350,6 +368,9 @@ final class AppModel: ObservableObject {
         loadMessages()
         if let error {
             errorText = error.message
+        } else {
+            // The message left: this device drops its own copy of the content.
+            dropOnceContent(peer: peer, id: id)
         }
     }
 

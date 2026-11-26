@@ -287,6 +287,22 @@ public final class Store: Sendable {
         Int(try db.scalar("SELECT count(*) FROM messages WHERE peer = ?", [.text(peer)])?.integerValue ?? 0)
     }
 
+    /// The received view-once messages that nobody opened.
+    ///
+    /// The rows that carry a `once` record in the state "closed": they are the
+    /// ones the sweep expires, and the ones the list of "what is still to be
+    /// opened" is made of. The web client walks every message it holds in
+    /// memory (`listOnceClosed`); here it is one statement over the column.
+    public func onceClosed() throws -> [Message] {
+        var out: [Message] = []
+        try db.query("""
+            SELECT \(Self.columns) FROM messages
+            WHERE out = 0 AND once IS NOT NULL AND json_extract(once, '$.st') = 'closed'
+            ORDER BY ts
+            """) { out.append(Self.row($0)) }
+        return out
+    }
+
     /// The payload of one row, opened. The list queries leave the body out on
     /// purpose; this is what a screen calls when it really needs it — to forward
     /// something, to re-fetch a file, or to say "a newer cha7 wrote this".

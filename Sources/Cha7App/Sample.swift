@@ -66,5 +66,16 @@ enum Sample {
         _ = try? store.save(Message(peer: "peerA", id: "m4", out: false, ts: now - 30_000,
                                     status: .received, type: "text", kind: .text,
                                     text: "¿vienes a buscarlas?"))
+        // A view-once message of theirs, still closed: the bubble says what it
+        // was and nothing else, and one tap opens it.
+        _ = try? store.save(Message(peer: "peerA", id: "m5", out: false, ts: now - 10_000,
+                                    status: .received, type: "media", kind: .image,
+                                    text: "esto se borra",
+                                    media: MediaMeta(id: "blobid0000000000000001",
+                                                    key: String(repeating: "k", count: 43),
+                                                    nb: String(repeating: "n", count: 22),
+                                                    n: 1, size: 120_000,
+                                                    kind: .image, mime: "image/jpeg", w: 800, h: 600),
+                                    once: OnceInfo(st: .closed, k: .image)))
     }
 }

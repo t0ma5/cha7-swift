@@ -45,6 +45,10 @@ final class ComposerDraft: ObservableObject {
     @Published var reply: Quote?
     /// One of mine, being rewritten. The composer starts from its `text`.
     @Published var editing: Message?
+    /// The view-once toggle is armed: the NEXT message is shown to the other
+    /// side once, and then deleted from both sides. It applies to one message
+    /// only, and then switches itself off (the web's `onceOn`).
+    @Published var onceArmed = false
 
     /// Answering and rewriting are never both: the web's `startReply` and
     /// `startEdit` each clear the other.
@@ -62,6 +66,7 @@ final class ComposerDraft: ObservableObject {
     func clear() {
         reply = nil
         editing = nil
+        onceArmed = false
     }
 }
 
@@ -102,11 +107,17 @@ extension AppModel {
         guard store != nil, driver != nil else { return }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
+        // View once: the toggle is for the NEXT message only. It is read
+        // before the draft is cleared, because clearing it turns the toggle
+        // off.
+        let once = draft.onceArmed
         let row = Message(peer: peer, id: Base64URL.encode(cha7RandomBytes(16)), out: true,
                           ts: Date().millisSinceEpoch, status: .sending,
-                          type: "text", kind: .text, text: body, reply: quote)
+                          type: "text", kind: .text, text: body, reply: quote,
+                          once: once ? OnceInfo(st: .out, k: .text) : nil)
         draft.clear()
-        await deliver(row, payload: .text(.init(text: body, name: myName, reply: quote)))
+        await deliver(row, payload: .text(.init(text: body, name: myName, reply: quote,
+                                                once: once ? true : nil)))
     }
 
     /// Send a copy of one message to another chat (`Forward`), as its own newest
@@ -336,6 +347,10 @@ extension AppModel {
         if let error {
             errorText = error.message
             armOutboxRetry()
+        } else {
+            // The message left: this device drops its own copy of the content
+            // of a view-once message.
+            dropOnceContent(peer: row.peer, id: row.id)
         }
         refreshLast(row.peer)
     }

@@ -44,6 +44,12 @@ struct ChatView: View {
             model.draft.clear()
             Task { await model.openChat(peer) }
         }
+        // The content of a view-once message that was just opened. It is in
+        // memory and nowhere else, so it is a sheet of its own: closing it is
+        // what makes it go.
+        .sheet(item: $model.onceContent) { content in
+            OnceViewer(content: content)
+        }
     }
 
     // ---------- the log ----------

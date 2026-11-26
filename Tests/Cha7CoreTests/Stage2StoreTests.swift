@@ -537,4 +537,31 @@ final class Stage2StoreTests: XCTestCase {
         XCTAssertEqual(try store.markRead(peer: "peerA"), [])
         XCTAssertEqual(try store.unreadTotal(), 0)
     }
+
+    /// The rows that are still waiting to be opened: the received view-once
+    /// messages nobody opened. The web client walks every message it holds in
+    /// memory; here it is one statement over the column.
+    func testTheViewOnceRowsThatAreStillClosedAreAQuery() throws {
+        let now = Date().millisSinceEpoch
+        let store = try Store(path: ":memory:")
+        let media = MediaMeta(id: "blobid0000000000000000", key: String(repeating: "k", count: 43),
+                              nb: String(repeating: "n", count: 22), n: 1, size: 1000,
+                              kind: .image, mime: "image/jpeg", have: true)
+        // A closed one of theirs, and one of mine: mine is not waiting for
+        // anything, and an opened one is done.
+        try store.save(Message(peer: "ann", id: "v1", out: false, ts: now, status: .received,
+                               type: "media", kind: .image, text: "atardecer", media: media,
+                               once: OnceInfo(st: .closed, k: .image)))
+        try store.save(Message(peer: "ann", id: "v2", out: false, ts: now, status: .received,
+                               type: "media", kind: .image, text: "ya", media: media,
+                               once: OnceInfo(st: .opened, k: .image, at: now)))
+        try store.save(Message(peer: "ann", id: "v3", out: true, ts: now, status: .sent,
+                               type: "media", kind: .image, text: "mio", media: media,
+                               once: OnceInfo(st: .out, k: .image)))
+        try store.save(Message(peer: "ann", id: "t1", out: false, ts: now, status: .received,
+                               type: "text", kind: .text, text: "hola"))
+
+        let closed = try store.onceClosed()
+        XCTAssertEqual(closed.map(\.id), ["v1"], "only the closed one of theirs waits")
+    }
 }

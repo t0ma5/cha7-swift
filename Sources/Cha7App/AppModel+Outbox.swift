@@ -190,6 +190,9 @@ extension AppModel {
                                       payload: payload, push: true)
         guard let error else {
             setMessageStatus(message, .sent)
+            // The message left: this device drops its own copy of the content
+            // of a view-once message.
+            dropOnceContent(peer: message.peer, id: message.id)
             return nil
         }
         errorText = error.message

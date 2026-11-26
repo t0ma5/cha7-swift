@@ -50,6 +50,9 @@ struct ComposerView: View {
     /// It lives in the model (a shared object), not in the view: a window that
     /// is rebuilt keeps the file it was about to send.
     @ObservedObject private var attachment = PendingAttachment.shared
+    /// Whether the view-once hint is on screen. It is shown once, the first
+    /// time the toggle is switched on.
+    @State private var showHint = false
 
     init(peer: String, text: Binding<String>? = nil, placeholder: String? = nil) {
         self.peer = peer
@@ -65,11 +68,13 @@ struct ComposerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             statusNote
+            onceHint
             if attachment.media != nil {
                 pendingPanel
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
                     attachButton
+                    onceButton
                     field
                     sendButton
                 }
@@ -137,6 +142,39 @@ struct ComposerView: View {
         .disabled(words.blocked || attachment.preparing)
         .accessibilityLabel("Attach photo, audio or file")
         .help("Attach photo, audio or file")
+    }
+
+    /// The view-once toggle: the eye.
+    ///
+    /// It applies to the NEXT message only, and then switches itself off (the
+    /// web's `onceOn`). The first time it is switched on, the hint is shown:
+    /// what the app promises, and what it cannot promise.
+    private var onceButton: some View {
+        Button {
+            model.draft.onceArmed.toggle()
+            if model.draft.onceArmed {
+                Task { if await model.showOnceHint() { showHint = true } }
+            }
+        } label: {
+            Image(systemName: model.draft.onceArmed ? "eye.circle.fill" : "eye")
+                .font(.title3)
+                .foregroundStyle(model.draft.onceArmed ? Color.accentColor : Color.secondary)
+        }
+        .buttonStyle(.plain)
+        .disabled(words.blocked)
+        .help(model.draft.onceArmed
+              ? "View once: the next message is shown one time, then deleted"
+              : "View once is on for the next message")
+    }
+
+    /// The hint, while it is on screen.
+    @ViewBuilder
+    private var onceHint: some View {
+        if showHint {
+            Text(Once.hint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     /// The pending attachment: what is going to be sent, and the caption that
@@ -383,6 +421,7 @@ struct ComposerView: View {
         let editing = model.draft.editing != nil
         let said: String = if blocked { "Unblock to send messages" }
         else if editing { "Edit message" }
+        else if model.draft.onceArmed { "View once message" }
         else { placeholder ?? "Message" }
         // The web's edit button is a plain check; a Mac expects the same round
         // button it already has, so the check comes in the same circle.

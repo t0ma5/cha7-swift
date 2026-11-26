@@ -139,6 +139,23 @@ struct MessageBubble: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// While the content is coming: the closed bubble says `Opening…`.
+    @State private var opening = false
+
+    /// The tap: the file comes if it is not here, the content goes into
+    /// memory, the row is scrubbed, the file is deleted, and the content is on
+    /// screen — once.
+    private func openOnce() {
+        guard !opening else { return }
+        opening = true
+        let row = message
+        Task {
+            let content = await model.openOnce(row)
+            opening = false
+            if let content { model.onceContent = content }
+        }
+    }
+
     /// What the bubble holds. Four answers, in the order the web asks them:
     /// deleted, view once, a file, text.
     @ViewBuilder
@@ -158,13 +175,19 @@ struct MessageBubble: View {
             // eye: what it says is that someone looked (§3, onceIcon).
             let openable = OnceWords.canOpen(message, now: Date().millisSinceEpoch)
             let shown = OnceWords.label(for: message, now: Date().millisSinceEpoch)
-            Label(shown, systemImage: OnceWords.onceIcon(message))
+            let label = Label(opening ? "Opening…" : shown, systemImage: OnceWords.onceIcon(message))
                 .font(openable ? .callout.weight(.semibold) : .callout.italic())
                 .foregroundStyle(openable ? palette.accent : palette.quiet)
-                // One tap opens it, and that tap is the view-once stage's: it has
-                // to show the content, then scrub the row. Until it is wired, the
-                // accent colour is the only promise this file makes.
                 .help(openable ? "Tap to open — shown once, then deleted from this device" : shown)
+            if openable {
+                // One tap opens it: the content is shown, and then it is gone
+                // from this device (the web's `openOnce`).
+                Button { openOnce() } label: { label }
+                    .buttonStyle(.plain)
+                    .disabled(opening)
+            } else {
+                label
+            }
         } else if let media = message.media {
             BubbleMedia(media: media, caption: message.text, palette: palette,
                         mine: message.out, folder: mediaFolder)
