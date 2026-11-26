@@ -35,6 +35,9 @@ public struct Quote: Sendable, Equatable {
     /// The quoted message is a view-once message: the quote says what kind it
     /// was and nothing of its content (`snippet` is "").
     public var once: Bool?
+    /// The quoted message is a disappearing one: the quote carries nothing of
+    /// it either (`snippet` is "").
+    public var exp: Bool?
 
     /// A quote's kind is text-or-media, the same union the payload's kinds are.
     public enum MediaKindLike: String, Sendable, Equatable {
@@ -42,8 +45,9 @@ public struct Quote: Sendable, Equatable {
         case image, audio, file
     }
 
-    public init(id: String, author: String, kind: MediaKindLike, snippet: String, once: Bool? = nil) {
-        self.id = id; self.author = author; self.kind = kind; self.snippet = snippet; self.once = once
+    public init(id: String, author: String, kind: MediaKindLike, snippet: String, once: Bool? = nil, exp: Bool? = nil) {
+        self.id = id; self.author = author; self.kind = kind; self.snippet = snippet
+        self.once = once; self.exp = exp
     }
 
     /// JSON.stringify of a Quote, field order included: the quote rides inside
@@ -54,6 +58,7 @@ public struct Quote: Sendable, Equatable {
             ("kind", .string(kind.rawValue)), ("snippet", .string(snippet)),
         ]
         if once == true { kv.append(("once", .bool(true))) }
+        if exp == true { kv.append(("exp", .bool(true))) }
         return .object(kv)
     }
 }
@@ -153,6 +158,10 @@ public enum Payload: Sendable, Equatable {
     case groupState(GroupStatePayload)
     case groupLeave(GroupLeavePayload)
     case groupJoin(GroupJoinPayload)
+    case timer(TimerPayload)
+    case contactCard(ContactCardPayload)
+    case location(LocationPayload)
+    case pin(PinPayload)
 
     /// The kind union the quote and sync validators share: text or media.
     public enum MediaOrTextKind: String, Sendable, Equatable {
@@ -178,13 +187,17 @@ public enum Payload: Sendable, Equatable {
         case .groupState: return "gstate"
         case .groupLeave: return "gleave"
         case .groupJoin: return "gjoin"
+        case .timer: return "timer"
+        case .contactCard: return "contact"
+        case .location: return "loc"
+        case .pin: return "pin"
         }
     }
 
     /// Every payload type this app knows (anything else decrypts as "from a newer cha7").
     public static let knownTypes: [String] = [
         "text", "media", "edit", "delete", "react", "receipt", "sync", "hello", "p2p", "keys",
-        "gstate", "gleave", "gjoin",
+        "gstate", "gleave", "gjoin", "timer", "contact", "loc", "pin",
     ]
 
     // The payloads with no shared shape live at the bottom of this file, after
@@ -203,9 +216,13 @@ public enum Payload: Sendable, Equatable {
         public var mentions: [String]?
         /// View once: the receiving app shows it one time, then deletes it.
         public var once: Bool?
+        /// Disappearing message: seconds after it was sent at which every
+        /// device deletes it. One of the timers a chat can have.
+        public var ttl: Int?
 
-        public init(text: String, name: String, reply: Quote? = nil, fwd: Bool? = nil, g: String? = nil, mentions: [String]? = nil, once: Bool? = nil) {
-            self.text = text; self.name = name; self.reply = reply; self.fwd = fwd; self.g = g; self.mentions = mentions; self.once = once
+        public init(text: String, name: String, reply: Quote? = nil, fwd: Bool? = nil, g: String? = nil, mentions: [String]? = nil, once: Bool? = nil, ttl: Int? = nil) {
+            self.text = text; self.name = name; self.reply = reply; self.fwd = fwd; self.g = g; self.mentions = mentions
+            self.once = once; self.ttl = ttl
         }
         func json() -> JSONValue {
             var kv: [(key: String, value: JSONValue)] = [("t", .string("text")), ("text", .string(text)), ("name", .string(name))]
@@ -214,6 +231,7 @@ public enum Payload: Sendable, Equatable {
             if let g { kv.append(("g", .string(g))) }
             if let mentions { kv.append(("mentions", .array(mentions.map { .string($0) }))) }
             if once == true { kv.append(("once", .bool(true))) }
+            if let ttl { kv.append(("ttl", .number(Double(ttl)))) }
             return .object(kv)
         }
     }
@@ -241,10 +259,17 @@ public enum Payload: Sendable, Equatable {
         public var mentions: [String]?
         /// View once: no preview picture travels with it.
         public var once: Bool?
+        /// Disappearing message: seconds after it was sent at which every
+        /// device deletes it.
+        public var ttl: Int?
+        /// Album: photos picked and sent together carry the same id, and the
+        /// app draws them as one grid. Photos only, never with a view-once.
+        public var al: String?
 
-        public init(kind: MediaKind, name: String, blob: BlobRef, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil, thumb: String? = nil, fname: String? = nil, caption: String? = nil, reply: Quote? = nil, fwd: Bool? = nil, g: String? = nil, mentions: [String]? = nil, once: Bool? = nil) {
+        public init(kind: MediaKind, name: String, blob: BlobRef, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil, thumb: String? = nil, fname: String? = nil, caption: String? = nil, reply: Quote? = nil, fwd: Bool? = nil, g: String? = nil, mentions: [String]? = nil, once: Bool? = nil, ttl: Int? = nil, al: String? = nil) {
             self.kind = kind; self.name = name; self.blob = blob; self.mime = mime; self.w = w; self.h = h; self.dur = dur
-            self.thumb = thumb; self.fname = fname; self.caption = caption; self.reply = reply; self.fwd = fwd; self.g = g; self.mentions = mentions; self.once = once
+            self.thumb = thumb; self.fname = fname; self.caption = caption; self.reply = reply; self.fwd = fwd; self.g = g
+            self.mentions = mentions; self.once = once; self.ttl = ttl; self.al = al
         }
         func json() -> JSONValue {
             var kv: [(key: String, value: JSONValue)] = [
@@ -262,6 +287,8 @@ public enum Payload: Sendable, Equatable {
             if let g { kv.append(("g", .string(g))) }
             if let mentions { kv.append(("mentions", .array(mentions.map { .string($0) }))) }
             if once == true { kv.append(("once", .bool(true))) }
+            if let ttl { kv.append(("ttl", .number(Double(ttl)))) }
+            if let al { kv.append(("al", .string(al))) }
             return .object(kv)
         }
     }
@@ -445,6 +472,126 @@ public enum Payload: Sendable, Equatable {
         func json() -> JSONValue { .object([("t", .string("gjoin")), ("g", .string(g)), ("ver", .number(Double(ver)))]) }
     }
 
+    /// The disappearing-messages timer of a chat was changed: from one side of
+    /// a 1:1 chat to the other, or (`g`) from a member of a group to every
+    /// other member. `ttl`: one of the timers a chat can have, or 0 for off.
+    /// `at`: when it was changed (the sender's clock).
+    public struct TimerPayload: Sendable, Equatable {
+        public var ttl: Int
+        public var at: Int
+        public var g: String?
+        public init(ttl: Int, at: Int, g: String? = nil) {
+            self.ttl = ttl; self.at = at; self.g = g
+        }
+        func json() -> JSONValue {
+            var kv: [(key: String, value: JSONValue)] = [
+                ("t", .string("timer")), ("ttl", .number(Double(ttl))), ("at", .number(Double(at))),
+            ]
+            if let g { kv.append(("g", .string(g))) }
+            return .object(kv)
+        }
+    }
+
+    /// A contact shared in a chat: someone's account key and the name they
+    /// gave themselves (as the sender knows it; untrusted). The receiving app
+    /// shows a card with "Add"; it never adds anyone by itself.
+    public struct ContactCardPayload: Sendable, Equatable {
+        public var pub: String
+        /// The shared contact's name (cleaned; may be empty).
+        public var cname: String
+        /// The sender's display name.
+        public var name: String
+        public var reply: Quote?
+        public var fwd: Bool?
+        public var g: String?
+        public var ttl: Int?
+        public init(pub: String, cname: String, name: String, reply: Quote? = nil, fwd: Bool? = nil, g: String? = nil, ttl: Int? = nil) {
+            self.pub = pub; self.cname = cname; self.name = name; self.reply = reply
+            self.fwd = fwd; self.g = g; self.ttl = ttl
+        }
+        func json() -> JSONValue {
+            var kv: [(key: String, value: JSONValue)] = [
+                ("t", .string("contact")), ("pub", .string(pub)), ("cname", .string(cname)), ("name", .string(name)),
+            ]
+            if let reply { kv.append(("reply", reply.json())) }
+            if fwd == true { kv.append(("fwd", .bool(true))) }
+            if let g { kv.append(("g", .string(g))) }
+            if let ttl { kv.append(("ttl", .number(Double(ttl)))) }
+            return .object(kv)
+        }
+    }
+
+    /// A place, sent once (never a live location): where the sender's device
+    /// said it was. `lat` / `lon`: degrees, at most 5 decimals (about a
+    /// metre). `acc`: how far off the device said it may be, in metres.
+    public struct LocationPayload: Sendable, Equatable {
+        public var lat: Double
+        public var lon: Double
+        public var acc: Double
+        /// The sender's display name.
+        public var name: String
+        public var reply: Quote?
+        public var g: String?
+        public var ttl: Int?
+        public init(lat: Double, lon: Double, acc: Double, name: String, reply: Quote? = nil, g: String? = nil, ttl: Int? = nil) {
+            self.lat = lat; self.lon = lon; self.acc = acc; self.name = name
+            self.reply = reply; self.g = g; self.ttl = ttl
+        }
+        func json() -> JSONValue {
+            var kv: [(key: String, value: JSONValue)] = [
+                ("t", .string("loc")), ("lat", .number(lat)), ("lon", .number(lon)),
+                ("acc", .number(acc)), ("name", .string(name)),
+            ]
+            if let reply { kv.append(("reply", reply.json())) }
+            if let g { kv.append(("g", .string(g))) }
+            if let ttl { kv.append(("ttl", .number(Double(ttl)))) }
+            return .object(kv)
+        }
+    }
+
+    /// The pinned message of a chat was changed: from one side of a 1:1 chat
+    /// to the other, or (`g`) from a member of a group to every other member.
+    /// `id`: the message that is pinned now; without it, the chat has no pinned
+    /// message any more. `at`: when it was changed (the sender's clock).
+    public struct PinPayload: Sendable, Equatable {
+        public var id: String?
+        public var at: Int
+        public var g: String?
+        public init(id: String? = nil, at: Int, g: String? = nil) {
+            self.id = id; self.at = at; self.g = g
+        }
+        func json() -> JSONValue {
+            var kv: [(key: String, value: JSONValue)] = [("t", .string("pin"))]
+            if let id { kv.append(("id", .string(id))) }
+            kv.append(("at", .number(Double(at))))
+            if let g { kv.append(("g", .string(g))) }
+            return .object(kv)
+        }
+    }
+
+    /// A shared contact, as a message row and a sync copy carry it.
+    public struct CardInfo: Sendable, Equatable {
+        public var pub: String
+        public var name: String
+        public init(pub: String, name: String) { self.pub = pub; self.name = name }
+        func json() -> JSONValue {
+            .object([("pub", .string(pub)), ("name", .string(name))])
+        }
+    }
+
+    /// A shared place, as a message row and a sync copy carry it.
+    public struct LocInfo: Sendable, Equatable {
+        public var lat: Double
+        public var lon: Double
+        public var acc: Double
+        public init(lat: Double, lon: Double, acc: Double) {
+            self.lat = lat; self.lon = lon; self.acc = acc
+        }
+        func json() -> JSONValue {
+            .object([("lat", .number(lat)), ("lon", .number(lon)), ("acc", .number(acc))])
+        }
+    }
+
     /// Self-sync between my own devices (sent to my own inbox, from my own key).
     public enum SyncPayload: Sendable, Equatable {
         /// Keeps sent messages, edits, deletes, read state and contacts in
@@ -464,6 +611,17 @@ public enum Payload: Sendable, Equatable {
         case opened(peer: String, id: String)
         /// I ignored being added to this group, up to this version.
         case groupIgnore(peer: String, ver: Int)
+        /// I changed this chat's disappearing-messages timer.
+        case timer(peer: String, ttl: Int, at: Int)
+        /// I marked this contact's safety number as verified (or took the mark
+        /// away).
+        case verify(peer: String, on: Bool)
+        /// I pinned / unpinned or archived / unarchived this chat.
+        case chat(peer: String, pin: Bool, arch: Bool)
+        /// I marked this chat as unread.
+        case unread(peer: String)
+        /// I pinned a message in this chat (`id`), or unpinned (no `id`).
+        case pinMessage(peer: String, id: String?, at: Int)
 
         public enum Status: String, Sendable, Equatable { case accepted, blocked }
 
@@ -483,10 +641,19 @@ public enum Payload: Sendable, Equatable {
             /// The id of its file in my own inbox (group media), which this
             /// device counts as done.
             public var blob: String?
+            /// Disappearing message: its timer in seconds.
+            public var ttl: Int?
+            /// A photo of an album.
+            public var al: String?
+            /// A shared contact (kind 'text', no text).
+            public var card: CardInfo?
+            /// A shared place (kind 'text', no text).
+            public var loc: LocInfo?
 
-            public init(id: String, ts: Int, kind: MediaOrTextKind, text: String, reply: Quote? = nil, fwd: Bool? = nil, mentions: [String]? = nil, media: SyncMedia? = nil, once: OnceKind? = nil, blob: String? = nil) {
+            public init(id: String, ts: Int, kind: MediaOrTextKind, text: String, reply: Quote? = nil, fwd: Bool? = nil, mentions: [String]? = nil, media: SyncMedia? = nil, once: OnceKind? = nil, blob: String? = nil, ttl: Int? = nil, al: String? = nil, card: CardInfo? = nil, loc: LocInfo? = nil) {
                 self.id = id; self.ts = ts; self.kind = kind; self.text = text; self.reply = reply; self.fwd = fwd
                 self.mentions = mentions; self.media = media; self.once = once; self.blob = blob
+                self.ttl = ttl; self.al = al; self.card = card; self.loc = loc
             }
             func json() -> JSONValue {
                 var kv: [(key: String, value: JSONValue)] = [
@@ -498,6 +665,10 @@ public enum Payload: Sendable, Equatable {
                 if let media { kv.append(("media", media.json())) }
                 if let once { kv.append(("once", .string(once.rawValue))) }
                 if let blob { kv.append(("blob", .string(blob))) }
+                if let ttl { kv.append(("ttl", .number(Double(ttl)))) }
+                if let al { kv.append(("al", .string(al))) }
+                if let card { kv.append(("card", card.json())) }
+                if let loc { kv.append(("loc", loc.json())) }
                 return .object(kv)
             }
         }
@@ -516,6 +687,14 @@ public enum Payload: Sendable, Equatable {
             case let .ready(peer, id): kv.append(contentsOf: [("op", .string("ready")), ("peer", .string(peer)), ("id", .string(id))])
             case let .opened(peer, id): kv.append(contentsOf: [("op", .string("opened")), ("peer", .string(peer)), ("id", .string(id))])
             case let .groupIgnore(peer, ver): kv.append(contentsOf: [("op", .string("gignore")), ("peer", .string(peer)), ("ver", .number(Double(ver)))])
+            case let .timer(peer, ttl, at): kv.append(contentsOf: [("op", .string("timer")), ("peer", .string(peer)), ("ttl", .number(Double(ttl))), ("at", .number(Double(at)))])
+            case let .verify(peer, on): kv.append(contentsOf: [("op", .string("verify")), ("peer", .string(peer)), ("on", .bool(on))])
+            case let .chat(peer, pin, arch): kv.append(contentsOf: [("op", .string("chat")), ("peer", .string(peer)), ("pin", .bool(pin)), ("arch", .bool(arch))])
+            case let .unread(peer): kv.append(contentsOf: [("op", .string("unread")), ("peer", .string(peer))])
+            case let .pinMessage(peer, id, at):
+                kv.append(contentsOf: [("op", .string("pinmsg")), ("peer", .string(peer))])
+                if let id { kv.append(("id", .string(id))) }
+                kv.append(("at", .number(Double(at))))
             }
             return .object(kv)
         }
@@ -551,6 +730,10 @@ public enum Payload: Sendable, Equatable {
         case let .groupState(p): return p.json()
         case let .groupLeave(p): return p.json()
         case let .groupJoin(p): return p.json()
+        case let .timer(p): return p.json()
+        case let .contactCard(p): return p.json()
+        case let .location(p): return p.json()
+        case let .pin(p): return p.json()
         }
     }
 }

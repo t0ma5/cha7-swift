@@ -107,7 +107,28 @@ public enum Cha7Protocol {
     public static let fileMime = "application/octet-stream"
 
     /// Only these types are ever turned into image views (never HTML or SVG).
-    public static let imageMimes = ["image/webp", "image/jpeg", "image/png"]
+    public static let imageMimes = ["image/webp", "image/jpeg", "image/png", "image/gif"]
+
+    // ---------- the disappearing messages ----------
+
+    /// The timers a chat can have, in seconds (0 is off).
+    public static let ttlOptions: [Int] = [3600, 86400, 604800]
+    /// Is this one of the timers a chat can have?
+    public static func isTtl(_ x: Double) -> Bool {
+        guard x == x.rounded() else { return false }
+        return ttlOptions.contains(Int(x))
+    }
+    /// At most this many photos are picked (and drawn as one album) at once.
+    public static let maxAlbum = 10
+    /// The largest `acc` a location may carry (metres): beyond it the fix
+    /// says nothing.
+    public static let maxLocAcc: Double = 10_000_000
+    /// Coordinates are rounded to this many decimals before they are sent.
+    public static let locDecimals = 5
+    /// A coordinate as it is sent: rounded to `locDecimals` decimals.
+    public static func roundCoord(_ x: Double) -> Double {
+        (x * pow(10, Double(locDecimals))).rounded() / pow(10, Double(locDecimals))
+    }
     public static let audioMimes = [
         "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/aac", "audio/wav", "audio/x-m4a", "audio/flac",
     ]

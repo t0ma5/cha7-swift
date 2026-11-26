@@ -62,6 +62,10 @@ extension Payload {
         case "gstate": return PayloadDecoding(payload: groupStatePayload(root))
         case "gleave": return PayloadDecoding(payload: groupLeavePayload(root))
         case "gjoin": return PayloadDecoding(payload: groupJoinPayload(root))
+        case "timer": return PayloadDecoding(payload: timerPayload(root))
+        case "contact": return PayloadDecoding(payload: contactCardPayload(root))
+        case "loc": return PayloadDecoding(payload: locationPayload(root))
+        case "pin": return PayloadDecoding(payload: pinPayload(root))
         default: return PayloadDecoding(payload: nil)
         }
     }
@@ -110,6 +114,43 @@ extension Payload {
         return nil
     }
 
+    /// Disappearing message: nil if it is not one of the timers a chat can
+    /// have. `.some(nil)`: no timer.
+    private static func parseTtl(_ x: JSONValue?) -> Int?? {
+        guard let x, x != .null else { return .some(nil) }
+        guard let n = x.numberValue, Cha7Protocol.isTtl(n) else { return nil }
+        return .some(Int(n))
+    }
+
+    /// The album id of a photo: nil if malformed, on anything but a photo, or
+    /// on a view-once message. `.some(nil)`: no album.
+    private static func parseAl(_ x: JSONValue?, kind: Payload.MediaOrTextKind, once: Bool) -> String?? {
+        guard let x, x != .null else { return .some(nil) }
+        guard case .string(let s) = x, FieldPattern.isMsgId(s), kind == .image, !once else { return nil }
+        return .some(s)
+    }
+
+    /// A shared contact: a key and a clean name (the sender's app cleans it;
+    /// one that is not clean did not come from it).
+    static func parseCard(pub: JSONValue?, name: JSONValue?) -> CardInfo? {
+        guard let pub = pub?.stringValue, FieldPattern.isPubkey(pub) else { return nil }
+        guard let name = name?.stringValue, utf16Len(name) <= Cha7Protocol.maxNameChars * 4 else { return nil }
+        guard Names.cleanName(name) == name else { return nil }
+        return CardInfo(pub: pub, name: name)
+    }
+
+    /// A shared place: real coordinates, rounded as the app sends them, and a
+    /// whole number of metres.
+    static func parseLoc(lat: JSONValue?, lon: JSONValue?, acc: JSONValue?) -> LocInfo? {
+        guard let lat = lat?.numberValue, lat >= -90, lat <= 90,
+              Cha7Protocol.roundCoord(lat) == lat else { return nil }
+        guard let lon = lon?.numberValue, lon >= -180, lon <= 180,
+              Cha7Protocol.roundCoord(lon) == lon else { return nil }
+        guard let acc = acc?.numberValue, acc == acc.rounded(), acc >= 0,
+              acc <= Cha7Protocol.maxLocAcc else { return nil }
+        return LocInfo(lat: lat == 0 ? 0 : lat, lon: lon == 0 ? 0 : lon, acc: acc)
+    }
+
     /// A quoted message (reply). The snippet travels along, so it shows even
     /// if the original is gone. Internal because a stored row's `reply` column
     /// is read back through this same parser (`Rows.swift`), so the row and the
@@ -132,7 +173,14 @@ extension Payload {
         if onceVal != nil, onceVal != .null {
             guard onceVal == .bool(true), snippet.isEmpty else { return nil }
         }
-        return .some(Quote(id: id, author: author, kind: kind, snippet: snippet, once: onceVal == .bool(true) ? true : nil))
+        // Nor does a quote of a disappearing message.
+        let expVal = x["exp"]
+        if expVal != nil, expVal != .null {
+            guard expVal == .bool(true), snippet.isEmpty else { return nil }
+        }
+        return .some(Quote(id: id, author: author, kind: kind, snippet: snippet,
+                           once: onceVal == .bool(true) ? true : nil,
+                           exp: expVal == .bool(true) ? true : nil))
     }
 
     /// Encrypted file stored in an inbox, in chunks. The key travels only here.
@@ -208,6 +256,7 @@ extension Payload {
         guard let g = parseG(o["g"]) else { return nil }
         guard let mentions = parseMentions(o["mentions"], inGroup: g != nil) else { return nil }
         guard let once = parseOnce(o["once"], fwd: o["fwd"]) else { return nil }
+        guard let ttl = parseTtl(o["ttl"]) else { return nil }
         return Payload.text(Payload.TextPayload(
             text: text,
             name: Names.cleanName(name),
@@ -215,7 +264,8 @@ extension Payload {
             fwd: o["fwd"] == .bool(true) ? true : nil,
             g: g,
             mentions: mentions,
-            once: once
+            once: once,
+            ttl: ttl
         ))
     }
 
@@ -246,6 +296,8 @@ extension Payload {
         guard let g = parseG(o["g"]) else { return nil }
         guard let mentions = parseMentions(o["mentions"], inGroup: g != nil) else { return nil }
         guard let once = parseOnce(o["once"], fwd: o["fwd"]) else { return nil }
+        guard let ttl = parseTtl(o["ttl"]) else { return nil }
+        guard let al = parseAl(o["al"], kind: Payload.MediaOrTextKind(rawValue: kind.rawValue)!, once: once == true) else { return nil }
         // View once: no preview picture travels with it.
         if once == true, o["thumb"] != nil { return nil }
 
@@ -266,7 +318,70 @@ extension Payload {
             fwd: o["fwd"] == .bool(true) ? true : nil,
             g: g,
             mentions: mentions,
-            once: once
+            once: once,
+            ttl: ttl,
+            al: al
+        ))
+    }
+
+    /// The disappearing-messages timer of a chat was changed.
+    private static func timerPayload(_ o: JSONValue) -> Payload? {
+        guard let ttl = o["ttl"]?.numberValue, ttl == 0 || Cha7Protocol.isTtl(ttl) else { return nil }
+        guard let at = o["at"]?.numberValue, at == at.rounded(), at > 0 else { return nil }
+        guard let g = parseG(o["g"]) else { return nil }
+        return Payload.timer(Payload.TimerPayload(ttl: Int(ttl), at: Int(at), g: g))
+    }
+
+    /// A contact shared in a chat.
+    private static func contactCardPayload(_ o: JSONValue) -> Payload? {
+        // A message like a text: never view once, no mentions, no text of its own.
+        guard case .string(let name)? = o["name"], utf16Len(name) <= Cha7Protocol.maxNameChars * 4 else { return nil }
+        if o["once"] != nil || o["mentions"] != nil || o["text"] != nil { return nil }
+        guard let reply = parseQuote(o["reply"]) else { return nil }
+        guard let g = parseG(o["g"]) else { return nil }
+        guard let ttl = parseTtl(o["ttl"]) else { return nil }
+        guard let card = parseCard(pub: o["pub"], name: o["cname"]) else { return nil }
+        if let fwd = o["fwd"], fwd != .null, fwd != .bool(true) { return nil }
+        return Payload.contactCard(Payload.ContactCardPayload(
+            pub: card.pub,
+            cname: card.name,
+            name: Names.cleanName(name),
+            reply: reply,
+            fwd: o["fwd"] == .bool(true) ? true : nil,
+            g: g,
+            ttl: ttl
+        ))
+    }
+
+    /// A place, sent once (never a live location).
+    private static func locationPayload(_ o: JSONValue) -> Payload? {
+        guard case .string(let name)? = o["name"], utf16Len(name) <= Cha7Protocol.maxNameChars * 4 else { return nil }
+        if o["once"] != nil || o["mentions"] != nil || o["text"] != nil { return nil }
+        guard let reply = parseQuote(o["reply"]) else { return nil }
+        guard let g = parseG(o["g"]) else { return nil }
+        guard let ttl = parseTtl(o["ttl"]) else { return nil }
+        guard let loc = parseLoc(lat: o["lat"], lon: o["lon"], acc: o["acc"]) else { return nil }
+        if o["fwd"] != nil { return nil }   // a place is never a forward
+        return Payload.location(Payload.LocationPayload(
+            lat: loc.lat, lon: loc.lon, acc: loc.acc,
+            name: Names.cleanName(name),
+            reply: reply,
+            g: g,
+            ttl: ttl
+        ))
+    }
+
+    /// The pinned message of a chat was changed.
+    private static func pinPayload(_ o: JSONValue) -> Payload? {
+        if let id = o["id"], id != .null {
+            guard case .string(let s) = id, FieldPattern.isMsgId(s) else { return nil }
+        }
+        guard let at = o["at"]?.numberValue, at == at.rounded(), at > 0 else { return nil }
+        guard let g = parseG(o["g"]) else { return nil }
+        return Payload.pin(Payload.PinPayload(
+            id: o["id"].flatMap { $0 == .null ? nil : $0.stringValue },
+            at: Int(at),
+            g: g
         ))
     }
 
@@ -409,17 +524,47 @@ extension Payload {
             guard case .string(let text)? = m["text"], utf8Len(text) <= Cha7Protocol.maxTextBytes else { return nil }
             guard let reply = parseQuote(m["reply"]) else { return nil }
             guard let mentions = parseMentions(m["mentions"], inGroup: inGroup) else { return nil }
+            guard let ttl = parseTtl(m["ttl"]) else { return nil }
+            if m["card"] != nil || m["loc"] != nil {
+                // A contact or a place I shared: a row without text or file,
+                // never view once, never both.
+                guard kind == .text, text.isEmpty, m["media"] == nil || m["media"] == .null,
+                      m["once"] == nil || m["once"] == .null, m["blob"] == nil || m["blob"] == .null,
+                      m["al"] == nil || m["al"] == .null else { return nil }
+                guard !(m["card"] != nil && m["loc"] != nil) else { return nil }
+                var card: CardInfo?
+                var loc: LocInfo?
+                if let c = m["card"], c != .null {
+                    guard case .object = c else { return nil }
+                    guard let parsed = parseCard(pub: c["pub"], name: c["name"]) else { return nil }
+                    card = parsed
+                }
+                if let l = m["loc"], l != .null {
+                    guard case .object = l else { return nil }
+                    guard let parsed = parseLoc(lat: l["lat"], lon: l["lon"], acc: l["acc"]) else { return nil }
+                    loc = parsed
+                }
+                if let fwd = m["fwd"], fwd != .null, fwd != .bool(true) { return nil }
+                if loc != nil, m["fwd"] != nil, m["fwd"] != .null { return nil }
+                return .sync(.msg(peer: peer, msg: SyncMessage(
+                    id: id, ts: Int(ts), kind: kind, text: "", reply: reply,
+                    fwd: m["fwd"] == .bool(true) ? true : nil,
+                    ttl: ttl, card: card, loc: loc
+                )))
+            }
             if m["once"] != nil, m["once"] != .null {
                 // A view-once message I sent: what kind it was, and nothing of its content.
                 guard case .string(let onceRaw)? = m["once"], let once = OnceKind(rawValue: onceRaw), once.fits(kind: kind) else { return nil }
                 guard text.isEmpty, m["media"] == nil || m["media"] == .null, m["fwd"] == nil || m["fwd"] == .null else { return nil }
+                guard m["al"] == nil || m["al"] == .null else { return nil }
                 var blob: String?
                 if m["blob"] != nil, m["blob"] != .null {
                     guard let b = m["blob"]?.stringValue, FieldPattern.isMsgId(b), kind != .text else { return nil }
                     blob = b
                 }
                 return .sync(.msg(peer: peer, msg: SyncPayload.SyncMessage(
-                    id: id, ts: Int(ts), kind: kind, text: "", reply: reply, mentions: mentions, once: once, blob: blob
+                    id: id, ts: Int(ts), kind: kind, text: "", reply: reply, mentions: mentions,
+                    once: once, blob: blob, ttl: ttl
                 )))
             }
             if m["blob"] != nil, m["blob"] != .null { return nil }
@@ -445,9 +590,11 @@ extension Payload {
                 if mp.once == true { return nil } // the copy of a view-once message has no media at all
                 media = SyncMedia(kind: mp.kind, blob: mp.blob, mime: mp.mime, w: mp.w, h: mp.h, dur: mp.dur, thumb: mp.thumb, fname: mp.fname)
             }
+            guard let al = parseAl(m["al"], kind: kind, once: false) else { return nil }
             return .sync(.msg(peer: peer, msg: SyncMessage(
                 id: id, ts: Int(ts), kind: kind, text: text, reply: reply,
-                fwd: m["fwd"] == .bool(true) ? true : nil, mentions: mentions, media: media
+                fwd: m["fwd"] == .bool(true) ? true : nil, mentions: mentions, media: media,
+                ttl: ttl, al: al
             )))
         case "edit":
             guard let id = o["id"]?.stringValue, FieldPattern.isMsgId(id) else { return nil }
@@ -462,6 +609,8 @@ extension Payload {
             return .sync(.react(peer: peer, id: id, e: e))
         case "read":
             return .sync(.read(peer: peer))
+        case "unread":
+            return .sync(.unread(peer: peer))
         case "contact":
             if inGroup { return nil } // a group is no contact
             guard let statusRaw = o["status"]?.stringValue, let status = SyncPayload.Status(rawValue: statusRaw) else { return nil }
@@ -484,6 +633,23 @@ extension Payload {
             guard inGroup else { return nil }
             guard let ver = o["ver"]?.intValue, ver >= 1, ver <= Int64(Cha7Protocol.maxGroupVer) else { return nil }
             return .sync(.groupIgnore(peer: peer, ver: Int(ver)))
+        case "timer":
+            guard let ttl = o["ttl"]?.numberValue, ttl == 0 || Cha7Protocol.isTtl(ttl) else { return nil }
+            guard let at = o["at"]?.numberValue, at == at.rounded(), at > 0 else { return nil }
+            return .sync(.timer(peer: peer, ttl: Int(ttl), at: Int(at)))
+        case "pinmsg":
+            if let id = o["id"], id != .null {
+                guard case .string(let s) = id, FieldPattern.isMsgId(s) else { return nil }
+            }
+            guard let at = o["at"]?.numberValue, at == at.rounded(), at > 0 else { return nil }
+            return .sync(.pinMessage(peer: peer, id: o["id"].flatMap { $0 == .null ? nil : $0.stringValue }, at: Int(at)))
+        case "verify":
+            guard !inGroup else { return nil }   // only a person's key can be verified
+            guard let on = o["on"]?.boolValue else { return nil }
+            return .sync(.verify(peer: peer, on: on))
+        case "chat":
+            guard let pin = o["pin"]?.boolValue, let arch = o["arch"]?.boolValue else { return nil }
+            return .sync(.chat(peer: peer, pin: pin, arch: arch))
         default:
             return nil
         }

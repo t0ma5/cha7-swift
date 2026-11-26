@@ -233,6 +233,29 @@ public final class BatchPlanner {
             if item.from == ctx.me { return false }   // my own key: only a sync carries mine
             try message(item, payload: .media(p))
             return false
+        case .contactCard(let p):
+            // A contact shared in the chat: a row with no text of its own. The
+            // card itself lives in the row's body (the payload), and the screen
+            // that draws it is not here yet.
+            if p.g != nil { return false }
+            if item.from == ctx.me { return false }
+            try message(item, payload: .contactCard(p))
+            return false
+        case .location(let p):
+            if p.g != nil { return false }
+            if item.from == ctx.me { return false }
+            try message(item, payload: .location(p))
+            return false
+        case .timer(let p):
+            // The chat's disappearing-messages timer was changed.
+            try chatState(peer: p.g ?? item.from, set: [("ttl", .number(Double(p.ttl))),
+                                                        ("ttlAt", .number(Double(p.at)))])
+            return false
+        case .pin(let p):
+            // The chat's pinned message was changed (or taken away).
+            try chatState(peer: p.g ?? item.from, set: [("pinMsg", p.id.map { .string($0) } ?? .null),
+                                                        ("pinMsgAt", .number(Double(p.at)))])
+            return false
         case .edit(let p):
             if p.g != nil { return false }
             if item.from == ctx.me { return false }   // my own key: only a sync carries mine
@@ -276,6 +299,31 @@ public final class BatchPlanner {
     private func hasSeen(_ item: Incoming) throws -> Bool {
         try w.exists("SELECT 1 FROM seen WHERE peer = ? AND id = ? LIMIT 1",
                      [.text(item.from), .text(item.id)])
+    }
+
+    // ---------- the state of a chat that is not a message ----------
+
+    /// The state a chat carries besides its messages: the disappearing timer,
+    /// the pinned message, the verified mark, the archived flag, the "marked
+    /// unread" dot.
+    ///
+    /// It lives in the `kv` table, one row per chat: these are facts about the
+    /// chat, not about a message, and the messages table has no column for
+    /// them yet. The key is the chat's own (`chat:<peer>`), so a group and a
+    /// contact do not collide.
+    private func chatState(peer: String, set: [(String, JSONValue)]) throws {
+        let key = "chat:" + peer
+        var pairs: [(key: String, value: JSONValue)] = []
+        if let stored = try w.scalar("SELECT v FROM kv WHERE k = ?", [.text(key)]),
+           let text = stored.textValue, let json = JSONValue.tryParse(text) {
+            pairs = json.object ?? []
+        }
+        for (name, value) in set {
+            pairs.removeAll { $0.key == name }
+            pairs.append((name, value))
+        }
+        try w.run("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
+                  [.text(key), .text(JSONValue.stringify(.object(pairs)))])
     }
 
     // ---------- a text, a photo, a file ----------
@@ -556,6 +604,26 @@ public final class BatchPlanner {
                m.once?.st == .closed {
                 try consume(m)
             }
+        case .timer(let peer, let ttl, let at):
+            // The disappearing-messages timer of this chat.
+            try chatState(peer: peer, set: [("ttl", .number(Double(ttl))), ("ttlAt", .number(Double(at)))])
+        case .verify(let peer, let on):
+            // The safety number of this contact was marked verified (or not).
+            try chatState(peer: peer, set: [("verified", .bool(on))])
+        case .chat(let peer, let pin, let arch):
+            // This chat was pinned, unpinned, archived or unarchived.
+            var set: [(String, JSONValue)] = []
+            set.append(("pinned", .bool(pin)))
+            set.append(("archived", .bool(arch)))
+            try chatState(peer: peer, set: set)
+        case .unread(let peer):
+            // This chat was marked unread (a dot in the chat list until it is
+            // opened again).
+            try chatState(peer: peer, set: [("marked", .bool(true))])
+        case .pinMessage(let peer, let id, let at):
+            // The pinned message of this chat.
+            try chatState(peer: peer, set: [("pinMsg", id.map { .string($0) } ?? .null),
+                                             ("pinMsgAt", .number(Double(at)))])
         case .groupIgnore:
             // A group: the group port is not here yet.
             break
