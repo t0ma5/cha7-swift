@@ -206,6 +206,25 @@ final class AppModel: ObservableObject {
             let ok = await Self.selftest()
             exit(ok ? 0 : 1)
         }
+        // A link from the command line: the same flow the first screen does,
+        // for a machine with no screen.
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--link=") }) {
+            let pasted = String(arg.dropFirst("--link=".count))
+            let code = CommandLine.arguments.first(where: { $0.hasPrefix("--code=") })
+                .map { String($0.dropFirst("--code=".count)) } ?? ""
+            do {
+                let path = Store.defaultPath() ?? ":memory:"
+                let store = try Store(path: path)
+                self.store = store
+                self.net = Net(origin: URL(string: AppModel.defaultOrigin)!)
+                let failure = await linkFromCommandLine(pasted: pasted, code: code)
+                print(failure ?? "linked")
+                exit(failure == nil ? 0 : 1)
+            } catch {
+                print("Could not open the app's database: \(error)")
+                exit(1)
+            }
+        }
         do {
             // The app's own folder: `~/Library/Application Support/cha7`. The
             // first run has to make it — the database is a file, and a file

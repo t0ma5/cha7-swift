@@ -41,6 +41,22 @@ extension AppModel {
         }
     }
 
+    /// The link, from the command line: the same flow the first screen does,
+    /// for a machine with no screen (or for a test).
+    ///
+    ///   cha7 --link=https://host/#link=<id>.<secret> --code=XXXXXXXX
+    func linkFromCommandLine(pasted: String, code: String) async -> String? {
+        guard let input = Self.readLink(pasted) else { return "That is not a link." }
+        switch input {
+        case .device(let id, let secret):
+            return await linkDevice(id: id, secret: secret, code: code)
+        case .invite(let token):
+            return await joinAccount(kind: "invite", secret: token, name: "")
+        case .bootstrap(let secret):
+            return await joinAccount(kind: "bootstrap", secret: secret, name: "")
+        }
+    }
+
     /// Links this device to the account of the other one.
     ///
     /// nil when it worked, the words of the failure when it did not.
