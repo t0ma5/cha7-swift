@@ -65,6 +65,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Scrypt.swift` | The password-based key derivation (RFC 7914): PBKDF2-HMAC-SHA256 around a ROMix over Salsa20/8. The device link's bundle key is scrypt of the link's secret and the code the other device shows, so a leaked link opens nothing on its own. |
 | `Sources/Cha7Core/Gzip.swift` | The bundle travels gzipped (the browser's CompressionStream); the system's zlib is the unzipper, and the limit is what the web client's is. |
 | `Sources/Cha7Core/LinkBundle.swift` | The device link: the bundle's key, the XChaCha20-Poly1305 that opens it, and the account that is inside (the seed, the name, the chain of rotating keys). |
+| `Sources/Cha7Core/Groups.swift` | Group chats, the pure part: who is in a group (the signed list, the ones who left, the ones who have not said yes), what a message of mine did with each member (the status, the tally, who was not reached), the members' names and their colours, and the lines the chat shows about the group itself. The port of the web client's `groups.ts`. |
 | `Sources/Cha7Core/Once.swift` | View once, the pure part: what a closed bubble says (`Photo · view once`, `Opened`, `Expired`, `Photo · view once · not on this device`), when a message may be opened, and the row without its content (the web's `once.ts`). |
 | `Sources/Cha7Core/BlobUpload.swift` | The upload of a file, chunk by chunk: the hash the server checks a chunk against, and the loop that puts every chunk and stops at the first refusal (the web's `uploadChunks`, without the network). |
 | `Sources/Cha7Core/MediaStore.swift` | The files on disk: one file per blob, named by the blob's id, in the app's own folder (`~/Library/Application Support/cha7/media`). The bytes are the file the user sees — the web client keeps them in an IndexedDB store; here they are a file, and the row's `have` column says whether it is here. `MediaFile` seals and opens the chunks, with the file's id, the chunk's index and the file's count as associated data, so a chunk cannot be moved to another file or another position. |
@@ -94,7 +95,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 204 tests, every byte-exactness one driven by that file
+cd macos && swift test # 213 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -609,11 +610,13 @@ is going out is read, its facts are taken (the size of a photo, the length of
 an audio, a 40 px preview), the chunks are sealed and put to the recipient's
 inbox, and only then does the message that announces it go out.
 
-What the planner does NOT do yet is the groups: a group's payload (a state, a
-join, a leave) is acknowledged and dropped, because there is nowhere to put a
-group yet — the `contacts` table has no group column. A sync about a group
-lands as an ordinary chat until the group port lands, since a group's id has
-the same shape as a key and nothing here can tell them apart.
+What the planner does NOT do yet is the GROUPS: their rules are in
+(`Groups.swift` — the members, the tallies, the lines about the group itself),
+but the state itself is not stored: a group's payload (a state, a join, a
+leave) is acknowledged and dropped, because the `contacts` table has no group
+column yet. So the next piece is the schema (v3) and the planner's group
+rules, and after that the screens (the member list, the @mentions, the
+per-member ticks) and the fan-out of a message to every member.
 
 Also still out: the keyring's follow-ups (`keys.sync` to the other devices,
 `topUp`) and the HTTP fallback for sends, and the Keychain — the seed is still a
