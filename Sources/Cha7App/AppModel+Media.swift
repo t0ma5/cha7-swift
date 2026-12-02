@@ -419,9 +419,12 @@ extension AppModel {
         } else {
             // The message left: this device drops its own copy of the content.
             dropOnceContent(peer: peer, id: id)
+            // My other devices learn the outbound message from the sync copy.
+            await syncOutgoing(row: row, text: body, al: al)
         }
     }
 }
+
 
 extension AppModel {
     /// The web's `sendAlbum` (chats.svelte.ts:2753): photos picked together at
@@ -472,6 +475,9 @@ extension AppModel {
         guard let identity, let net, let mediaStore else {
             return SendError(MediaSendError.noLocalCopy.message, retry: false)
         }
+        // The membership certificate the upload carries (the web's member
+        // header): the server refuses an upload without it.
+        let cert = await store?.get("identity")?["cert"]?.stringValue ?? ""
         guard let bytes = try? mediaStore.load(media.id) else {
             return SendError(MediaSendError.noLocalCopy.message, retry: false)
         }
@@ -485,7 +491,7 @@ extension AppModel {
         // server keeps the chunks it has, so the retry continues where this
         // one stopped.
         let error = await BlobUpload.upload(chunks: chunks) { index, chunk, hash in
-            await net.blobPut(to: row.peer, from: identity, cert: "", id: media.storedId,
+            await net.blobPut(to: row.peer, from: identity, cert: cert, id: media.storedId,
                               index: index, total: chunks.count, readers: nil,
                               body: chunk, bodyHash: hash)
         }

@@ -313,6 +313,11 @@ public enum Payload: Sendable, Equatable {
         public var thumb: String?
         public var fname: String?
 
+        public init(kind: MediaKind, blob: BlobRef, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil, thumb: String? = nil, fname: String? = nil) {
+            self.kind = kind; self.blob = blob; self.mime = mime
+            self.w = w; self.h = h; self.dur = dur; self.thumb = thumb; self.fname = fname
+        }
+
         func json() -> JSONValue {
             var kv: [(key: String, value: JSONValue)] = [("kind", .string(kind.rawValue)), ("blob", blob.json()), ("mime", .string(mime))]
             if let w { kv.append(("w", .number(w))) }

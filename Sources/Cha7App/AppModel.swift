@@ -506,6 +506,8 @@ final class AppModel: ObservableObject {
         } else {
             // The message left: this device drops its own copy of the content.
             dropOnceContent(peer: peer, id: id)
+            // My other devices learn the outbound message from the sync copy.
+            await syncOutgoing(row: row, text: body, al: nil)
         }
     }
 

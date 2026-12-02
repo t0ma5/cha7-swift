@@ -436,9 +436,41 @@ extension AppModel {
             // The message left: this device drops its own copy of the content
             // of a view-once message.
             dropOnceContent(peer: row.peer, id: row.id)
+            // My other devices learn about the outbound message from this
+            // sync (the web's `syncOut`): the same row, so the other screen
+            // shows it too.
+            await syncOutgoing(row: row, text: row.text, al: nil)
         }
         refreshLast(row.peer)
         return error == nil
+    }
+
+    /// The `sync` frame the web client sends to its own inbox when a message
+    /// goes out: my other devices apply it and store the row there too.
+    /// Never addressed to anyone else, and never a second copy of the file.
+    func syncOutgoing(row: Message, text: String, al: String?) async {
+        guard let kind = row.kind else { return }
+        let msg: Payload.SyncPayload.SyncMessage
+        if let once = row.once {
+            // A view-once copy carries no content: the kind of thing it was,
+            // and the id of the file lying in my own inbox (a file's readers).
+            // The id of the file in my own inbox: the file's copy may lie
+            // there for a group's readers (the web's rule).
+            let blob = (row.media != nil && (row.media?.at ?? myPub) == myPub) ? row.media?.id : nil
+            msg = .init(id: row.id, ts: Int(row.ts), kind: kind, text: "", once: once.k, blob: blob)
+        } else if let media = row.media {
+            let syncMedia = Payload.SyncMedia(kind: media.kind, blob: media.blob,
+                                                          mime: media.mime, w: media.w, h: media.h,
+                                                          dur: media.dur, thumb: media.thumb,
+                                                          fname: media.fname)
+            msg = .init(id: row.id, ts: Int(row.ts), kind: kind, text: text,
+                        reply: row.reply, fwd: row.fwd ? true : nil,
+                        media: syncMedia, al: al)
+        } else {
+            msg = .init(id: row.id, ts: Int(row.ts), kind: kind, text: text,
+                        reply: row.reply, fwd: row.fwd ? true : nil)
+        }
+        await syncToSelf(.msg(peer: row.peer, msg: msg))
     }
 
     /// The same envelope the other-device syncs use: `{t:'sync', op:…}`, sent
