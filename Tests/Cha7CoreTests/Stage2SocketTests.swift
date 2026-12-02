@@ -300,10 +300,39 @@ final class Stage2SocketTests: XCTestCase {
         for await event in sock.events.prefix(2) {
             switch event {
             case .pong(let n): names.append("pong:\(n)")
+            case .unlinked: names.append("unlinked")
             case .frame(.error(let code)): names.append("error:\(code)")
             case .frame: names.append("other")
             }
         }
         XCTAssertEqual(names, ["pong:0", "error:too-many"], "the keepalive and junk never become frames; an unknown frame is dropped, not fatal")
+    }
+
+    // ---------- the unlinked proof, checked on the raw frame ----------
+
+    /// The server's statement that this device was forgotten: an Ed25519
+    /// proof over the canonical bytes of (inbox, device, ts), by the
+    /// account key. Only the valid statement is checked out; everything else
+    /// is a no-op. The wire frames are fed by hand, like the rest of this
+    /// file.
+    func testUnlinkedFrameIsCheckedAsProof() async {
+        let seed = Data(hex: "0202020202020202020202020202020202020202020202020202020202020202")!
+        let me = try! Identity(seed: seed)
+        let clock = FakeClock(monotonic: 0, wall: 1_700_000_000_000)
+        let device = String(repeating: "z", count: 21) + "y"
+        let sock = InboxSocket(me: me, origin: "https://x.test", deviceId: device, clock: clock)
+        let now = Int64(1_700_000_000_000)
+        let sig = me.signature(for: Unlink.signingBytes(inbox: me.publicKeyB64, device: device, ts: now)).base64URL
+        sock.handle(text: "{\"t\":\"unlinked\",\"id\":\"\(device)\",\"ts\":\(now),\"sig\":\"\(sig)\"}")
+        // Same statement, but a signature that does not verify.
+        let garbage = Base64URL.encode(Data(repeating: 0x11, count: 64))
+        sock.handle(text: "{\"t\":\"unlinked\",\"id\":\"\(device)\",\"ts\":\(now),\"sig\":\"\(garbage)\"}")
+        // And a junk frame that merely looks unlinked.
+        sock.handle(text: "{\"t\":\"unlinked\",\"id\":\"nope\",\"ts\":\(now),\"sig\":\"\(garbage)\"}")
+        var verdicts = [Bool]()
+        for await event in sock.events.prefix(3) {
+            if case .unlinked(let proofOK) = event { verdicts.append(proofOK) }
+        }
+        XCTAssertEqual(verdicts, [true, false, false], "the proof is checked, not the frame's shape alone")
     }
 }

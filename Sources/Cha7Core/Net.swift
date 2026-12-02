@@ -301,6 +301,85 @@ public enum RegistryError {
     }
 }
 
+
+
+extension Net {
+    /// Admin: how much of the Free plan is used today (the whole account, the
+    /// UTC day of `at`). The server reuses an answer for 5 minutes; `fresh`
+    /// asks for numbers not older than half a minute (the web client's
+    /// `usageToday`). The signature covers the `fresh` field, the way the
+    /// registry checks it.
+    ///
+    /// The answer is the registry's own JSON, parsed into `TodayUsage` — no
+    /// network rules beyond one call and the 200 check.
+    public struct TodayUsage: Sendable, Equatable {
+        public var setup: Bool
+        public var at: Int64
+        public var lines: [UsageLine]
+        public var parts: UsageParts
+        public var own: UsageOwn
+
+        public init(setup: Bool, at: Int64, lines: [UsageLine], parts: UsageParts, own: UsageOwn) {
+            self.setup = setup
+            self.at = at
+            self.lines = lines
+            self.parts = parts
+            self.own = own
+        }
+
+        /// The whole answer; a missing/garbled field is a null, never a crash.
+        static func parse(_ x: JSONValue) -> TodayUsage? {
+            guard case .object(let fields) = x else { return nil }
+            func get(_ name: String) -> JSONValue? { fields.first { $0.0 == name }?.1 }
+            func int(_ v: JSONValue?) -> Int? { v?.intValue.map { Int($0) } }
+            guard let setup = get("setup")?.boolValue,
+                  let at = get("at")?.intValue else { return nil }
+            let lines: [UsageLine] = {
+                guard case .array(let rows)? = get("lines") else { return [] }
+                return rows.compactMap { row -> UsageLine? in
+                    guard case .object(let r) = row,
+                          let key = r.first(where: { $0.0 == "key" })?.1.stringValue,
+                          let usageKey = UsageKey(rawValue: key) else { return nil }
+                    return UsageLine(key: usageKey,
+                                     used: int(r.first(where: { $0.0 == "used" })?.1),
+                                     limit: int(r.first(where: { $0.0 == "limit" })?.1) ?? 0)
+                }
+            }()
+            let parts = UsageParts(worker: get("parts").flatMap { p -> Int? in
+                if case .object(let kv) = p { return int(kv.first(where: { $0.0 == "worker" })?.1) }
+                return nil
+            }, pages: get("parts").flatMap { p -> Int? in
+                if case .object(let kv) = p { return int(kv.first(where: { $0.0 == "pages" })?.1) }
+                return nil
+            })
+            let ownParts = get("own").flatMap { o -> [(String, JSONValue)]? in
+                if case .object(let kv) = o { return kv }
+                return nil
+            }
+            func ownInt(_ name: String) -> Int {
+                int(ownParts?.first(where: { $0.0 == name })?.1) ?? 0
+            }
+            let own = UsageOwn(members: ownInt("members"),
+                               registryReads: ownInt("registryReads"),
+                               registryReadLimit: ownInt("registryReadLimit"),
+                               inboxReadLimit: ownInt("inboxReadLimit"))
+            return TodayUsage(setup: setup, at: at, lines: lines, parts: parts, own: own)
+        }
+    }
+
+    public func usageToday(me: Identity, fresh: Bool) async -> TodayUsage? {
+        let ts = Int64(Date().millisSinceEpoch)
+        let nonce = Base64URL.encode(cha7RandomBytes(16))
+        let f = fresh ? "1" : ""
+        let sig = me.signature(for: Signing.adminBytes(action: "usage", fields: [f], ts: ts, nonce: nonce)).base64URL
+        let req = ApiRequest.usage(by: me.publicKeyB64, ts: ts, nonce: nonce, sig: sig, fresh: fresh)
+        let (body, status) = await perform(req)
+        guard status == 200,
+              let json = JSONValue.tryParse(String(decoding: body, as: UTF8.self)) else { return nil }
+        return TodayUsage.parse(json)
+    }
+}
+
 // MARK: - Batching
 
 /// The chunks `sendMany` cuts a backlog into: at most MAX_BATCH envelopes,

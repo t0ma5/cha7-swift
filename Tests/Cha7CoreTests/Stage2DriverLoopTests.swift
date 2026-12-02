@@ -464,6 +464,56 @@ final class Stage2DriverLoopTests: XCTestCase {
         }
         return await driver.scheduledDelays.count >= n
     }
+    /// A 4003 with the signed statement seen on this socket: the driver
+    /// reports .forgotten, and the account ends (no reconnect). This is the
+    /// web's `onclose` with `unlinked` set — only this wipes the device.
+    func testForgottenRequiresTheSignedProof() async throws {
+        let server = startServer()
+        let (_, driver, box, session) = driverFor(server)
+        await driver.setOnStatusForTests { box.append($0) }
+        await driver.setContactsFrameForTests { .here }
+        let me = try! Identity(seed: seed)
+        let now = Int64(Date().millisSinceEpoch)
+        let sig = me.signature(for: Unlink.signingBytes(inbox: me.publicKeyB64, device: devA, ts: now)).base64URL
+        let statement = "{\"t\":\"unlinked\",\"id\":\"\(devA)\",\"ts\":\(now),\"sig\":\"\(sig)\"}"
+
+        let runTask = Task { await driver.run() }
+        let gate = await server.awaitOpen()
+        XCTAssertTrue(gate, "the client never finished the HTTP upgrade")
+        let gate2 = await waitStatuses(box, 2, timeout: 10)
+        XCTAssertTrue(gate2, "the driver never said connecting+online")
+        server.push(text: statement)
+        server.close(code: 4003)
+        _ = await runTask.value
+        server.stop()
+
+        let statuses = box.snapshot()
+        XCTAssertEqual(statuses.last, .forgotten, "an account-key statement forgotten this device must reach the app as forgotten: \(statuses)")
+        await endDriver(driver, session)
+    }
+
+    /// A 4003 with no statement seen (or an unverifiable one): the server's
+    /// word is not enough. The driver reports the unproven verdict, and the
+    /// device is NOT wiped — the app shows the unproven status only.
+    func testUnprovenRequiresTheMissingProof() async throws {
+        let server = startServer()
+        let (_, driver, box, session) = driverFor(server)
+        await driver.setOnStatusForTests { box.append($0) }
+        await driver.setContactsFrameForTests { .here }
+
+        let runTask = Task { await driver.run() }
+        let gate = await server.awaitOpen()
+        XCTAssertTrue(gate, "the client never finished the HTTP upgrade")
+        let gate2 = await waitStatuses(box, 2, timeout: 10)
+        XCTAssertTrue(gate2, "the driver never said connecting+online")
+        server.close(code: 4003)
+        _ = await runTask.value
+        server.stop()
+
+        let statuses = box.snapshot()
+        XCTAssertEqual(statuses.last, .unproven, "a bare 4003 is weather, not a verdict: \(statuses)")
+        await endDriver(driver, session)
+    }
 }
 
 /// Thread-safe status log for the callbacks the driver calls from its own

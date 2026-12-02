@@ -33,6 +33,12 @@ import FoundationNetworking
 /// setters.
 public actor InboxDriver {
     /// Where a connection's death sends the ladder. `stopped`: the driver
+    /// True when the server showed a valid signed statement that THIS
+    /// device was forgotten (inbox.ts's `unlinked`): only then is a 4003 a
+    /// final wipe, not merely the server's word. It does not reset on a
+    /// reconnect either — once proven, it is proven.
+    private var unlinkedProof = false
+
     /// stopped or the fate was final — no next connect.
     enum Outcome: Equatable { case stopped, weather, overLimit }
 
@@ -504,9 +510,14 @@ public actor InboxDriver {
             // will never come.
             socket.end()
         case .forgotten:
+            // The server turned this device away as forgotten. The signed
+            // statement (the unlinked frame, checked in the socket) is what
+            // separates "forgotten" from "unproven": only it wipes this
+            // device — inbox.ts's onclose.
+            let forgotten = unlinkedProof
             ended = true
             stopped = true
-            report(.forgotten)
+            report(forgotten ? .forgotten : .unproven)
             socket.accountEnded()
             socket.end()
         default:
@@ -608,6 +619,8 @@ public actor InboxDriver {
         switch event {
         case .pong(let confirmed):
             socket.pongConfirmed(confirmed)
+        case .unlinked(let proofOK):
+            unlinkedProof = proofOK
         case .frame(let frame):
             if case let .hello(h) = frame {
                 socket.helloAt = clock.monotonicNowMs

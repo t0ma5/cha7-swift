@@ -1,4 +1,4 @@
-// The text of a message: links, `code`, *bold* / _italic_ / ~strike~.
+// The text of a message: links, `code`, *bold* / _italic_ / ~strike~, spoilers.
 //
 // The vectors come from the web client (`npm run vectors` writes them into
 // `macos/Vectors/vectors.json`), because the text of a message is not only
@@ -12,50 +12,80 @@ import XCTest
 final class Stage2TextTests: XCTestCase {
     let v = Vectors.shared
 
+    /// The constants the port is measured against.
+    func testConstants() {
+        let t = v.dict("text")
+        XCTAssertEqual(MAX_FORMAT_LINE, (t["max_format_line"] as? NSNumber)?.intValue)
+        XCTAssertEqual(MAX_FORMAT_TEXT, (t["max_format_text"] as? NSNumber)?.intValue)
+    }
+
     /// `plainText`: the text with the markers that really paired taken out.
     func testPlain() {
-        let rows = (v.dict("text")["plain"] as? [[String: Any]]) ?? []
+        let rows = v.dict("text")["plain"] as? [[String: Any]] ?? []
         XCTAssertGreaterThan(rows.count, 20, "the text vectors have to cover the markers and the links")
         for row in rows {
             let raw = v.string(row, "text")
-            XCTAssertEqual(MessageText.plain(raw), v.string(row, "plain"), raw.debugDescription)
+            XCTAssertEqual(plainText(raw), v.string(row, "plain"), raw.debugDescription)
         }
     }
 
-    /// `formatText`: the runs as they are drawn — a link, a code span, or a
-    /// styled run.
-    func testSpans() {
-        let rows = (v.dict("text")["spans"] as? [[String: Any]]) ?? []
-        XCTAssertGreaterThan(rows.count, 20)
+    /// `formatText`: the tree of blocks, checked exactly.
+    func testBlocks() {
+        let rows = v.dict("text")["blocks"] as? [[String: Any]] ?? []
+        XCTAssertGreaterThan(rows.count, 20, "the text vectors pin the block tree")
         for row in rows {
             let raw = v.string(row, "text")
-            let expected = (row["spans"] as? [[String: Any]]) ?? []
-            let got = MessageText.format(raw)
-            XCTAssertEqual(got.count, expected.count, raw.debugDescription)
-            for (n, e) in expected.enumerated() where n < got.count {
-                let g = got[n]
-                XCTAssertEqual(g.text, e["text"] as? String ?? "", "\(raw.debugDescription) span \(n)")
-                XCTAssertEqual(g.href, e["href"] as? String, "\(raw.debugDescription) span \(n)")
-                XCTAssertEqual(g.bold, (e["b"] as? Bool) ?? false, "\(raw.debugDescription) span \(n)")
-                XCTAssertEqual(g.italic, (e["i"] as? Bool) ?? false, "\(raw.debugDescription) span \(n)")
-                XCTAssertEqual(g.struck, (e["s"] as? Bool) ?? false, "\(raw.debugDescription) span \(n)")
-                XCTAssertEqual(g.code, (e["code"] as? Bool) ?? false, "\(raw.debugDescription) span \(n)")
+            let expected = (row["blocks"] as? [[String: Any]]) ?? []
+            let got = formatText(raw).map { $0.json() }
+            if !JSONEqual(got, expected) {
+                let gotStr = describe(got)
+                let wantStr = describe(expected)
+                XCTFail("\(raw.debugDescription)\n  got:  \(gotStr)\n  want: \(wantStr)")
             }
         }
     }
+}
 
-    /// The line after which the text is shown as typed.
-    func testMaxFormatLine() {
-        XCTAssertEqual(MessageText.maxFormatLine, (v.dict("text")["max_format_line"] as? NSNumber)?.intValue)
+/// Dump the value as a readable string.
+func describe(_ any: Any) -> String {
+    func render(_ v: Any) -> String {
+        switch v {
+        case let s as String: return s.debugDescription
+        case let n as NSNumber: return n.stringValue
+        case let b as Bool: return b ? "true" : "false"
+        case let arr as [Any]: return "[" + arr.map { render($0) }.joined(separator: ", ") + "]"
+        case let dict as [String: Any]: return "{" + dict.keys.sorted().map { k in "\(k): " + render(dict[k]!) }.joined(separator: ", ") + "}"
+        case let arr as [String: Any]: return "[" + arr.map { render($0) }.joined(separator: ", ") + "]"
+        default: return String(describing: v)
+        }
     }
+    return render(any)
+}
 
-    /// `trimUrl`: the punctuation of the sentence stays out of the link, and
-    /// the parenthesis the link opened stays in it.
-    func testTrimUrl() {
-        XCTAssertEqual(MessageText.trimUrl("https://x.com/a,"), "https://x.com/a")
-        XCTAssertEqual(MessageText.trimUrl("https://x.com/a."), "https://x.com/a")
-        XCTAssertEqual(MessageText.trimUrl("https://x.com/a_(b))"), "https://x.com/a_(b)")
-        XCTAssertEqual(MessageText.trimUrl("https://x.com/a(b)"), "https://x.com/a(b)")
-        XCTAssertEqual(MessageText.trimUrl("x.com"), "x.com")
+/// Ordered-insensitive JSON equality.
+func JSONEqual(_ a: Any, _ b: Any) -> Bool {
+    switch (a, b) {
+    case let (x as [String: Any], y as [String: Any]):
+        if x.count != y.count { return false }
+        for (k, v) in x {
+            guard let w = y[k], JSONEqual(v, w) else { return false }
+        }
+        return true
+    case let (x as [Any], y as [Any]):
+        if x.count != y.count { return false }
+        for i in 0..<x.count where !JSONEqual(x[i], y[i]) { return false }
+        return true
+    case let (x as NSNumber, y as NSNumber):
+        return x == y
+    case let (x as String, y as String):
+        return x == y
+    case let (x as Bool, y as Bool):
+        return x == y
+    case (is NSNull, is NSNull):
+        return true
+    case (is NSNull, _), (_, is NSNull):
+        return false
+    default:
+        return false
     }
 }

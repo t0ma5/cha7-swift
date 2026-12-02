@@ -19,6 +19,10 @@ public enum InboxEvent: Sendable {
     /// The pong for the ping in flight, and how many sent frames its pong
     /// confirmed (the caller splices them out of its Unconfirmed).
     case pong(confirmed: Int)
+    /// The server's statement that this very device was forgotten. Checked
+    /// here, like inbox.ts does on the raw text, and NEVER queued as a frame:
+    /// the answer (proof or not) is what the close verdict rests on.
+    case unlinked(proofOK: Bool)
 }
 
 /// One connection's reader: the URL is signed at init (the web client builds
@@ -255,8 +259,28 @@ public final class InboxSocket: @unchecked Sendable {
             continuation.yield(.pong(confirmed: n))
             return
         }
+        // The statement that this device was forgotten: a proof checked over
+        // raw text (inbox.ts's onmessage, before the frame queue), because
+        // the close verdict rests on it.
+        if text.hasPrefix("{\"t\":\"unlinked\"") {
+            let ok = Self.provenUnlinked(text, me: me, deviceId: deviceId,
+                                         now: Int64(clock.wallNowMs))
+            continuation.yield(.unlinked(proofOK: ok))
+            return
+        }
         guard let frame = ServerFrame.parse(text, droppingJunk: true) else { return }
         continuation.yield(.frame(frame))
+    }
+
+    /// Does this raw unlinked statement check out? The web's unlinkProven:
+    /// parse strictly, then the account key's statement over this very device.
+    private static func provenUnlinked(_ text: String, me: Identity, deviceId: String, now: Int64) -> Bool {
+        guard let raw = try? JSONValue.parse(text) else { return false }
+        return Unlink.proofOk(raw, inbox: me.publicKeyB64, device: deviceId, now: now) { inbox, sig, data in
+            guard let sigBytes = Base64URL.decode(sig),
+                  let pub = Base64URL.decode(inbox), pub.count == 32 else { return false }
+            return Identity.verify(signature: sigBytes, message: data, publicKey: pub)
+        }
     }
 
     /// The interval tick, or a resume (`waitMs` shorter: 4 s). The rule is

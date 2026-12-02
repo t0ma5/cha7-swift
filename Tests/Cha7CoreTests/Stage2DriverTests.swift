@@ -854,6 +854,7 @@ final class Stage2DriverTests: XCTestCase {
                 for await event in sock.events {
                     switch event {
                     case .pong: box.append("pong")
+                    case .unlinked: box.append("unlinked")
                     case .frame(.hello): box.append("hello")
                     case .frame: box.append("other")
                     }
