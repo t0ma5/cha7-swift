@@ -505,7 +505,7 @@ struct ComposerView: View {
     /// Arrow Up in an EMPTY box picks up my last message to rewrite it, which is
     /// the web client's shortcut and the only one this box has. It takes the key
     /// only when there really is something to rewrite — the same window, mine,
-    /// not deleted, not view-once, still inside 15 minutes — so in a chat with
+    /// not deleted, not view-once, still inside an hour — so in a chat with
     /// nothing of mine left the arrow still moves the cursor as a Mac expects.
     private func handleUpArrow() -> Bool {
         guard focused, !words.blocked, !words.editing, !isComposing else { return false }

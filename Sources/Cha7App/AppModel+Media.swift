@@ -300,7 +300,9 @@ extension AppModel {
     /// a photo that never loads.
     func sendMedia(_ prepared: PreparedMedia, caption: String) async {
         guard let peer = openPeer, let driver, let store else { return }
-        let body = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The links lose their trackers and their AMP wrappers before the
+        // caption is sealed (the web client's `sendMedia` does `cleanLinks`).
+        let body = LinkClean.cleanLinks(caption.trimmingCharacters(in: .whitespacesAndNewlines))
         // Checked here, as the web checks it: an over-long caption would be
         // refused by the other app after "sent".
         guard body.utf8.count <= Cha7Protocol.maxCaptionBytes else {

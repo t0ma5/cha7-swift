@@ -407,7 +407,10 @@ final class AppModel: ObservableObject {
     /// message that could not go out says so.
     func send(_ text: String) async {
         guard let peer = openPeer, let driver, let store else { return }
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The links lose their trackers and their AMP wrappers before the
+        // text is sealed (the web client's `send` does `cleanLinks` first), so
+        // the text that travels is the same one the web client sends.
+        let body = LinkClean.cleanLinks(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !body.isEmpty else { return }
         // View once: the toggle is for the NEXT message only, and then it is
         // off again.

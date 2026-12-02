@@ -97,9 +97,37 @@ public enum MessageText {
         return out
     }
 
+    /// The invisible characters that change the direction text is drawn in
+    /// (embeddings, overrides, isolates, the direction marks): U+061C,
+    /// U+200E, U+200F, U+202A–U+202E and U+2066–U+2069.
+    ///
+    /// In a message they could show a link's letters in another order than its
+    /// address really has, so the text is drawn, linked and summed up without
+    /// them. Letters of right-to-left scripts are not touched: they still read
+    /// right to left by themselves.
+    public static func stripBidi(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: { isBidi($0) }) else { return text }
+        var out = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars where !isBidi(scalar) { out.append(scalar) }
+        return String(out)
+    }
+
+    private static func isBidi(_ s: Unicode.Scalar) -> Bool {
+        switch s.value {
+        case 0x061C, 0x200E, 0x200F: return true
+        case 0x202A...0x202E: return true
+        case 0x2066...0x2069: return true
+        default: return false
+        }
+    }
+
     /// `linkify`: plain runs and http(s) links, everything else preserved.
     static func linkify(_ text: String) -> [Part] {
-        let ns = text as NSString
+        // The invisible characters that change the direction text is drawn in
+        // are taken out first: they could show a link's letters in another
+        // order than its address really has.
+        let stripped = stripBidi(text)
+        let ns = stripped as NSString
         var parts: [Part] = []
         var at = 0
         var from = 0
@@ -219,10 +247,17 @@ public enum MessageText {
     }
 
     /// One run of the text: a link, or plain text.
-    struct Part {
-        var text: String
-        var href: String?
+    public struct Part: Sendable, Equatable {
+        public var text: String
+        public var href: String?
+        public init(text: String, href: String? = nil) {
+            self.text = text; self.href = href
+        }
     }
+
+    /// The text split into its plain runs and its links (the web client's
+    /// `linkify`): each part says what it is and, for a link, what it opens.
+    public static func parts(of text: String) -> [Part] { linkify(text) }
 
     private static func span(_ ns: NSString, _ range: NSRange, _ style: Style) -> TextSpan {
         TextSpan(text: ns.substring(with: range), bold: style.bold, italic: style.italic, struck: style.struck)
@@ -261,8 +296,9 @@ private enum TextRE {
     static let address = Regex("\\.[a-z]{2,}(?:[/?#]|\\z)", [.caseInsensitive])
 
     /// The web's `TRAILING`: punctuation that ends a sentence far more often
-    /// than it ends a URL.
-    static let trailing = Regex("[.,;:!?'\"\u{00BB}\u{201D}\u{2019}\\]}]+\\z")
+    /// than it ends a URL. `*` and `~` too: after a link they close Markdown
+    /// (`**https://a.example**`).
+    static let trailing = Regex("[.,;:!?'\"\u{00BB}\u{201D}\u{2019}\\]}]*~]+\\z")
 
     /// Top-level domains a bare address may end in — a short list on purpose,
     /// so `file.js`, `e.g.` and `v1.2` stay text.

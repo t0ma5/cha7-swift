@@ -105,7 +105,9 @@ extension AppModel {
     /// be re-read afterwards (`ComposerDraft.reply`'s comment).
     func sendReply(to peer: String, quote: Quote, text: String) async {
         guard store != nil, driver != nil else { return }
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The links lose their trackers and their AMP wrappers before the
+        // text is sealed (the web client's `send` does `cleanLinks` first).
+        let body = LinkClean.cleanLinks(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !body.isEmpty else { return }
         // View once: the toggle is for the NEXT message only. It is read
         // before the draft is cleared, because clearing it turns the toggle
@@ -169,7 +171,7 @@ extension AppModel {
 
     // ---------- editing and deleting, and the windows they live in ----------
 
-    /// An edit is offered for a quarter of an hour, a delete for everyone for
+    /// An edit is offered for an hour, a delete for everyone for
     /// two days, and both are measured from `ts` — where the message sits in the
     /// chat — because this is the sender's own app, and `ts` is the only stamp of
     /// its own that it has. (The side that RECEIVES the change is the one that
@@ -195,10 +197,12 @@ extension AppModel {
     func edit(to peer: String, id: String, text: String) async {
         guard let store, var row = try? store.message(peer: peer, id: id) else { return }
         guard canEdit(row) else {
-            errorText = "Messages can only be edited for 15 minutes."
+            errorText = "Messages can only be edited for an hour."
             return
         }
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The links lose their trackers and their AMP wrappers before the
+        // text is sealed (the web client's `edit` does `cleanLinks` first).
+        let body = LinkClean.cleanLinks(text.trimmingCharacters(in: .whitespacesAndNewlines))
         // A media message's text is its caption, and a caption is capped far
         // below a text message.
         let isCaption = row.media != nil
