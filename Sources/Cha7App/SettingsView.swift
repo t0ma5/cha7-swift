@@ -52,6 +52,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             accountSection
+            backupSection
             lockSection
             storageSection
             usageSection
@@ -100,6 +101,12 @@ struct SettingsView: View {
     private var contactLink: String {
         guard !model.myPub.isEmpty else { return "" }
         return "\(model.origin)/#\(ContactLink.contactFragment(pub: model.myPub, name: model.myName))"
+    }
+
+    // ---------- backup ----------
+
+    private var backupSection: some View {
+        BackupSection()
     }
 
     // ---------- usage today ----------

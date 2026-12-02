@@ -335,7 +335,7 @@ extension AppModel {
             return .media(.init(kind: asMedia, name: myName, blob: media.blob, mime: media.mime,
                                 w: media.w, h: media.h, dur: media.dur, thumb: media.thumb,
                                 fname: media.fname, caption: row.text.isEmpty ? nil : row.text,
-                                reply: row.reply, fwd: row.fwd ? true : nil, once: once))
+                                reply: row.reply, fwd: row.fwd ? true : nil, once: once, al: albumId(for: row)))
         }
     }
 }

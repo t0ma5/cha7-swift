@@ -49,6 +49,30 @@ struct MessageBubble: View {
     /// the person may already have read.
     @State private var confirmingDelete = false
 
+    /// The row as it is drawn: the same message, with the caption dropped from
+    /// a non-first photo of an album — the caption rides on the first one.
+    private func albumShown(_ message: Message) -> Message {
+        guard let al = model.albumId(for: message), !isLeadPhoto(of: al, message) else {
+            return message
+        }
+        var shown = message
+        shown.text = ""
+        return shown
+    }
+
+    /// Is this the first photo of the album it belongs to? The earliest of its
+    /// siblings by time (the same rule as the chat's own order); the caption
+    /// rides on it and nowhere else.
+    private func isLeadPhoto(of al: String, _ message: Message) -> Bool {
+        for row in model.messages where row.id != message.id {
+            guard let other = model.albumId(for: row), other == al else { continue }
+            if row.ts < message.ts || (row.ts == message.ts && row.id < message.id) {
+                return false
+            }
+        }
+        return true
+    }
+
     var body: some View {
         Group {
             if message.isBubble {
@@ -191,10 +215,15 @@ struct MessageBubble: View {
             } else {
                 label
             }
-        } else if let media = message.media {
+        } else if message.media != nil {
             let message = message
-            BubbleMedia(message: message, palette: palette, folder: mediaFolder,
-                        load: { Task { await model.fetchMedia(message) } },
+            // An album caption rides on the first photo alone: this is what
+            // keeps a body that set the caption on the wrong photo from
+            // shouting it twice. The photo itself, and everything else, is
+            // the row's own as always.
+            let shown = albumShown(message)
+            BubbleMedia(message: shown, palette: palette, folder: mediaFolder,
+                        load: { Task { await model.fetchMedia(shown) } },
                         revealed: $revealedSpoilers)
         } else if !message.text.isEmpty {
             text(message.text)

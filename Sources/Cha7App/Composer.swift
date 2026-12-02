@@ -69,7 +69,9 @@ struct ComposerView: View {
         VStack(alignment: .leading, spacing: 4) {
             statusNote
             onceHint
-            if attachment.media != nil {
+            if !attachment.album.isEmpty {
+                albumPanel
+            } else if attachment.media != nil {
                 pendingPanel
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
@@ -228,34 +230,74 @@ struct ComposerView: View {
     ///
     /// The panel is a sheet of the window that asked for it, the way every Mac
     /// file panel is; the reading of the file happens off the main thread, so
-    /// the window keeps moving while a big picture is prepared.
+    /// the window keeps moving while a big picture is prepared. A multi-pick
+    /// only lets photos through: audio and files are left behind, at most
+    /// `maxAlbum` photos wait, and the pick is one album — or the single-file
+    /// path, when only one photo went through.
     private func pickFile() {
         guard !words.blocked else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.prompt = "Attach"
         panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
+            guard response == .OK, !panel.urls.isEmpty else { return }
+            let urls = panel.urls
             attachment.preparing = true
             Task {
                 defer { attachment.preparing = false }
-                do {
-                    let prepared = try await model.prepareMedia(from: url)
-                    attachment.media = prepared
+                // One file picked: the single-file path, unchanged.
+                if urls.count == 1, let url = urls.first {
+                    do {
+                        let prepared = try await model.prepareMedia(from: url)
+                        attachment.album = []
+                        attachment.media = prepared
+                        attachment.caption = ""
+                        focused = true
+                    } catch {
+                        model.errorText = (error as? MediaSendError)?.message
+                            ?? "That file cannot be sent."
+                    }
+                    return
+                }
+                // Several picked: only photos pass through.
+                var photos: [AppModel.PreparedMedia] = []
+                for url in urls {
+                    guard let prepared = try? await model.prepareMedia(from: url),
+                          prepared.kind == .image else { continue }
+                    photos.append(prepared)
+                }
+                if photos.count > Cha7Protocol.maxAlbum {
+                    model.errorText = "Only the first \(Cha7Protocol.maxAlbum) photos were taken."
+                    photos.removeLast(photos.count - Cha7Protocol.maxAlbum)
+                }
+                if photos.count >= 2 {
+                    attachment.media = nil
+                    attachment.album = photos
                     attachment.caption = ""
                     focused = true
-                } catch {
-                    model.errorText = (error as? MediaSendError)?.message
-                        ?? "That file cannot be sent."
+                } else if photos.count == 1 {
+                    attachment.album = []
+                    attachment.media = photos[0]
+                    attachment.caption = ""
+                    focused = true
+                } else {
+                    model.errorText = "Can't use those files."
                 }
             }
         }
     }
 
-    /// The file goes, with its caption.
+    /// The pick goes, with its caption.
     private func sendPending() {
+        if !attachment.album.isEmpty {
+            let photos = attachment.album
+            let text = attachment.caption
+            attachment.clear()
+            Task { await model.sendAlbum(photos, caption: text) }
+            return
+        }
         guard let pending = attachment.media else { return }
         let text = attachment.caption
         attachment.clear()
@@ -265,6 +307,74 @@ struct ComposerView: View {
     /// The file does not go: the panel goes away and the box is the box again.
     private func cancelPending() {
         attachment.clear()
+    }
+
+    /// The pending album: the photos picked together, one one's worth of what
+    /// is going to be sent, with the caption that goes on the first, and the
+    /// size the whole thing adds up to (the web's `albumInfo`).
+    private var albumPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(attachment.album, id: \.blob.id) { photo in
+                            if let image = NSImage(data: photo.bytes) {
+                                Image(nsImage: image)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 64, height: 64)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                        }
+                    }
+                }
+                .frame(height: 64)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(attachment.album.count) photos")
+                        .font(.callout.weight(.medium))
+                    Text(albumInfo)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+            }
+            .accessibilityLabel("Photos to send")
+            HStack(spacing: 8) {
+                TextField("Add a caption", text: $attachment.caption)
+                    .textFieldStyle(.plain)
+                    .onSubmit(sendPending)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+                    .accessibilityLabel("Caption")
+                Button(action: cancelPending) {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Cancel")
+                Button(action: sendPending) {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .help("Send")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        .onAppear { focused = true }
+    }
+
+    /// "4 photos · 1.3 MB" — the total size of the album, the way the web's
+    /// `albumInfo` writes it.
+    private var albumInfo: String {
+        let bytes = attachment.album.reduce(0) { $0 + $1.bytes.count }
+        let size = bytes >= 1024 * 1024
+            ? String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
+            : "\(max(1, Int((Double(bytes) / 1024).rounded()))) KB"
+        return size
     }
 
     /// The picture of the pending file: the photo itself when it is a photo
@@ -481,7 +591,7 @@ struct ComposerView: View {
     /// Escape puts the pending file away: the web's `Esc cancels`, and it is
     /// the only layer Escape unwinds here.
     private func handleEscape() -> Bool {
-        guard attachment.media != nil else { return false }
+        guard attachment.media != nil || !attachment.album.isEmpty else { return false }
         cancelPending()
         return true
     }

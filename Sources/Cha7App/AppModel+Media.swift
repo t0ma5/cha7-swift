@@ -63,6 +63,10 @@ enum MediaSendError: Error, Equatable {
 final class PendingAttachment: ObservableObject {
     /// The file, prepared and waiting.
     @Published var media: AppModel.PreparedMedia?
+    /// The photos of an album, prepared and waiting (2+, photos only).
+    ///
+    /// A window that is rebuilt keeps them, the way it keeps a single file.
+    @Published var album: [AppModel.PreparedMedia] = []
     /// Its caption.
     @Published var caption: String = ""
     /// While the file is being read and prepared (the web's `preparing`).
@@ -74,6 +78,7 @@ final class PendingAttachment: ObservableObject {
     /// Nothing is waiting.
     func clear() {
         media = nil
+        album = []
         caption = ""
         preparing = false
     }
@@ -289,6 +294,52 @@ enum MediaPrepare {
 }
 
 
+// MARK: - The album id a row was sent with
+
+/// The album id of a row this device sent, kept out of the row itself:
+/// `Message` (Cha7Core, read-only here) carries no `al`, so the id lives in a
+/// side map keyed by "peer | id", remembered from the moment the row is made
+/// until the end of the process. Received rows read theirs back from the
+/// payload body the store keeps.
+@MainActor private var albumIdsKey: UInt8 = 0
+
+extension AppModel {
+    /// The `al` of a row: sent by this device from a pick (the map), or a row
+    /// that arrived with one (the stored payload, opened by the store).
+    func albumId(for row: Message) -> String? {
+        let key = row.peer + "|" + row.id
+        if let cached = objc_getAssociatedObject(self, &albumIdsKey) as? [String: String?],
+           cached.keys.contains(key) {
+            return cached[key] ?? nil
+        }
+        // A sent row: the map is its only record. A received row: the stored
+        // payload is its only record.
+        let found: String? = if row.out {
+            nil
+        } else if let store,
+                  let payload = try? store.payload(peer: row.peer, id: row.id),
+                  case .media(let m) = payload {
+            m.al
+        } else {
+            nil
+        }
+        var cached = objc_getAssociatedObject(self, &albumIdsKey) as? [String: String?] ?? [:]
+        cached[key] = found
+        objc_setAssociatedObject(self, &albumIdsKey, cached, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return found
+    }
+
+    /// Remembers the album id of a row the moment it is made: `payload(for:)`
+    /// rebuilds a sent row's payload from its columns, and the replayed wire
+    /// has to carry the same id the original did.
+    private func rememberAlbumId(_ al: String?, peer: String, id: String) {
+        let key = peer + "|" + id
+        var cached = objc_getAssociatedObject(self, &albumIdsKey) as? [String: String?] ?? [:]
+        cached[key] = al
+        objc_setAssociatedObject(self, &albumIdsKey, cached, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+}
+
 // MARK: - The upload
 
 extension AppModel {
@@ -299,7 +350,11 @@ extension AppModel {
     /// the file is uploaded, and only then does the message that announces it
     /// go out. A message that arrived before its bytes would be a message with
     /// a photo that never loads.
-    func sendMedia(_ prepared: PreparedMedia, caption: String) async {
+    ///
+    /// `al` — the album id this photo was sent with, if the pick carried more
+    /// than one photo. It passes only for a photo and never a view-once
+    /// message, and anything else gets it dropped here (the web's own guard).
+    func sendMedia(_ prepared: PreparedMedia, caption: String, al: String? = nil, once onceOverride: Bool? = nil) async {
         guard let peer = openPeer, let driver, let store else { return }
         // The links lose their trackers and their AMP wrappers before the
         // caption is sealed (the web client's `sendMedia` does `cleanLinks`).
@@ -316,10 +371,16 @@ extension AppModel {
         if let mediaStore {
             try? mediaStore.store(prepared.bytes, for: prepared.blob.id)
         }
-        // View once: the toggle is for the NEXT message only.
-        let once = draft.onceArmed
-        draft.onceArmed = false
+        // View once: the toggle is for the NEXT message only. An album passes
+        // its own once down to every photo instead of consuming it here.
+        let once = onceOverride ?? draft.onceArmed
+        if onceOverride == nil { draft.onceArmed = false }
+        // The album id rides only on a photo, never a view-once message.
+        let al = (al != nil && prepared.kind == .image && !once) ? al : nil
         let id = Base64URL.encode(cha7RandomBytes(16))
+        // The album id is remembered before the row goes anywhere: the replay
+        // path rebuilds its payload from the columns, and the row has no al.
+        rememberAlbumId(al, peer: peer, id: id)
         let ts = Date().millisSinceEpoch
         let media = MediaMeta(id: prepared.blob.id, key: prepared.blob.key, nb: prepared.blob.nb,
                               n: prepared.blob.n, size: prepared.blob.size,
@@ -358,6 +419,34 @@ extension AppModel {
         } else {
             // The message left: this device drops its own copy of the content.
             dropOnceContent(peer: peer, id: id)
+        }
+    }
+}
+
+extension AppModel {
+    /// The web's `sendAlbum` (chats.svelte.ts:2753): photos picked together at
+    /// once, sent as one album.
+    ///
+    /// Each photo is its own message with its own file and key, in the order
+    /// given; all of them carry the same album id, so every app draws them as
+    /// one grid. The caption goes on the first photo only. Photos beyond the
+    /// protocol's maximum are dropped. View once: each photo is its own
+    /// view-once message instead — no album id, no shared caption — the web's
+    /// own rule. The sends go one after the other; the upload of the next one
+    /// does not start until the previous one finished, like the web's loop.
+    func sendAlbum(_ photos: [PreparedMedia], caption: String) async {
+        guard openPeer != nil else { return }
+        let list = photos.filter { $0.kind == .image }.prefix(Cha7Protocol.maxAlbum)
+        guard !list.isEmpty else { return }
+        // The toggle is for the next messages only, and an album's photos are
+        // all of them that next message: it is consumed once, here.
+        let once = draft.onceArmed
+        draft.onceArmed = false
+        // No album id when it is a view-once pick — each photo is its own
+        // message, and the web sends no album id in that case either.
+        let al: String? = list.count > 1 && !once ? Base64URL.encode(cha7RandomBytes(16)) : nil
+        for (i, photo) in list.enumerated() {
+            await sendMedia(photo, caption: i == 0 ? caption : "", al: al, once: once)
         }
     }
 }
