@@ -1027,7 +1027,7 @@ final class Stage2DriverTests: XCTestCase {
         var ledger = Unconfirmed()
         ledger.deferIfNeeded(.away)
         ledger.deferIfNeeded(.here)
-        ledger.deferIfNeeded(.unlink(id: "x"))
+        ledger.deferIfNeeded(.unlink(id: "x", ts: 1, sig: String(repeating: "s", count: 86)))
         XCTAssertEqual(ledger.deferred.count, 1, "only the unlink is worth another connect")
         ledger.sent(.blobdone(id: "a"))
         XCTAssertEqual(ledger.queue.count, 1, "a sent survival frame joins the ledger")

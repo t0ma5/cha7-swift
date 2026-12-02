@@ -107,6 +107,10 @@ public enum MediaStoreError: Error, Equatable {
 /// file's own key, the nonce prefix || its index, and the file's id, its
 /// index and its count as associated data — so a chunk cannot be moved to
 /// another file, to another position, or to another file's count.
+///
+/// The id in that associated data is the id the chunks are STORED under
+/// (`blobKey`): a file forwarded to several chats is one upload with one id,
+/// even though each of my rows keeps an id of its own.
 public enum MediaFile {
     /// The file, from its chunks.
     public static func open(chunks: [Data], ref: BlobRef) throws -> Data {
@@ -118,7 +122,7 @@ public enum MediaFile {
         for (i, chunk) in chunks.enumerated() {
             guard let plain = XChaCha20Poly1305.open(chunk, key: key,
                                                       nonce: Blob.chunkNonce(prefix: prefix, index: i),
-                                                      ad: Blob.ad(id: ref.id, index: i, total: ref.n))
+                                                      ad: Blob.ad(id: Blob.key(ref), index: i, total: ref.n))
             else { throw MediaStoreError.noFolder }
             out.append(plain)
         }
@@ -143,7 +147,7 @@ public enum MediaFile {
             let part = bytes.subdata(in: start..<end)
             out.append(try XChaCha20Poly1305.seal(part, key: key,
                                                   nonce: Blob.chunkNonce(prefix: prefix, index: i),
-                                                  ad: Blob.ad(id: ref.id, index: i, total: ref.n)))
+                                                  ad: Blob.ad(id: Blob.key(ref), index: i, total: ref.n)))
         }
         return out
     }

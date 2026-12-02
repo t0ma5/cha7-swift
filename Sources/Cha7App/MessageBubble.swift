@@ -514,6 +514,7 @@ struct BubbleQuote: View {
         switch quote.kind {
         case .image: return "photo"
         case .audio: return "music.note"
+        case .video: return "video"
         case .file: return "doc"
         case .text: return nil
         }
@@ -787,6 +788,7 @@ enum OnceWords {
         case .image: return "Photo"
         case .audio: return "Audio"
         case .voice: return "Voice message"
+        case .video: return "Video"
         case .file: return "File"
         case .text: return "Message"
         }
@@ -797,6 +799,7 @@ enum OnceWords {
         case .image: return "photo"
         case .audio: return "music.note"
         case .voice: return "mic"
+        case .video: return "video"
         case .file: return "doc"
         case .text: return "eye"
         }

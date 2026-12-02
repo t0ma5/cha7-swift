@@ -20,7 +20,7 @@ import Foundation
 /// What a media message carries. A `file` is any other file: it is only ever
 /// offered for saving, never shown or played, whatever it really is.
 public enum MediaKind: String, Sendable, Codable, CaseIterable {
-    case image, audio, file
+    case image, audio, video, file
 }
 
 /// A quoted message (reply). The snippet travels along, so it shows even if
@@ -42,7 +42,7 @@ public struct Quote: Sendable, Equatable {
     /// A quote's kind is text-or-media, the same union the payload's kinds are.
     public enum MediaKindLike: String, Sendable, Equatable {
         case text
-        case image, audio, file
+        case image, audio, video, file
     }
 
     public init(id: String, author: String, kind: MediaKindLike, snippet: String, once: Bool? = nil, exp: Bool? = nil) {
@@ -77,9 +77,15 @@ public struct BlobRef: Sendable, Equatable {
     public var size: Int
     /// Whose inbox holds the chunks, when it isn't the recipient's.
     public var at: String?
+    /// The id the chunks are stored under, when it isn't `id`: a file forwarded
+    /// to several chats is uploaded once, and each of my own rows (one per
+    /// chat) keeps an id of its own for the copy on the device. Only between
+    /// my own devices (the sync copy); everyone else gets the stored id as
+    /// `id`.
+    public var src: String?
 
-    public init(id: String, key: String, nb: String, n: Int, size: Int, at: String? = nil) {
-        self.id = id; self.key = key; self.nb = nb; self.n = n; self.size = size; self.at = at
+    public init(id: String, key: String, nb: String, n: Int, size: Int, at: String? = nil, src: String? = nil) {
+        self.id = id; self.key = key; self.nb = nb; self.n = n; self.size = size; self.at = at; self.src = src
     }
 
     func json() -> JSONValue {
@@ -88,6 +94,7 @@ public struct BlobRef: Sendable, Equatable {
             ("n", .number(Double(n))), ("size", .number(Double(size))),
         ]
         if let at { kv.append(("at", .string(at))) }
+        if let src { kv.append(("src", .string(src))) }
         return .object(kv)
     }
 }
@@ -122,7 +129,7 @@ public let reactions: [String] = ["👍", "❤️", "😅", "🙏", "👀", "�
 
 /// What a view-once message is, for its closed bubble ("Photo · view once").
 public enum OnceKind: String, Sendable, Equatable {
-    case text, image, voice, audio, file
+    case text, image, voice, audio, video, file
 
     /// Does this label kind go with this message kind? (Audio: a voice note, or an audio file.)
     func fits(kind: Payload.MediaOrTextKind) -> Bool {
@@ -131,6 +138,7 @@ public enum OnceKind: String, Sendable, Equatable {
         case .image: return self == .image
         case .file: return self == .file
         case .audio: return self == .voice || self == .audio
+        case .video: return self == .video
         }
     }
 }
@@ -166,7 +174,7 @@ public enum Payload: Sendable, Equatable {
     /// The kind union the quote and sync validators share: text or media.
     public enum MediaOrTextKind: String, Sendable, Equatable {
         case text
-        case image, audio, file
+        case image, audio, video, file
 
         var asMedia: MediaKind? { MediaKind(rawValue: rawValue) }
     }
@@ -394,6 +402,9 @@ public enum Payload: Sendable, Equatable {
             case .decline: return "decline"; case .end: return "end"; case .taken: return "taken"
             }
         }
+        /// The kind as it travels: "offer", "answer", "call", "callanswer",
+        /// "decline", "end", "taken".
+        public var kind: String { kindField }
         func json() -> JSONValue {
             switch self {
             case let .offer(sid, sdp): return .object([("t", .string("p2p")), ("kind", .string("offer")), ("sid", .string(sid)), ("sdp", .string(sdp))])

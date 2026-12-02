@@ -24,6 +24,11 @@ public enum Cha7Protocol {
     public static let tsPattern = "^[0-9]{1,16}$"
     /// A 16-byte nonce as base64url (22 characters).
     public static let noncePattern = "^[A-Za-z0-9_-]{22}$"
+    /// A push subscription's public key (P-256, uncompressed: 65 bytes) as
+    /// base64url (87 characters).
+    public static let pushP256dhPattern = "^[A-Za-z0-9_-]{87}$"
+    /// A push subscription's auth secret (16 bytes) as base64url (22 characters).
+    public static let pushAuthPattern = "^[A-Za-z0-9_-]{22}$"
 
     // ---------- sizes (shared/src/protocol.ts) ----------
 
@@ -49,10 +54,16 @@ public enum Cha7Protocol {
 
     // ---------- blob (shared/src/blob.ts) ----------
 
-    /// The most chunks one file may be cut into (u32 per chunk index).
-    public static let maxChunks = 0xFFFF_FFFF
-    /// The largest file: 10 MB, the same cap the worker and the config use.
-    public static let maxMediaBytes = 10 * 1024 * 1024
+    /// The most chunks one file may be cut into: ceil(25 MB / 1.5 MB) = 17.
+    /// The payload's `n` is checked against it: a file that claims more
+    /// chunks than the biggest allowed file could hold is not a file.
+    public static var maxChunks: Int { Blob.maxChunks }
+    /// The largest file: 25 MB, the cap the protocol and the apps are built
+    /// for (the admin's own limit is `maxFileMB`, 10 by default).
+    public static let maxMediaBytes = 25 * 1024 * 1024
+    /// Per recipient inbox: stored blob bytes per sender and in total.
+    public static let maxBlobBytesPerSender = 50 * 1024 * 1024
+    public static let maxBlobBytesTotal = 200 * 1024 * 1024
 
     // ---------- groups (shared/src/groups.ts) ----------
 
@@ -108,6 +119,12 @@ public enum Cha7Protocol {
 
     /// Only these types are ever turned into image views (never HTML or SVG).
     public static let imageMimes = ["image/webp", "image/jpeg", "image/png", "image/gif"]
+    /// A video is only ever one of these two: what the sender's app encodes
+    /// (H.264 + AAC in MP4, or VP9 / VP8 + Opus in WebM).
+    public static let videoMimes = ["video/mp4", "video/webm"]
+    /// A video's sides, in px: what the app encodes is at most 1280 x 720 (or
+    /// 720 x 1280).
+    public static let maxVideoSide = 1920
 
     // ---------- the disappearing messages ----------
 
@@ -153,8 +170,22 @@ public enum Cha7Protocol {
     /// Undelivered messages an inbox holds, per sender and in total.
     public static let maxStoredPerSender = 1000
     public static let maxStoredTotal = 10_000    /// Edit and delete-for-everyone windows (WhatsApp-like). Checked by both sides.
-    public static let editWindowMs: Double = 15 * 60 * 1000
+    public static let editWindowMs: Double = 60 * 60 * 1000
     public static let deleteWindowMs: Double = 2 * 24 * 60 * 60 * 1000
+
+    // ---------- the calls (shared/src/payload.ts) ----------
+
+    /// A voice call's offer rings on a device until this is old, counted from
+    /// when the server took it, not from when it reached the device: an app
+    /// that was closed (and opened from the "Incoming call" push) rings for
+    /// what is left. An older one is a missed call.
+    public static let callRingMs: Double = 60_000
+    /// Below this much ringing time left, an offer is not worth ringing for: a
+    /// missed call.
+    public static let callMinRingMs: Double = 3_000
+    /// The caller waits this much longer than the ringing: an answer tapped at
+    /// the last second still has to gather and arrive.
+    public static let callAnswerGraceMs: Double = 15_000
 
     // ---------- time ----------
 

@@ -26,7 +26,7 @@ final class Stage1VectorsTests: XCTestCase {
             XCTAssertEqual(got.jsonString(), decoded, "clean copy of \(json)")
             XCTAssertEqual(Data(try got.encoded()).hexString, wireHex, "encode of \(json)")
         }
-        XCTAssertEqual(seen, 45, "the vectors promise 45 payload rows")
+        XCTAssertEqual(seen, 48, "the vectors promise 48 payload rows")
     }
 
     // ---------- what the decoder refuses, and what it rewrites ----------

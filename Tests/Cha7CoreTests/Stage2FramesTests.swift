@@ -85,14 +85,16 @@ final class Stage2FramesTests: XCTestCase {
             .ack(keys: [AckKey(from: pubA, id: msgId), AckKey(from: pubB, id: msgId, k: 7)]),
             .away, .here, .pushtest,
             .blobdone(id: msgId),
-            .push(endpoint: "https://push.example/endpoint"),
-            .push(endpoint: nil),
-            .unlink(id: msgId),
+            .push(endpoint: "https://push.example/endpoint",
+                  p256dh: String(repeating: "p", count: 87), auth: String(repeating: "q", count: 22)),
+            .pushStop,
+            .unlink(id: msgId, ts: 1_700_000_000_000, sig: String(repeating: "s", count: 86)),
             .contacts(accepted: [pubA], blocked: [pubB], group: []),
             .contacts(accepted: [], blocked: [], group: [pubA]),
             .contact(pub: pubA, state: .group),
             .contact(pub: pubA, state: nil),
-            .selfEnvelope(env),
+            .selfEnvelope(env, retry: false),
+            .selfEnvelope(env, retry: true),
             .rkeys(mode: .add, keys: [Rkey(epoch: 20_001, x: String(repeating: "x", count: 43), sig: String(repeating: "s", count: 86))]),
         ]
         for frame in cases {
@@ -107,7 +109,7 @@ final class Stage2FramesTests: XCTestCase {
         // the worker refuses it.
         var other = env
         other.to = pubB
-        XCTAssertNil(ClientFrame.parse(ClientFrame.selfEnvelope(other).jsonString))
+        XCTAssertNil(ClientFrame.parse(ClientFrame.selfEnvelope(other, retry: false).jsonString))
         // An empty contacts list is not printed, and reads back empty.
         XCTAssertEqual(ClientFrame.contacts(accepted: [], blocked: [], group: []).jsonString,
                        "{\"t\":\"contacts\",\"accepted\":[],\"blocked\":[]}")

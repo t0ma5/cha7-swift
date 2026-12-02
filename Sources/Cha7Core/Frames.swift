@@ -50,6 +50,10 @@ public enum ServerFrame: Sendable, Equatable {
     /// Answer to `pushtest`: per device with push, the push service's host and
     /// its HTTP status. `s` 429 = asked too often.
     case pushtest(s: Int, results: [PushResult])
+    /// To a device another device of the account forgot, right before the
+    /// socket is closed with 4003: the signed statement (an UnlinkProof). The
+    /// device wipes itself only if it checks out; 4003 alone proves nothing.
+    case unlinked(id: String, ts: Int64, sig: String)
 }
 
 public struct Hello: Sendable, Equatable {
@@ -138,10 +142,16 @@ public enum ClientFrame: Sendable, Equatable {
     case here
     /// A blob I uploaded is fully stored; the inbox can stop holding its chunks.
     case blobdone(id: String)
-    /// This device's Web Push endpoint, or nil to stop pushes.
-    case push(endpoint: String?)
-    /// Forget another device of this account (it stops holding messages).
-    case unlink(id: String)
+    /// This device's Web Push subscription, or (endpoint nil) to stop pushes.
+    /// `p256dh`, `auth`: the subscription's public key and auth secret, which
+    /// the inbox needs to encrypt the one push that has a payload (a call
+    /// ringing).
+    case push(endpoint: String, p256dh: String, auth: String)
+    case pushStop
+    /// Forget another device of this account (it stops holding messages, and
+    /// wipes itself). `ts`, `sig`: the statement signed by the account key
+    /// that the forgotten device asks to see.
+    case unlink(id: String, ts: Int64, sig: String)
     /// Send a test push to every device of this account with push set up.
     case pushtest
     /// Replace the whole accept/block/group list (the client is the source of truth).
@@ -149,7 +159,8 @@ public enum ClientFrame: Sendable, Equatable {
     /// Change one entry; nil state removes it (back to stranger).
     case contact(pub: String, state: ContactState?)
     /// An envelope from me to me, over the socket that is already open.
-    case selfEnvelope(Envelope)
+    /// `retry`: tried before (see RETRY_HEADER).
+    case selfEnvelope(Envelope, retry: Bool)
     /// Publish signed rotating keys.
     case rkeys(mode: RkeysMode, keys: [Rkey])
 }
@@ -265,6 +276,11 @@ extension ServerFrame {
                 results.append(PushResult(device: device, host: host, status: Int(status)))
             }
             return .pushtest(s: Int(s), results: results)
+        case "unlinked":
+            guard let id = o["id"]?.stringValue, FieldPattern.isMsgId(id) else { return nil }
+            guard let ts = o["ts"]?.intValue, ts > 0 else { return nil }
+            guard let sig = o["sig"]?.stringValue, FieldPattern.isSignature(sig) else { return nil }
+            return .unlinked(id: id, ts: ts, sig: sig)
         default:
             return nil
         }
@@ -294,12 +310,16 @@ extension ClientFrame {
             }
             return .ack(keys: keys)
         case "push":
-            if o["endpoint"] == .null || o["endpoint"] == nil { return .push(endpoint: nil) }
+            if o["endpoint"] == .null || o["endpoint"] == nil { return .pushStop }
             guard let e = o["endpoint"]?.stringValue, e.count <= 1024 else { return nil }
-            return .push(endpoint: e)
+            guard let key = o["p256dh"]?.stringValue, FieldPattern.matches(key, base64Len: 87) else { return nil }
+            guard let auth = o["auth"]?.stringValue, FieldPattern.matches(auth, base64Len: 22) else { return nil }
+            return .push(endpoint: e, p256dh: key, auth: auth)
         case "unlink":
             guard let id = o["id"]?.stringValue, FieldPattern.isMsgId(id) else { return nil }
-            return .unlink(id: id)
+            guard let ts = o["ts"]?.intValue, ts > 0 else { return nil }
+            guard let sig = o["sig"]?.stringValue, FieldPattern.isSignature(sig) else { return nil }
+            return .unlink(id: id, ts: ts, sig: sig)
         case "blobdone":
             guard let id = o["id"]?.stringValue, FieldPattern.isMsgId(id) else { return nil }
             return .blobdone(id: id)
@@ -316,7 +336,8 @@ extension ClientFrame {
         case "pushtest": return .pushtest
         case "self":
             guard let env = Envelope.parse(o["env"] ?? .null), env.from == env.to else { return nil }
-            return .selfEnvelope(env)
+            // `retry` is only there when it is true.
+            return .selfEnvelope(env, retry: o["retry"] == .bool(true))
         case "rkeys":
             guard case .string(let mode)? = o["mode"], let m = RkeysMode(rawValue: mode) else { return nil }
             guard case .array(let items)? = o["keys"], !items.isEmpty, items.count <= Cha7Protocol.maxRkeys else { return nil }
@@ -367,6 +388,8 @@ extension ServerFrame {
             return .object([("t", .string("sent")), ("id", .string(id)), ("s", .number(Double(s)))])
         case let .pushtest(s, results):
             return .object([("t", .string("pushtest")), ("s", .number(Double(s))), ("results", .array(results.map { $0.json }))])
+        case let .unlinked(id, ts, sig):
+            return .object([("t", .string("unlinked")), ("id", .string(id)), ("ts", .number(Double(ts))), ("sig", .string(sig))])
         }
     }
 
@@ -382,8 +405,12 @@ extension ClientFrame {
         case .away: return .object([("t", .string("away"))])
         case .here: return .object([("t", .string("here"))])
         case let .blobdone(id): return .object([("t", .string("blobdone")), ("id", .string(id))])
-        case let .push(endpoint): return .object([("t", .string("push")), ("endpoint", endpoint.map { .string($0) } ?? .null)])
-        case let .unlink(id): return .object([("t", .string("unlink")), ("id", .string(id))])
+        case let .push(endpoint, p256dh, auth):
+            return .object([("t", .string("push")), ("endpoint", .string(endpoint)), ("p256dh", .string(p256dh)), ("auth", .string(auth))])
+        case .pushStop:
+            return .object([("t", .string("push")), ("endpoint", .null)])
+        case let .unlink(id, ts, sig):
+            return .object([("t", .string("unlink")), ("id", .string(id)), ("ts", .number(Double(ts))), ("sig", .string(sig))])
         case .pushtest: return .object([("t", .string("pushtest"))])
         case let .contacts(accepted, blocked, group):
             var kv: [(key: String, value: JSONValue)] = [
@@ -396,8 +423,9 @@ extension ClientFrame {
             return .object(kv)
         case let .contact(pub, state):
             return .object([("t", .string("contact")), ("pub", .string(pub)), ("state", state.map { .string($0.rawValue) } ?? .null)])
-        case let .selfEnvelope(env):
-            return .object([("t", .string("self")), ("env", env.jsonValue)])
+        case let .selfEnvelope(env, retry):
+            // `retry` is only written when it is true.
+            return .object([("t", .string("self")), ("env", env.jsonValue)] + (retry ? [("retry", .bool(true))] : []))
         case let .rkeys(mode, keys):
             return .object([("t", .string("rkeys")), ("mode", .string(mode.rawValue)), ("keys", .array(keys.map { $0.json }))])
         }

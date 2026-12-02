@@ -395,7 +395,7 @@ final class Stage2BatchTests: XCTestCase {
         XCTAssertFalse(try store.hasSeen(peer: "ann", id: "s1"), "no marker: the session id stops repeats")
         // And the signal is handed to the app.
         let signals = answer.effects.compactMap { effect -> String? in
-            if case .p2p(let from, _) = effect { return from }
+            if case .p2p(let from, _, _, _) = effect { return from }
             return nil
         }
         XCTAssertEqual(signals, ["ann"])

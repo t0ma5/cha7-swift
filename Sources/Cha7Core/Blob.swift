@@ -1,5 +1,5 @@
 // Files, in chunks. A blob is one XChaCha20-Poly1305 key, a 16-byte nonce
-// prefix, and up to 7 chunks of 1.5 MB; chunk i is sealed with the nonce
+// prefix, and up to 17 chunks of 1.5 MB; chunk i is sealed with the nonce
 // prefix || i (8 bytes, big-endian) and the file id, index and count as
 // associated data, so a chunk cannot be moved to another file or position.
 // Mirrors shared/src/blob.ts.
@@ -8,8 +8,17 @@ import Foundation
 
 public enum Blob {
     public static let chunkBytes = 1536 * 1024
-    public static let maxMediaBytes = 10 * 1024 * 1024
+    /// The largest file the apps and the protocol take: 25 MB (the admin's own
+    /// limit is `maxFileMB`, 10 by default).
+    public static let maxMediaBytes = 25 * 1024 * 1024
+    /// Chunks of the biggest allowed file: ceil(25 MB / 1.5 MB) = 17. The bit
+    /// operations over the readers' masks are safe up to 31.
     public static var maxChunks: Int { (maxMediaBytes + chunkBytes - 1) / chunkBytes }
+
+    /// The id the chunks are stored under on the server (and bound to by
+    /// their encryption): the shared upload's id when there is one, else the
+    /// message's own id.
+    public static func key(_ blob: BlobRef) -> String { blob.src ?? blob.id }
 
     /// 24-byte nonce for chunk `idx`: the random prefix, then the index.
     public static func chunkNonce(prefix: Data, index: Int) -> Data {
@@ -38,7 +47,7 @@ public enum Blob {
         Canonical.bytes(context: Ctx.blobGet, fields: [inbox, id, String(index), String(ts), nonce])
     }
 
-    /// Which chunks a reader was given, as bits (a file has at most 7).
+    /// Which chunks a reader was given, as bits (a file has at most 17).
     public static func chunkMaskAll(total: Int) -> Int { (1 << total) - 1 }
     public static func chunkMaskAdd(_ mask: Int, _ index: Int) -> Int { mask | (1 << index) }
     public static func readersDone(masks: [Int], total: Int) -> Bool {

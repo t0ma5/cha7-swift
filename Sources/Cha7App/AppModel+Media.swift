@@ -393,7 +393,7 @@ extension AppModel {
         // server keeps the chunks it has, so the retry continues where this
         // one stopped.
         let error = await BlobUpload.upload(chunks: chunks) { index, chunk, hash in
-            await net.blobPut(to: row.peer, from: identity, cert: "", id: media.id,
+            await net.blobPut(to: row.peer, from: identity, cert: "", id: media.storedId,
                               index: index, total: chunks.count, readers: nil,
                               body: chunk, bodyHash: hash)
         }
@@ -424,7 +424,7 @@ extension AppModel {
         let at = media.at ?? identity.publicKeyB64
         var chunks: [Data] = []
         for index in 0..<media.n {
-            let answer = await net.blobGet(me: identity, cert: "", at: at, id: media.id, index: index)
+            let answer = await net.blobGet(me: identity, cert: "", at: at, id: media.storedId, index: index)
             switch answer {
             case .chunk(let data):
                 chunks.append(data)

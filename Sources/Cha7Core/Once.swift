@@ -34,6 +34,7 @@ public enum Once {
         case .image: return "Photo"
         case .audio: return "Audio"
         case .voice: return "Voice message"
+        case .video: return "Video"
         case .file: return "File"
         case .text: return "Message"
         }
@@ -45,6 +46,7 @@ public enum Once {
         case .image: return "photo"
         case .audio: return "music.note"
         case .voice: return "mic"
+        case .video: return "video"
         case .file: return "doc"
         case .text: return "eye"
         }
@@ -56,6 +58,7 @@ public enum Once {
         switch kind {
         case .image: return .image
         case .file: return .file
+        case .video: return .video
         case .audio: return (fname?.isEmpty == false) ? .audio : .voice
         case .text: return .text
         }

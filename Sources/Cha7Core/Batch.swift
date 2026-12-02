@@ -78,8 +78,10 @@ public enum BatchEffect: Sendable {
     case share(peer: String, id: String)
     /// Tell my other devices about this contact.
     case syncContact(pub: String)
-    /// A P2P chat or a call is being set up.
-    case p2p(from: String, payload: Payload.P2pPayload)
+    /// A P2P chat or a call is being set up. `age`: how long ago the server
+    /// took it, ms. `late`: too old to act on, passed on only so a call that
+    /// rang while this device was away shows as missed.
+    case p2p(from: String, payload: Payload.P2pPayload, age: Double, late: Bool)
 }
 
 /// What became of a batch: the answer per message, and what is left to do.
@@ -217,10 +219,18 @@ public final class BatchPlanner {
             // the server for a device that was away is dropped (`at` is the
             // server's stamp; the sender's own clock gets the usual
             // allowance).
-            let fresh = ctx.now - item.at <= Cha7Protocol.p2pSignalTtlMs
-                && ctx.now - item.ts <= Cha7Protocol.p2pSignalTtlMs + Cha7Protocol.authSkewMs
-            if fresh, item.from != ctx.me, try contact(item.from)?.status == .accepted {
-                effects.append(.p2p(from: item.from, payload: p))
+            //
+            // A call's offer has its own limit: it rings until it is
+            // CALL_RING_MS old, also on an app that was closed and is opened
+            // from the "Incoming call" push.
+            let ttl = p.kind == "call" ? Cha7Protocol.callRingMs - Cha7Protocol.callMinRingMs : Cha7Protocol.p2pSignalTtlMs
+            let age = max(0, ctx.now - item.at)
+            let fresh = age <= ttl && ctx.now - item.ts <= ttl + Cha7Protocol.authSkewMs
+            // Too old to act on, but passed on all the same: a call that rang
+            // while this device was away shows as missed.
+            let late = !fresh && (p.kind == "call" || p.kind == "taken")
+            if (fresh || late), item.from != ctx.me, try contact(item.from)?.status == .accepted {
+                effects.append(.p2p(from: item.from, payload: p, age: age, late: late))
             }
             return false
         case .text(let p):
@@ -277,7 +287,7 @@ public final class BatchPlanner {
             return false
         case .hello(let p):
             if item.from == ctx.me { return false }   // my own key: nothing to join
-            try hello(item.from, p)
+            try hello(item.from, item.id, p)
             return false
         default:
             return false
@@ -332,6 +342,9 @@ public final class BatchPlanner {
     private func message(_ item: Incoming, payload: Payload) throws {
         let known = try contact(item.from)
         if known?.status == .blocked { return }
+        // An id this chat already has (a message of mine, or an older one of
+        // theirs) is never written over.
+        if let _ = try messageRow(peer: item.from, id: item.id) { return }
         let theirName = name(of: payload) ?? ""
         var c = known ?? Contact(pub: item.from, name: Names.cleanName(theirName),
                                  status: .request, now: ctx.now)
@@ -458,7 +471,7 @@ public final class BatchPlanner {
         if let media = m.media {
             effects.append(.deleteFile(id: media.id))
             if !m.out && !media.have {
-                effects.append(.frame(.blobdone(id: media.id)))
+                effects.append(.frame(.blobdone(id: media.storedId)))
             }
         }
         // Reactions go with the message: a pill on a placeholder couldn't be
@@ -476,7 +489,7 @@ public final class BatchPlanner {
         if let media = m.media {
             effects.append(.deleteFile(id: media.id))
             // Never loaded here: this device won't ask for it any more.
-            if !media.have { effects.append(.frame(.blobdone(id: media.id))) }
+            if !media.have { effects.append(.frame(.blobdone(id: media.storedId))) }
         }
         let k = m.once?.k ?? OnceInfo.kind(of: m.kind ?? .text, fname: m.media?.fname)
         let once = OnceInfo(st: .opened, k: k, at: ctx.now)
@@ -547,7 +560,7 @@ public final class BatchPlanner {
     /// proof from an invite this device created counts; anything else is
     /// dropped silently (a stranger can't use "hello" to skip the request
     /// list).
-    private func hello(_ from: String, _ p: Payload.HelloPayload) throws {
+    private func hello(_ from: String, _ id: String, _ p: Payload.HelloPayload) throws {
         let now = ctx.now
         // The invites this device created: a token and when it stops working.
         let stored = try w.scalar("SELECT v FROM kv WHERE k = ?", [.text(ctx.invitesKey)])
@@ -558,6 +571,9 @@ public final class BatchPlanner {
                   [.text(ctx.invitesKey), .text(JSONValue.stringify(left))])
         let existing = try contact(from)
         if existing?.status == .blocked { return }
+        // An id this chat already has (a message of mine, or an older one of
+        // theirs) is never written over.
+        if let _ = try messageRow(peer: from, id: id) { return }
         var c = existing ?? Contact(pub: from, name: Names.cleanName(p.name),
                                     status: .accepted, now: now)
         if c.status == .request || c.name.isEmpty { c.name = p.name }
@@ -635,7 +651,7 @@ public final class BatchPlanner {
         if let existing = try messageRow(peer: peer, id: msg.id) {
             // My own copy: tell my inbox this device has the file.
             if let media = existing.media, media.have {
-                effects.append(.frame(.blobdone(id: media.id)))
+                effects.append(.frame(.blobdone(id: media.storedId)))
             }
             return
         }
@@ -646,7 +662,7 @@ public final class BatchPlanner {
         var media: MediaMeta?
         if let m = msg.media {
             media = MediaMeta(id: m.blob.id, key: m.blob.key, nb: m.blob.nb, n: m.blob.n,
-                              size: m.blob.size, at: m.blob.at, kind: m.kind, mime: m.mime,
+                              size: m.blob.size, at: m.blob.at, src: m.blob.src, kind: m.kind, mime: m.mime,
                               w: m.w, h: m.h, dur: m.dur, thumb: m.thumb, fname: m.fname,
                               have: false, uploaded: true)
         }
@@ -776,6 +792,8 @@ public func messagePreview(_ m: Message) -> String {
         return m.text.isEmpty ? "Photo" : "Photo: " + MessageText.plain(m.text)
     case .audio:
         return m.media?.fname.map { "Audio: \($0)" } ?? "Voice message"
+    case .video:
+        return m.text.isEmpty ? "Video" : "Video: " + MessageText.plain(m.text)
     case .file:
         return m.media?.fname.map { "File: \($0)" } ?? "File"
     case .text:

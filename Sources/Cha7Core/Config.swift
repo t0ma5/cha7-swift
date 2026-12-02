@@ -14,6 +14,10 @@ public struct ServerConfig: Sendable, Equatable {
     public var inboxDailyReads: Int
     /// SQL rows the registry may read per UTC day (joins, invites, admin, device links).
     public var registryDailyReads: Int
+    /// Share of an inbox's daily read limit that one sender (anyone but the
+    /// inbox's owner) may use up, in percent. Past it that sender gets 429
+    /// until 00:00 UTC.
+    public var senderReadShare: Int
     /// WebSocket connects per minute per inbox.
     public var connectsPerMinute: Int
     // Messages
@@ -24,7 +28,7 @@ public struct ServerConfig: Sendable, Equatable {
     /// Days an undelivered message or file waits on the server.
     public var retentionDays: Int
     // Files
-    /// Largest photo or audio file, in MB.
+    /// Largest photo, video, audio or other file, in MB.
     public var maxFileMB: Int
     /// File space a stranger (not accepted yet) may use in an inbox, in MB.
     public var strangerFileMB: Int
@@ -49,6 +53,7 @@ public struct ServerConfig: Sendable, Equatable {
     public init(
         inboxDailyReads: Int = 300_000,
         registryDailyReads: Int = 1_000_000,
+        senderReadShare: Int = 10,
         connectsPerMinute: Int = 30,
         sendsPerMinute: Int = 60,
         strangerMessages: Int = 10,
@@ -65,6 +70,7 @@ public struct ServerConfig: Sendable, Equatable {
     ) {
         self.inboxDailyReads = inboxDailyReads
         self.registryDailyReads = registryDailyReads
+        self.senderReadShare = senderReadShare
         self.connectsPerMinute = connectsPerMinute
         self.sendsPerMinute = sendsPerMinute
         self.strangerMessages = strangerMessages
@@ -86,6 +92,7 @@ public struct ServerConfig: Sendable, Equatable {
         JSONValue.stringify(.object([
             ("inboxDailyReads", .number(Double(inboxDailyReads))),
             ("registryDailyReads", .number(Double(registryDailyReads))),
+            ("senderReadShare", .number(Double(senderReadShare))),
             ("connectsPerMinute", .number(Double(connectsPerMinute))),
             ("sendsPerMinute", .number(Double(sendsPerMinute))),
             ("strangerMessages", .number(Double(strangerMessages))),
@@ -116,12 +123,13 @@ public struct ServerConfig: Sendable, Equatable {
         }
         out.inboxDailyReads = num("inboxDailyReads", 10_000, 4_000_000, out.inboxDailyReads)
         out.registryDailyReads = num("registryDailyReads", 50_000, 4_000_000, out.registryDailyReads)
+        out.senderReadShare = num("senderReadShare", 1, 100, out.senderReadShare)
         out.connectsPerMinute = num("connectsPerMinute", 5, 120, out.connectsPerMinute)
         out.sendsPerMinute = num("sendsPerMinute", 5, 600, out.sendsPerMinute)
         out.strangerMessages = num("strangerMessages", 0, 100, out.strangerMessages)
         out.retentionDays = num("retentionDays", 1, 30, out.retentionDays)
-        out.maxFileMB = num("maxFileMB", 1, 10, out.maxFileMB)
-        out.strangerFileMB = num("strangerFileMB", 0, 10, out.strangerFileMB)
+        out.maxFileMB = num("maxFileMB", 1, 25, out.maxFileMB)
+        out.strangerFileMB = num("strangerFileMB", 0, 25, out.strangerFileMB)
         out.maxGroupSize = num("maxGroupSize", 3, 10, out.maxGroupSize)
         out.inviteDays = num("inviteDays", 1, 30, out.inviteDays)
         out.memberOpenInvites = num("memberOpenInvites", 1, 20, out.memberOpenInvites)

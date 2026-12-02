@@ -142,6 +142,12 @@ public enum Ctx {
     public static let blobAead = "cha7-blob-v1"
     public static let linkPut = "cha7-linkput-v1"
     public static let linkAead = "cha7-link-v1"
+    /// Forgetting a device: the signed statement that says this device of the
+    /// account is forgotten (shared/src/devices.ts).
+    public static let unlink = "cha7-unlink-v1"
+    /// The app lock: a signed lock request (shared/src/lock.ts). v2: the
+    /// `set` answer carries an unlock token the device has to keep.
+    public static let lock = "cha7-lock-v2"
     /// The chain of rotating keys (web/src/lib/e2e.ts). Not on the wire: they
     /// only ever feed HKDF, and they are here because they are part of the key
     /// hierarchy, so changing one is a protocol change.

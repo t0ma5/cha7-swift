@@ -34,6 +34,7 @@ struct OnceViewer: View {
         case .image: return "Photo"
         case .audio: return content.name ?? "Voice message"
         case .voice: return "Voice message"
+        case .video: return content.name ?? "Video"
         case .file: return content.name ?? "File"
         case .text: return "Message"
         }
@@ -62,9 +63,9 @@ struct OnceViewer: View {
                     .textSelection(.enabled)
             }
             .frame(maxWidth: 520, maxHeight: 320)
-        case .audio, .voice, .file:
+        case .audio, .voice, .file, .video:
             VStack(spacing: 6) {
-                Image(systemName: content.kind == .file ? "doc" : "waveform")
+                Image(systemName: content.kind == .file ? "doc" : content.kind == .video ? "video" : "waveform")
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
                 Text(content.name ?? "Voice message")

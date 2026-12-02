@@ -115,6 +115,10 @@ public struct MediaMeta: Sendable, Equatable {
     public var size: Int
     /// Whose inbox holds the chunks, when it isn't the recipient's (group media).
     public var at: String?
+    /// The id the chunks are stored under, when it isn't `id`: a file forwarded
+    /// to several chats is uploaded once, and each of my own rows keeps an id
+    /// of its own for the copy on the device.
+    public var src: String?
 
     public var kind: MediaKind
     /// Always application/octet-stream for a file.
@@ -140,11 +144,11 @@ public struct MediaMeta: Sendable, Equatable {
     /// it again (epoch ms).
     public var asked: Double?
 
-    public init(id: String, key: String, nb: String, n: Int, size: Int, at: String? = nil,
+    public init(id: String, key: String, nb: String, n: Int, size: Int, at: String? = nil, src: String? = nil,
                 kind: MediaKind, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil,
                 thumb: String? = nil, fname: String? = nil, have: Bool = false, uploaded: Bool? = nil,
                 error: String? = nil, asked: Double? = nil) {
-        self.id = id; self.key = key; self.nb = nb; self.n = n; self.size = size; self.at = at
+        self.id = id; self.key = key; self.nb = nb; self.n = n; self.size = size; self.at = at; self.src = src
         self.kind = kind; self.mime = mime; self.w = w; self.h = h; self.dur = dur
         self.thumb = thumb; self.fname = fname; self.have = have; self.uploaded = uploaded
         self.error = error; self.asked = asked
@@ -154,13 +158,17 @@ public struct MediaMeta: Sendable, Equatable {
     /// `have: false`, always — the true arrives later, from the download.
     public init(_ p: Payload.MediaPayload, have: Bool = false) {
         self.init(id: p.blob.id, key: p.blob.key, nb: p.blob.nb, n: p.blob.n, size: p.blob.size,
-                  at: p.blob.at, kind: p.kind, mime: p.mime, w: p.w, h: p.h, dur: p.dur,
+                  at: p.blob.at, src: p.blob.src, kind: p.kind, mime: p.mime, w: p.w, h: p.h, dur: p.dur,
                   thumb: p.thumb, fname: p.fname, have: have)
     }
 
     /// The same fields as a blob, for the code that fetches chunks and does not
     /// care what the file is.
-    public var blob: BlobRef { BlobRef(id: id, key: key, nb: nb, n: n, size: size, at: at) }
+    public var blob: BlobRef { BlobRef(id: id, key: key, nb: nb, n: n, size: size, at: at, src: src) }
+
+    /// The id the chunks are stored under on the server: the shared upload's
+    /// id when there is one, else this row's own.
+    public var storedId: String { src ?? id }
 
     func json() -> JSONValue {
         var kv: [(key: String, value: JSONValue)] = [
@@ -168,6 +176,7 @@ public struct MediaMeta: Sendable, Equatable {
             ("n", .number(Double(n))), ("size", .number(Double(size))),
         ]
         if let at { kv.append(("at", .string(at))) }
+        if let src { kv.append(("src", .string(src))) }
         kv.append(("kind", .string(kind.rawValue)))
         kv.append(("mime", .string(mime)))
         kv.append(("have", .bool(have)))
@@ -191,7 +200,7 @@ public struct MediaMeta: Sendable, Equatable {
               let mime = v["mime"]?.stringValue
         else { return nil }
         return MediaMeta(
-            id: id, key: key, nb: nb, n: Int(n), size: Int(size), at: v["at"]?.stringValue,
+            id: id, key: key, nb: nb, n: Int(n), size: Int(size), at: v["at"]?.stringValue, src: v["src"]?.stringValue,
             kind: kind, mime: mime, w: v["w"]?.numberValue, h: v["h"]?.numberValue,
             dur: v["dur"]?.numberValue, thumb: v["thumb"]?.stringValue, fname: v["fname"]?.stringValue,
             have: v["have"]?.boolValue ?? false, uploaded: v["uploaded"]?.boolValue,
@@ -222,6 +231,7 @@ public struct OnceInfo: Sendable, Equatable {
         switch kind {
         case .image: return .image
         case .file: return .file
+        case .video: return .video
         case .audio: return fname == nil || fname!.isEmpty ? .voice : .audio
         case .text: return .text
         }

@@ -292,6 +292,7 @@ struct ComposerView: View {
         switch attachment.media?.kind {
         case .image: return "Photo"
         case .audio: return attachment.media?.name ?? "Voice message"
+        case .video: return attachment.media?.name ?? "Video"
         case .file: return attachment.media?.name ?? "File"
         case nil: return ""
         }
@@ -302,6 +303,7 @@ struct ComposerView: View {
         switch attachment.media?.kind {
         case .image: return "Photo to send"
         case .audio: return "Audio to send"
+        case .video: return "Video to send"
         case .file: return "File to send"
         case nil: return ""
         }
@@ -312,6 +314,7 @@ struct ComposerView: View {
         switch attachment.media?.kind {
         case .image: return "photo"
         case .audio: return "music.note"
+        case .video: return "video"
         case .file: return "doc"
         case nil: return "doc"
         }
@@ -332,6 +335,11 @@ struct ComposerView: View {
         case .audio:
             let length = pending.dur.map { ComposerView.fmtDur($0) } ?? ""
             return ["Audio", length, size].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .video:
+            let pixels = (pending.w != nil && pending.h != nil)
+                ? "\(Int(pending.w ?? 0)) × \(Int(pending.h ?? 0))" : ""
+            let length = pending.dur.map { ComposerView.fmtDur($0) } ?? ""
+            return ["Video", pixels, length, size].filter { !$0.isEmpty }.joined(separator: " · ")
         case .file:
             return "File · \(size)"
         }

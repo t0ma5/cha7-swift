@@ -88,6 +88,13 @@ public actor InboxDriver {
     /// `SELF_WAIT_MS` in the TypeScript: how long a `self` frame waits for
     /// its answer before falling back to HTTP.
     public static let selfWaitMs: Double = 5_000
+    /// The envelopes this session has already tried to send, as
+    /// "inbox id". A second try tells the inbox to look whether it already
+    /// holds a copy (the TS's `tried`).
+    private var tried: Set<String> = []
+    /// When this driver started: an envelope older than this may have gone
+    /// out in an earlier session, so it is a retry too (the TS's `since`).
+    private let since: Double
     /// The one `events` consumer runs under this; `stop` bumps it so the
     /// consumer leaves its stream instead of feeding a stopped driver.
     private var loopGeneration = 0
@@ -134,6 +141,7 @@ public actor InboxDriver {
         self.session = socket.makeSession(configuration: configuration)
         self.clock = socket.clock
         self.backoff = Backoff(random: socket.random)
+        self.since = socket.clock.wallNowMs
     }
 
     /// The test's hooks. An app passes its callbacks at init when the app
@@ -302,7 +310,7 @@ public actor InboxDriver {
     /// connection that dies means no answer (0), and no answer at all
     /// within `SELF_WAIT_MS` means no answer (0). The three are the SAME
     /// answer, because the caller falls back to HTTP on all three.
-    public func sendSelf(_ env: Envelope) async -> Int {
+    public func sendSelf(_ env: Envelope, retry: Bool = false) async -> Int {
         // `if (!ws || ws.readyState !== WebSocket.OPEN) return 0`
         guard socket.didOpen, socket.task != nil else { return 0 }
         let id = env.id
@@ -315,8 +323,24 @@ public actor InboxDriver {
                 try? await Task.sleep(nanoseconds: UInt64(Self.selfWaitMs * 1_000_000))
                 await self?.selfTimedOut(id)
             }
-            socket.send(.selfEnvelope(env))
+            socket.send(.selfEnvelope(env, retry: retry))
         }
+    }
+
+    /// Is this envelope a retry (the TypeScript's `retried`)?
+    ///
+    /// An envelope with this id may have reached that inbox before: this
+    /// session tried it, or it was written before the session began (so an
+    /// earlier one may have sent it). The inbox is told, and only then does
+    /// it look for a copy it already holds. Guessing "yes" too often only
+    /// costs the inbox a lookup; a missed "yes" at worst leaves a second
+    /// copy, which the receiving app drops.
+    private func retried(to: String, env: Envelope) -> Bool {
+        let key = "\(to) \(env.id)"
+        let again = Double(env.ts) < since || tried.contains(key)
+        if tried.count > 5000 { tried.removeAll() }
+        tried.insert(key)
+        return again
     }
 
     /// The `sent` frame arrived: this envelope's status.
@@ -743,7 +767,7 @@ public actor InboxDriver {
         if to == socket.me.publicKeyB64, socket.didOpen {
             var unanswered: [Int] = []
             for e in envs {
-                let status = await sendSelf(e.env)
+                let status = await sendSelf(e.env, retry: retried(to: to, env: e.env))
                 if status == 0 {
                     unanswered.append(e.i)   // no answer: try HTTP
                 } else {
@@ -754,7 +778,10 @@ public actor InboxDriver {
         }
         // The rest goes by HTTP.
         if !rest.isEmpty {
-            let res = await post(to: to, envs: rest.map { $0.env }, push: rest.contains { $0.push })
+            // Every one is counted as tried (no short cut), and one retry
+            // marks the request.
+            let retry = rest.map { retried(to: to, env: $0.env) }.contains(true)
+            let res = await post(to: to, envs: rest.map { $0.env }, push: rest.contains { $0.push }, retry: retry)
             for (k, e) in rest.enumerated() { out[e.i] = res[k] }
         }
         // 410: their inbox says that key is too old to seal to. Ask for the
@@ -821,9 +848,9 @@ public actor InboxDriver {
     }
 
     /// The envelopes go out by HTTP (the TypeScript's `post`).
-    private func post(to: String, envs: [Envelope], push: Bool) async -> [SendError?] {
+    private func post(to: String, envs: [Envelope], push: Bool, retry: Bool = false) async -> [SendError?] {
         guard let net else { return envs.map { _ in SendError("No connection.", retry: true) } }
-        return await net.send(to: to, envs: envs, push: push, cert: cert)
+        return await net.send(to: to, envs: envs, push: push, cert: cert, retry: retry)
     }
 
     // ---------- the messages that arrive ----------

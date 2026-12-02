@@ -196,7 +196,14 @@ extension Payload {
             guard let s = raw.stringValue, FieldPattern.isPubkey(s) else { return nil }
             at = s
         }
-        return BlobRef(id: id, key: key, nb: nb, n: Int(n), size: Int(size), at: at)
+        // Stored under another id: only a shared upload (which says whose
+        // inbox), and really another id.
+        var src: String?
+        if let raw = x?["src"], raw != .null {
+            guard let s = raw.stringValue, FieldPattern.isMsgId(s), s != id, at != nil else { return nil }
+            src = s
+        }
+        return BlobRef(id: id, key: key, nb: nb, n: Int(n), size: Int(size), at: at, src: src)
     }
 
     /// The strict group state (shared/src/groups.ts): an unclean name, a
@@ -274,8 +281,15 @@ extension Payload {
         guard let kind = kindRaw.flatMap({ MediaKind(rawValue: $0) }) else { return nil }
         guard case .string(let name)? = o["name"], utf16Len(name) <= Cha7Protocol.maxNameChars * 4 else { return nil }
         guard let blob = parseBlob(o["blob"]) else { return nil }
-        let mimes: [String] = kind == .image ? Cha7Protocol.imageMimes : kind == .audio ? Cha7Protocol.audioMimes : [Cha7Protocol.fileMime]
+        let mimes: [String] = kind == .image ? Cha7Protocol.imageMimes : kind == .audio ? Cha7Protocol.audioMimes : kind == .video ? Cha7Protocol.videoMimes : [Cha7Protocol.fileMime]
         guard let mime = o["mime"]?.stringValue, mimes.contains(mime) else { return nil }
+        if kind == .video {
+            // A video says how large it is on screen (whole pixels, within
+            // what the app encodes) and has no name.
+            guard let w = o["w"]?.intValue, let h = o["h"]?.intValue,
+                  w >= 2, h >= 2, w <= Cha7Protocol.maxVideoSide, h <= Cha7Protocol.maxVideoSide else { return nil }
+            if o["fname"] != nil, o["fname"] != .null { return nil }
+        }
         if kind == .file {
             // Only a name and a size: nothing that would make an app show or play it.
             if o["w"] != nil || o["h"] != nil || o["dur"] != nil || o["thumb"] != nil { return nil }

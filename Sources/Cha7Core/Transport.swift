@@ -24,6 +24,10 @@ public enum Cha7Header {
     public static let member = "Cha7-Member"
     /// "1" on /send when the message should wake closed apps.
     public static let push = "Cha7-Push"
+    /// "1" when the request carries an envelope the sender's app has tried to
+    /// send before (its answer got lost, or the app was closed meanwhile).
+    /// Only then does the inbox look whether it already holds a copy.
+    public static let retry = "Cha7-Retry"
     /// A shared upload: the readers' keys, comma-separated.
     public static let readers = "Cha7-Readers"
     /// A link-drop GET answers with the part count here.
@@ -399,16 +403,19 @@ extension ApiRequest {
     /// a lone envelope is printed as an object, several as an array — which
     /// decides whether the answer is a status or `{"s":[…]}`, so the client
     /// that batches a backlog must send the array and read the array.
-    public static func send(to: String, envs: [Envelope], push: Bool, cert: String) -> ApiRequest {
+    public static func send(to: String, envs: [Envelope], push: Bool, cert: String, retry: Bool = false) -> ApiRequest {
         let body: JSONValue = envs.count == 1 ? envs[0].jsonValue : .array(envs.map { $0.jsonValue })
+        var headers: [(name: String, value: String)] = [
+            ("Content-Type", "application/json"),
+            (Cha7Header.member, cert),
+            (Cha7Header.push, push ? "1" : "0"),
+        ]
+        // Only when the envelope may already be there.
+        if retry { headers.append((Cha7Header.retry, "1")) }
         return ApiRequest(
             method: .post,
             path: "/inbox/\(pathSegment(to))/send",
-            headers: [
-                ("Content-Type", "application/json"),
-                (Cha7Header.member, cert),
-                (Cha7Header.push, push ? "1" : "0"),
-            ],
+            headers: headers,
             body: Data(JSONValue.stringify(body).utf8)
         )
     }

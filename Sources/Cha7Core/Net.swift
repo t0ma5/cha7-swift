@@ -92,8 +92,8 @@ extension Net {
     /// accepted. A batch's body answer is `{"s": [...]}`, and a junk answer
     /// counts as a retryable failure for every envelope, like `post`'s
     /// "Send failed (bad answer)".
-    public func send(to: String, envs: [Envelope], push: Bool, cert: String) async -> [SendError?] {
-        let (body, status) = await perform(.send(to: to, envs: envs, push: push, cert: cert))
+    public func send(to: String, envs: [Envelope], push: Bool, cert: String, retry: Bool = false) async -> [SendError?] {
+        let (body, status) = await perform(.send(to: to, envs: envs, push: push, cert: cert, retry: retry))
         if envs.count == 1 || status != 200 { return envs.map { _ in SendError.outcome(status) } }
         guard let json = JSONValue.tryParse(String(decoding: body, as: UTF8.self)),
               let answer = BatchAnswer.parse(json, expecting: envs.count) else {

@@ -153,7 +153,7 @@ final class Stage2SocketTests: XCTestCase {
     func testOnlyThreeKindsMustSurvive() throws {
         XCTAssertTrue(Unconfirmed.mustSurvive(.contact(pub: "p", state: .accepted)), "a removal isn't in the contacts list the next connect sends")
         XCTAssertTrue(Unconfirmed.mustSurvive(.blobdone(id: "b")))
-        XCTAssertTrue(Unconfirmed.mustSurvive(.unlink(id: "d")))
+        XCTAssertTrue(Unconfirmed.mustSurvive(.unlink(id: "d", ts: 1, sig: String(repeating: "s", count: 86))))
         XCTAssertFalse(Unconfirmed.mustSurvive(.away))
         XCTAssertFalse(Unconfirmed.mustSurvive(.here))
         XCTAssertFalse(Unconfirmed.mustSurvive(.pushtest))
@@ -178,8 +178,8 @@ final class Stage2SocketTests: XCTestCase {
         var u = Unconfirmed()
         // Fill the deferred queue with older frames, then a death with the
         // unconfirmed ones: older first (the TypeScript's spread order).
-        u.deferIfNeeded(ClientFrame.unlink(id: "old1"))
-        u.deferIfNeeded(ClientFrame.unlink(id: "old2"))
+        u.deferIfNeeded(ClientFrame.unlink(id: "old1", ts: 1, sig: String(repeating: "s", count: 86)))
+        u.deferIfNeeded(ClientFrame.unlink(id: "old2", ts: 1, sig: String(repeating: "s", count: 86)))
         u.sent(ClientFrame.blobdone(id: "new"))
         u.connectionDied()
         let deferred = u.takeDeferred()
@@ -194,7 +194,7 @@ final class Stage2SocketTests: XCTestCase {
 
     func testFinalCloseDropsEverything() throws {
         var u = Unconfirmed()
-        u.sent(ClientFrame.unlink(id: "x"))
+        u.sent(ClientFrame.unlink(id: "x", ts: 1, sig: String(repeating: "s", count: 86)))
         u.deferIfNeeded(ClientFrame.contact(pub: "p", state: .blocked))
         u.accountEnded()
         XCTAssertTrue(u.queue.isEmpty)
