@@ -14,6 +14,7 @@ import Cha7Core
 
 struct OnceViewer: View {
     let content: AppModel.OnceContent
+    @State private var revealed = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -58,9 +59,10 @@ struct OnceViewer: View {
             }
         case .text:
             ScrollView {
-                Text(content.text)
+                MessageBlocks(text: content.text, link: .accentColor,
+                              textColor: .primary, quiet: .secondary,
+                              baseSize: 16, revealed: $revealed)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
             }
             .frame(maxWidth: 520, maxHeight: 320)
         case .audio, .voice, .file, .video:
@@ -79,3 +81,4 @@ struct OnceViewer: View {
         }
     }
 }
+

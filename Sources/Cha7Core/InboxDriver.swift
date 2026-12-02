@@ -193,6 +193,8 @@ public actor InboxDriver {
     /// open chat. Without it the window would only change when something else
     /// happened to poke it.
     public func setOnStored(_ hook: @escaping @Sendable () -> Void) { onStored = hook }
+    /// The hello frame (the web client's `onHello`): the server's own limits.
+    public func setOnHello(_ hook: @escaping @Sendable (ServerFrame) -> Void) { onHello = hook }
 
     // ---------- the public life of the driver ----------
 

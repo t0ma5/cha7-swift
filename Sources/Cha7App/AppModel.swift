@@ -88,6 +88,9 @@ final class AppModel: ObservableObject {
     private(set) var mediaStore: MediaStore?
     /// The folder the files are in, for the screens that draw them.
     var mediaFolder: URL? { mediaStore?.folder }
+    /// The server's own limit for a file (bytes), from the hello frame; the
+    /// protocol's cap when no hello has arrived yet.
+    private(set) var maxFileBytes: Int = Blob.maxMediaBytes
 
     /// The chat list, the requests, the badge and the open chat: one read of
     /// each, and one refresh when something arrived.
@@ -105,6 +108,13 @@ final class AppModel: ObservableObject {
         // The badge on the Dock icon: the same count, where macOS shows it.
         NSApp.dockTile.badgeLabel = badge > 0 ? String(badge) : nil
         loadMessages()
+    }
+
+    /// The hello frame: the server's own limit for a file, and the cap of the
+    /// protocol when it is bigger (the web's `onHello`).
+    private func applyHello(_ frame: ServerFrame) {
+        guard case .hello(let hello) = frame, let maxFile = hello.maxFile, maxFile > 0 else { return }
+        maxFileBytes = min(maxFile, Blob.maxMediaBytes)
     }
 
     /// The open chat is read, in the order the web client's `readAll` does it
@@ -291,6 +301,9 @@ final class AppModel: ObservableObject {
             }
             await driver.setOnStatus { [weak self] status in
                 Task { @MainActor in self?.show(status) }
+            }
+            await driver.setOnHello { [weak self] frame in
+                Task { @MainActor in self?.applyHello(frame) }
             }
             self.driver = driver
             reload()

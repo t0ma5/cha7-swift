@@ -110,8 +110,9 @@ extension AppModel {
     /// an audio — happens OFF the main thread: a forty-megapixel picture is a
     /// second of work, and the window has to keep moving while it happens.
     func prepareMedia(from url: URL) async throws -> PreparedMedia {
-        try await Task.detached(priority: .userInitiated) {
-            try await MediaPrepare.prepare(from: url)
+        let maxBytes = maxFileBytes
+        return try await Task.detached(priority: .userInitiated) {
+            try await MediaPrepare.prepare(from: url, maxBytes: maxBytes)
         }.value
     }
 }
@@ -135,9 +136,9 @@ enum MediaPrepare {
     static let thumbSide = 40
 
     /// The file, ready to be sent.
-    static func prepare(from url: URL) async throws -> AppModel.PreparedMedia {
+    static func prepare(from url: URL, maxBytes: Int = Blob.maxMediaBytes) async throws -> AppModel.PreparedMedia {
         let bytes = try Data(contentsOf: url)
-        guard !bytes.isEmpty, bytes.count <= Blob.maxMediaBytes else { throw MediaSendError.tooBig }
+        guard !bytes.isEmpty, bytes.count <= maxBytes else { throw MediaSendError.tooBig }
         let type = UTType(filenameExtension: url.pathExtension.lowercased())
 
         // An image: its size, its preview, and a smaller copy when it is big

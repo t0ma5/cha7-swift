@@ -1,0 +1,279 @@
+// Block rendering for message text: the port of the web client's
+// `FormattedText.svelte` (the `blk`/`inl` snippets).
+//
+// The parser (`Cha7Core.formatText`) hands the tree of blocks to draw —
+// paragraphs and headings holding spans, code blocks, rules, quotes, lists and
+// tables. What this draws is what the browser draws there: same characters,
+// same styles, same spoiler rules. Anything the parser does not model is left
+// as it is: a long line keeps its markers, and a long text is drawn as links
+// only.
+
+import SwiftUI
+import Cha7Core
+
+/// A message drawn as the web client draws it: blocks of spans, headings, code
+/// blocks, rules, quotes, lists and tables.
+///
+/// Spoilers `||…||` start hidden; one tap on one of them reveals every spoiler
+/// in the bubble (the `revealed` state is the whole message's).
+struct MessageBlocks: View {
+    let text: String
+    let link: Color
+    let textColor: Color
+    let quiet: Color
+    /// Point size of the base font. 17 for a message, 13 for a caption.
+    var baseSize: CGFloat = 17
+    /// Whether the message is one of mine (aligned right).
+    var out: Bool = false
+    /// Shared for the whole bubble: one tap reveals every spoiler in it.
+    var revealed: Binding<Bool> = .constant(false)
+
+    private var align: TextAlignment { out ? .trailing : .leading }
+
+    var body: some View {
+        BlockFlow(revealed: revealed, blocks: formatText(text),
+                  link: link, textColor: textColor, quiet: quiet,
+                  baseSize: baseSize, align: align)
+            .textSelection(.enabled)
+    }
+}
+
+/// One block tree, drawn recursively (quotes and list items nest).
+private struct BlockFlow: View {
+    @Binding var revealed: Bool
+    let blocks: [Block]
+    let link: Color
+    let textColor: Color
+    let quiet: Color
+    let baseSize: CGFloat
+    let align: TextAlignment
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: Block) -> some View {
+        switch block {
+        case .p(let spans):
+            textView(spans, size: baseSize, weight: .regular)
+        case .h(let level, let spans):
+            textView(spans, size: headingSize(level), weight: .bold)
+        case .pre(let text, let lang):
+            codeBlockView(text, lang: lang)
+        case .hr:
+            Rectangle()
+                .fill(textColor.opacity(0.25))
+                .frame(height: 1)
+        case .quote(let blocks):
+            quoteView(blocks)
+        case .list(let ordered, let items):
+            listView(ordered, items)
+        case .table(let aligns, let head, let rows):
+            tableView(aligns, head, rows)
+        }
+    }
+
+    // ---- the spans of one block ----
+
+    private func headingSize(_ level: Int) -> CGFloat {
+        switch level {
+        case 1: return baseSize * 1.35
+        case 2: return baseSize * 1.18
+        case 3: return baseSize * 1.05
+        default: return baseSize
+        }
+    }
+
+    private func spansToAttributedString(_ spans: [Span], size: CGFloat,
+                                         weight: Font.Weight) -> AttributedString {
+        var out = AttributedString()
+        for span in spans {
+            let hidden = span.sp != nil && !revealed
+            let text = hidden ? SPOILER_MASK : span.text
+            var piece = AttributedString(text)
+            if let href = span.href, let url = URL(string: href) {
+                // The link attribute is what makes a tap open it; the colour
+                // and the rule are what make it look like one.
+                piece.link = url
+                piece.foregroundColor = link
+                piece.underlineStyle = .single
+            }
+            if span.code {
+                piece.font = .system(size: size, design: .monospaced)
+            } else {
+                var font = Font.system(size: size)
+                if weight == .bold { font = font.bold() }
+                if span.b { font = font.bold() }
+                if span.i { font = font.italic() }
+                piece.font = font
+                if span.s { piece.strikethroughStyle = .single }
+            }
+            if hidden {
+                // A grey block until tapped (the spoiler's own style is not shown).
+                piece.backgroundColor = quiet.opacity(0.32)
+                piece.foregroundColor = quiet
+                if span.code == false {
+                    piece.font = .system(size: size)
+                }
+            } else if span.sp != nil {
+                // Tapped open: still marked as what was hidden (the web's `.shown`).
+                piece.backgroundColor = quiet.opacity(0.18)
+            }
+            if piece.foregroundColor == nil { piece.foregroundColor = textColor }
+            out += piece
+        }
+        return out
+    }
+
+    @ViewBuilder
+    private func textView(_ spans: [Span], size: CGFloat, weight: Font.Weight) -> some View {
+        let hidden = spans.contains { $0.sp != nil && !revealed }
+        let attr = spansToAttributedString(spans, size: size, weight: weight)
+        Text(attr)
+            .font(.system(size: size, weight: weight))
+            .foregroundStyle(textColor)
+            .multilineTextAlignment(align)
+            .onTapGesture { if hidden { revealed = true } }
+    }
+
+    // ---- code blocks ----
+
+    private func codeBlockView(_ text: String, lang: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !lang.isEmpty {
+                Text(lang)
+                    .font(.system(size: baseSize - 7, design: .monospaced))
+                    .foregroundStyle(quiet)
+                    .padding(.bottom, 4)
+                    .accessibilityLabel("")
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(text)
+                    .font(.system(size: baseSize - 1, design: .monospaced))
+                    .foregroundStyle(textColor)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(quiet.opacity(0.16)))
+    }
+
+    // ---- quotes ----
+
+    private func quoteView(_ blocks: [Block]) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Rectangle()
+                .fill(textColor.opacity(0.35))
+                .frame(width: 3)
+                .frame(maxHeight: .infinity)
+                .clipShape(Capsule())
+            BlockFlow(revealed: $revealed, blocks: blocks,
+                      link: link, textColor: textColor, quiet: quiet,
+                      baseSize: baseSize, align: align)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // ---- lists ----
+
+    private func listView(_ ordered: Bool, _ items: [Item]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                listItemView(ordered, item)
+            }
+        }
+    }
+
+    private func listItemView(_ ordered: Bool, _ item: Item) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            listMarker(ordered, item)
+            BlockFlow(revealed: $revealed, blocks: item.blocks,
+                      link: link, textColor: textColor, quiet: quiet,
+                      baseSize: baseSize, align: align)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// The marker hangs left of the text, so a long item wraps under its own text.
+    private func listMarker(_ ordered: Bool, _ item: Item) -> some View {
+        let base = Font.system(size: baseSize)
+        return Group {
+            if ordered, let num = item.num {
+                Text("\(num).")
+                    .font(base)
+                    .foregroundStyle(quiet)
+            }
+            if let box = item.box {
+                Text(box == .done ? BOX_DONE : BOX_OPEN)
+                    .font(base)
+                    .foregroundStyle(box == .done ? .green : quiet)
+            }
+            if !ordered && item.box == nil {
+                Text("•")
+                    .font(base)
+                    .foregroundStyle(quiet)
+            }
+        }
+        .fixedSize()
+    }
+
+    // ---- tables ----
+
+    private func tableView(_ aligns: [Align], _ head: [[Span]], _ rows: [[[Span]]]) -> some View {
+        let allText = ([head] + rows).map { row in
+            row.map { $0.map(\.text).joined() }
+        }
+        let cols = max(head.count, rows.map(\.count).max() ?? 0)
+        var maxChars = [Int](repeating: 1, count: cols)
+        for row in allText {
+            for (k, cell) in row.enumerated() where k < cols {
+                maxChars[k] = max(maxChars[k], cell.count)
+            }
+        }
+        let charWidth = (baseSize - 2) * 0.6
+        let colWidths = maxChars.map { CGFloat($0) * charWidth + 12 }
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                tableRowView(head, sizes: colWidths, aligns: aligns, head: true)
+                Rectangle()
+                    .fill(textColor.opacity(0.2))
+                    .frame(height: 1)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    tableRowView(row, sizes: colWidths, aligns: aligns, head: false)
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(quiet.opacity(0.16)))
+        }
+    }
+
+    private func tableRowView(_ row: [[Span]], sizes: [CGFloat], aligns: [Align], head: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(row.enumerated()), id: \.offset) { k, spans in
+                let width = k < sizes.count ? sizes[k] : 40
+                let cell = aligns.indices.contains(k) ? aligns[k] : .none
+                cellView(spans, width: width, align: cell, head: head)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func cellView(_ spans: [Span], width: CGFloat, align: Align, head: Bool) -> some View {
+        let hidden = spans.contains { $0.sp != nil && !revealed }
+        let alignment: TextAlignment = align == .center ? .center : (align == .right ? .trailing : .leading)
+        let attr = spansToAttributedString(spans, size: baseSize - 2,
+                                           weight: head ? .bold : .regular)
+        Text(attr)
+            .font(.system(size: baseSize - 2, weight: head ? .bold : .regular, design: .monospaced))
+            .frame(width: width, alignment: alignment == .leading ? .leading : alignment == .trailing ? .trailing : .center)
+            .multilineTextAlignment(alignment)
+            .onTapGesture { if hidden { revealed = true } }
+    }
+}

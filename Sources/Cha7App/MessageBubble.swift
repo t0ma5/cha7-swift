@@ -9,9 +9,9 @@
 //
 // The text is drawn with the same rules as the web client: the markers are out,
 // the links are links, and `code` is monospaced. The port of that parser is
-// `Cha7Core.MessageText`, so a message drawn here and a message drawn in the
-// browser look the same, and a message that disagrees with the browser is a bug
-// in the parser and not in this file.
+// `Cha7Core.formatText` (see `BlocksView.swift` for what is drawn), so a message
+// drawn here and a message drawn in the browser look the same, and a message
+// that disagrees with the browser is a bug in the parser and not in this file.
 //
 // The colours are not one accent with different opacities, and the reason is
 // worth keeping in mind before changing them: `Color.secondary.opacity(0.12)` is
@@ -41,6 +41,9 @@ struct MessageBubble: View {
 
     /// The `…` button, shown faintly and fully under the pointer (the web shows
     /// it on hover and focus, and hides it on touch screens).
+    /// Whether the spoilers in this bubble have been tapped open. One tap
+    /// reveals every spoiler in the bubble.
+    @State private var revealedSpoilers = false
     @State private var hovering = false
     /// Deleting for everyone is asked for, not assumed: their app hides a message
     /// the person may already have read.
@@ -190,7 +193,8 @@ struct MessageBubble: View {
             }
         } else if let media = message.media {
             BubbleMedia(media: media, caption: message.text, palette: palette,
-                        mine: message.out, folder: mediaFolder)
+                        mine: message.out, folder: mediaFolder,
+                        revealed: $revealedSpoilers)
         } else if !message.text.isEmpty {
             text(message.text)
         } else if message.kind == .image {
@@ -202,11 +206,9 @@ struct MessageBubble: View {
 
     /// The text, with the formatting the web client draws.
     private func text(_ string: String) -> some View {
-        Text(messageText(string, link: palette.link))
-            .font(.body)
-            .foregroundStyle(palette.text)
-            .textSelection(.enabled)
-            .multilineTextAlignment(message.out ? .trailing : .leading)
+        MessageBlocks(text: string, link: palette.link,
+                      textColor: palette.text, quiet: palette.quiet,
+                      out: message.out, revealed: $revealedSpoilers)
     }
 
     /// The pill under the bubble: each emoji once, theirs first and mine last,
@@ -551,6 +553,8 @@ struct BubbleMedia: View {
     /// Where the decrypted files live. Nil, or a file that is not there yet, and
     /// the bubble falls back to what travelled inside the message.
     var folder: URL? = nil
+    /// Shared with the bubble's text so that one tap reveals every spoiler.
+    var revealed: Binding<Bool> = .constant(false)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -591,10 +595,9 @@ struct BubbleMedia: View {
                 }
             }
             if !caption.isEmpty {
-                Text(messageText(caption, link: palette.link))
-                    .font(.callout)
-                    .foregroundStyle(palette.text)
-                    .textSelection(.enabled)
+                MessageBlocks(text: caption, link: palette.link,
+                              textColor: palette.text, quiet: palette.quiet,
+                              baseSize: 13, revealed: revealed)
             }
         }
     }
@@ -852,35 +855,3 @@ enum OnceWords {
     }
 }
 
-/// A message's text as the browser draws it: markers gone, links open, `code`
-/// monospaced, and the styles that really paired applied.
-///
-/// The runs come out flat because they nest (`*bold _and italic_*`), so each one
-/// carries the style it is drawn with; that is also why this is a loop over
-/// `MessageText.format` and not a string replacement.
-func messageText(_ text: String, link: Color) -> AttributedString {
-    var out = AttributedString()
-    for span in MessageText.format(text) {
-        var piece = AttributedString(span.text)
-        if let href = span.href, let url = URL(string: href) {
-            // The link attribute is what makes a tap open it; the colour and the
-            // rule are what make it look like one.
-            piece.link = url
-            piece.foregroundColor = link
-            piece.underlineStyle = .single
-        }
-        if span.code {
-            // Same size as the text around it, so a line with `code` in it does
-            // not shift.
-            piece.font = .system(.body, design: .monospaced)
-        } else {
-            var font = Font.system(.body)
-            if span.bold { font = font.bold() }
-            if span.italic { font = font.italic() }
-            piece.font = font
-            if span.struck { piece.strikethroughStyle = .single }
-        }
-        out += piece
-    }
-    return out
-}

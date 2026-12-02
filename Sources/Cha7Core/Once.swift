@@ -128,7 +128,11 @@ public enum Once {
         out.media = nil
         out.edited = nil
         let kind = message.once?.k ?? kind(of: message.kind ?? .text, fname: message.media?.fname)
-        out.once = OnceInfo(st: st ?? message.once?.st ?? .noOnce, k: kind, at: at)
+        let stt: OnceStatus = st ?? message.once?.st ?? .noOnce
+        // The web's rule (once.ts): the stamp is kept when the state is
+        // unchanged and no explicit stamp is passed; otherwise it is dropped.
+        let keep = at ?? (stt == message.once?.st ? message.once?.at : nil)
+        out.once = OnceInfo(st: stt, k: kind, at: keep)
         return out
     }
 }

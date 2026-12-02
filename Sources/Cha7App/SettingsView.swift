@@ -42,6 +42,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             accountSection
+            usageSection
             serverSection
             deviceSection
         }
@@ -87,6 +88,17 @@ struct SettingsView: View {
     private var contactLink: String {
         guard !model.myPub.isEmpty else { return "" }
         return "\(model.origin)/#\(ContactLink.contactFragment(pub: model.myPub, name: model.myName))"
+    }
+
+    // ---------- usage today ----------
+
+    /// This server's own usage numbers: this account's use against the
+    /// Free plan's limits, and this instance's own numbers. It fetches when
+    /// the window opens, and the Refresh button asks again.
+    private var usageSection: some View {
+        Section {
+            UsageView()
+        }
     }
 
     // ---------- the server ----------
