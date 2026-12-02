@@ -38,10 +38,22 @@ struct SettingsView: View {
     /// Which thing went on the pasteboard, so the button says so for a moment
     /// and a person knows their click did something.
     @State private var copied: String?
+    // ---------- the lock ----------
+    /// The PIN and its confirmation, shown while the lock is off or while
+    /// changing it — the web's two fields.
+    @State private var lockPin1 = ""
+    @State private var lockPin2 = ""
+    /// Window for the lock row's small forms: change PIN, remove PIN.
+    @State private var lockForm: String? = nil
+    @State private var lockBusy = false
+    @State private var lockError = ""
+    @State private var lockDone = ""
 
     var body: some View {
         Form {
             accountSection
+            lockSection
+            storageSection
             usageSection
             serverSection
             deviceSection
@@ -164,6 +176,190 @@ struct SettingsView: View {
         }
     }
 
+    // ---------- the lock ----------
+
+    /// The web's LockSettings: turn the lock on with a PIN, lock now, the
+    /// auto-lock choice, change or remove the PIN. No biometric unlock,
+    /// no panic PIN: those are not wired in this port yet.
+    private var lockSection: some View {
+        Section {
+            if let rec = model.lockRecord {
+                lockOnView(rec)
+            } else {
+                lockOffView
+            }
+            if !lockError.isEmpty {
+                Text(lockError).font(.callout).foregroundStyle(.red)
+            }
+            if !lockDone.isEmpty {
+                Text(lockDone).font(.callout).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("App lock")
+        } footer: {
+            notes("With the lock on, cha7 asks for a PIN when it is opened — and when it is in the background for as long as you choose. The PIN is not stored: only its proof, derived the same way the web client derives it.", nil)
+        }
+    }
+
+    /// Off: the web's picture of what this buys, and the two fields.
+    private var lockOffView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Off. With the lock on, cha7 asks for a PIN when it is opened, and what it keeps on this device is encrypted: message text, photos and files, names, your account key.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            pinFields
+            HStack(spacing: 8) {
+                Button(lockBusy ? "Turning on…" : "Turn on the lock") { turnOn() }
+                    .disabled(lockBusy || lockPin1.isEmpty || lockPin2.isEmpty)
+            }
+            Text("A forgotten PIN can't be reset: without it (or biometric unlock) the data on this device is lost.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// On: the lock now button, the background-time choice, change/remove.
+    private func lockOnView(_ rec: LockRecord) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("On. What cha7 keeps on this device is encrypted and opens with your PIN.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Button("Lock now") { lockNow() }
+            Text("Lock when cha7 was in the background:")
+                .font(.callout)
+            ForEach(lockAfterChoices, id: \.ms) { choice in
+                HStack(spacing: 6) {
+                    Image(systemName: "circle")
+                        .foregroundStyle(rec.after == choice.ms ? Color.accentColor : Color.secondary)
+                    Button {
+                        setAutoLock(choice.ms)
+                    } label: {
+                        Text(choice.label)
+                            .foregroundStyle(rec.after == choice.ms ? Color.primary : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(lockBusy)
+                }
+            }
+            switch lockForm {
+            case "pin":
+                pinFields
+                HStack(spacing: 8) {
+                    Button(lockBusy ? "Changing…" : "Change PIN") { changePin() }
+                        .disabled(lockBusy || lockPin1.isEmpty || lockPin2.isEmpty)
+                    Button("Cancel") { lockForm = nil }
+                        .disabled(lockBusy)
+                }
+            case "remove":
+                Text("Removes the lock: what is stored on this device is decrypted again, and anyone holding it can open cha7.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Button(lockBusy ? "Removing…" : "Remove PIN", role: .destructive) { removeLock() }
+                        .disabled(lockBusy)
+                    Button("Cancel") { lockForm = nil }
+                        .disabled(lockBusy)
+                }
+            default:
+                HStack(spacing: 8) {
+                    Button("Change PIN") { lockForm = "pin"; resetLockForm() }
+                        .disabled(lockBusy)
+                    Button("Remove PIN", role: .destructive) { lockForm = "remove"; resetLockForm() }
+                        .disabled(lockBusy)
+                }
+            }
+        }
+    }
+
+    private var pinFields: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("PIN").font(.caption)
+                SecureField("Required", text: $lockPin1)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(lockBusy)
+                    .onSubmit { changePin() }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("PIN confirmation").font(.caption)
+                SecureField("Required", text: $lockPin2)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(lockBusy)
+                    .onSubmit { changePin() }
+            }
+        }
+    }
+
+    private let lockAfterChoices = [
+        (ms: 0, label: "Right away"),
+        (ms: 60_000, label: "After 1 minute"),
+        (ms: 5 * 60_000, label: "After 5 minutes"),
+        (ms: 3_600_000, label: "After 1 hour"),
+    ]
+
+    private func turnOn() {
+        runPinAction(action: { await model.turnOnLock(pin: lockPin1) }, success: "The lock is on.")
+    }
+
+    private func changePin() {
+        runPinAction(action: { await model.changePin(to: lockPin1) }, success: "PIN changed.")
+    }
+
+    /// The shared shape of "Turn on the lock" and "Change PIN": the two fields,
+    /// the problem words on failure, the success line on the right pin.
+    private func runPinAction(action: @escaping () async -> Void, success: String) {
+        let problem = AppModel.pinsProblem(lockPin1)
+            ?? (lockPin1 != lockPin2 ? "The two PINs don't match." : nil)
+        if let problem {
+            lockError = problem
+            return
+        }
+        runLockAction(action, success: success)
+    }
+
+    private func removeLock() {
+        // Confirmation is the form itself: two buttons, one of them red.
+        runLockAction({ await model.removeLock() }, success: "The lock is off.")
+    }
+
+    private func lockNow() {
+        model.lockNow()
+    }
+
+    private func setAutoLock(_ ms: Int) {
+        Task { await model.setAutoLockAfter(ms) }
+    }
+
+    private func resetLockForm() {
+        lockPin1 = ""
+        lockPin2 = ""
+        lockError = ""
+        lockDone = ""
+    }
+
+    private func runLockAction(_ what: @escaping () async -> Void, success: String) {
+        lockBusy = true
+        lockError = ""
+        lockDone = ""
+        Task {
+            await what()
+            lockBusy = false
+            lockDone = success
+            lockForm = nil
+            resetLockForm()
+        }
+    }
+
+    // ---------- storage ----------
+
+    private var storageSection: some View {
+        Section {
+            StorageView()
+        } header: {
+            Text("Storage")
+        }
+    }
+
     // ---------- the parts ----------
 
     /// A machine's string, with a Copy: the key, the link, the device id. A
@@ -272,9 +468,13 @@ private struct Cha7LifecycleModifier: ViewModifier {
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
-        content
+        return content
             .onChange(of: phase) { _, now in
-                model.setBackground(now == .background || !NSApp.isActive)
+                let hidden = now == .background || !NSApp.isActive
+                model.setBackground(hidden)
+                // Auto-lock: the web's onHidden/onShown, after the flag that
+                // sets the driver's picture.
+                model.noteBackground(hidden)
             }
             .onChange(of: model.openPeer) { _, _ in
                 Task { await model.updateBatchInputs() }
@@ -284,7 +484,17 @@ private struct Cha7LifecycleModifier: ViewModifier {
                 // An app started from a terminal, or as an accessory, is not in
                 // front: the first messages of that session are unread.
                 model.setBackground(!NSApp.isActive)
+                model.noteBackground(!NSApp.isActive)
                 await model.updateBatchInputs()
+            }
+            // The lock gate: the same overlay the web's reload shows, covered over
+            // everything — the chat, the settings sheet's toolbar button,
+            // the status line.
+            .overlay {
+                if model.locked {
+                    LockScreen()
+                        .environmentObject(model)
+                }
             }
     }
 }
@@ -300,17 +510,19 @@ private struct Cha7SettingsModifier: ViewModifier {
     @ObservedObject private var account = AppModel.settingsState
 
     func body(content: Content) -> some View {
-        content
+        // ⌘,, the one shortcut a settings window has by convention. A view
+        // button carries the key equivalent without being seen: the menu
+        // bar's copy of it belongs to a `Settings` scene, which this app
+        // does not have. While the lock is on the settings button stands
+        // down — the web shows the lock screen, which takes the whole window.
+        let isLocked = model.locked
+        return content
             .sheet(isPresented: $account.shown) {
                 SettingsView()
                     .environmentObject(model)
             }
-            // ⌘,, the one shortcut a settings window has by convention. A view
-            // button carries the key equivalent without being seen: the menu
-            // bar's copy of it belongs to a `Settings` scene, which this app
-            // does not have.
             .background(
-                Button("Settings…") { account.shown = true }
+                Button("Settings…") { if !isLocked { account.shown = true } }
                     .keyboardShortcut(",", modifiers: .command)
                     .opacity(0)
                     .frame(width: 0, height: 0)
@@ -335,11 +547,12 @@ extension View {
 /// The gear that opens the settings, for a toolbar: the web's gear in the
 /// corner of its header, where macOS puts such things.
 struct SettingsToolbarButton: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject private var account = AppModel.settingsState
 
     var body: some View {
         Button {
-            account.shown = true
+            if !model.locked { account.shown = true }
         } label: {
             Image(systemName: "gearshape")
         }

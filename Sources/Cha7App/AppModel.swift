@@ -92,6 +92,24 @@ final class AppModel: ObservableObject {
     /// protocol's cap when no hello has arrived yet.
     private(set) var maxFileBytes: Int = Blob.maxMediaBytes
 
+    // ---------- the lock ----------
+
+    /// The window is locked: the lock screen covers everything, the inbox is
+    /// stopped, and nothing is read until the PIN is right.
+    ///
+    /// It starts locked, before `start()` reads the record: a device without a
+    /// lock shows the app no earlier than the record is known, and a device
+    /// with one shows the lock screen, not a half-loaded window behind it.
+    @Published var locked = true
+    /// This device's lock record (the kv "lock" row), or nil when the lock is off.
+    @Published private(set) var lockRecord: LockRecord?
+    /// The old-media choice, in days (0: never), persisted in the kv "autoClean".
+    @Published var autoCleanDays = 0
+    /// When the window went to the background, and the timer that locks it after
+    /// the record's own limit.
+    private var hiddenAt: TimeInterval?
+    private var autoLockTimer: Timer?
+
     /// The chat list, the requests, the badge and the open chat: one read of
     /// each, and one refresh when something arrived.
     func reload() {
@@ -248,6 +266,21 @@ final class AppModel: ObservableObject {
             self.store = store
             let (identity, name) = try await Self.loadIdentity(store)
             await loadOnceHint()
+            // The app's lock first: a device that has a record opens into the
+            // lock screen, with nothing running behind it — the socket is
+            // created only after the PIN is right (the web client reloads into
+            // the lock screen for the same reason). Until this check the
+            // window shows the lock screen, because `locked` starts true.
+            let record = await Self.loadLockRecord(store)
+            lockRecord = record
+            autoCleanDays = await Self.loadAutoCleanDays(store)
+            if record != nil {
+                locked = true
+                statusText = "Locked"
+                NSLog("cha7: locked at start")
+                return
+            }
+            locked = false
             // The membership certificate: the API calls carry it, and the
             // server refuses the ones without it (403). It comes with the
             // account — from the join, or from the bundle of another device's
@@ -312,6 +345,11 @@ final class AppModel: ObservableObject {
             // query, and it runs at the start and then every hour.
             await sweepOnce()
             Task { await self.sweepOnceEveryHour() }
+            // The old-media clean-up runs at the start (the web does it the
+            // same), for the persisted choice only.
+            if autoCleanDays > 0 {
+                Task { await self.cleanOldMedia(days: autoCleanDays) }
+            }
             // The inbox runs for as long as the app does.
             Task { await driver.run() }
             // The rows that were already waiting when this run started get
@@ -733,5 +771,281 @@ final class AppModel: ObservableObject {
         let id = Base64URL.encode(cha7RandomBytes(16))
         await store.set("device", .object([("id", .string(id))]))
         return id
+    }
+
+    // ---------- the lock ----------
+
+    /// The record in the kv, or nil when the lock is off.
+    static func loadLockRecord(_ store: Store) async -> LockRecord? {
+        LockRecord.fromJSON(await store.get("lock"))
+    }
+
+    /// What a PIN is allowed to be, out of Cha7Core's numbers (the web's rule):
+    /// digits only, 6 or more, 32 or less.
+    static func pinsProblem(_ pin: String) -> String? {
+        guard pin.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }) else { return "Digits only." }
+        guard pin.count >= MIN_PIN_DIGITS else { return "At least \(MIN_PIN_DIGITS) digits." }
+        guard pin.count <= MAX_PIN_DIGITS else { return "At most \(MAX_PIN_DIGITS) digits." }
+        return nil
+    }
+
+    /// What a PIN gives (the web's `pinProof`): Cha7Core's scrypt over the PIN
+    /// and the salt (N = 2^15, r = 8, p = 1), HKDF under the "cha7-lock-proof"
+    /// label. The proof is what is stored — never the PIN.
+    static func pinProof(_ pin: String, salt: Data) -> String {
+        guard let p = Scrypt.derive(password: Data(pin.utf8), salt: salt, N: 1 << 15, r: 8, p: 1, dkLen: 32) else { return "" }
+        return Base64URL.encode(Kdf.hkdfSha256(ikm: p, info: Data("cha7-lock-proof".utf8), length: 32))
+    }
+
+    private func saveLockRecord(_ rec: LockRecord?) async {
+        guard let store else { return }
+        lockRecord = rec
+        if let rec { await store.set("lock", rec.kvValue) } else { await store.del("lock") }
+    }
+
+    /// Turns the lock on: a record in the kv, nothing else (the database is not
+    /// sealed yet, so there is nothing to wrap). The web does the same with an
+    /// inbox of its own; this device keeps no server-side half.
+    func turnOnLock(pin: String) async {
+        guard lockRecord == nil, Self.pinsProblem(pin) == nil else { return }
+        let salt = cha7RandomBytes(16)
+        let proof = Self.pinProof(pin, salt: salt)
+        guard !proof.isEmpty else { return }
+        await saveLockRecord(LockRecord(id: Base64URL.encode(cha7RandomBytes(16)), pub: myPub,
+                                        salt: Base64URL.encode(salt), proof: proof,
+                                        after: LockRecord.defaultAfter, tries: 0))
+        NSLog("cha7: lock on")
+    }
+
+    /// A new PIN: a new record (salt, proof, id), the same record slot, the
+    /// same auto-lock choice, and a try counter that starts clean.
+    func changePin(to pin: String) async {
+        guard let rec = lockRecord, Self.pinsProblem(pin) == nil else { return }
+        let salt = cha7RandomBytes(16)
+        let proof = Self.pinProof(pin, salt: salt)
+        guard !proof.isEmpty else { return }
+        await saveLockRecord(LockRecord(id: Base64URL.encode(cha7RandomBytes(16)), pub: rec.pub,
+                                        salt: Base64URL.encode(salt), proof: proof,
+                                        after: rec.after, tries: 0))
+        NSLog("cha7: PIN changed")
+    }
+
+    /// Removes the lock: the record goes, nothing else (the data was never
+    /// sealed, so there is nothing to open). The app starts again as it would
+    /// have started unlocked.
+    func removeLock() async {
+        cancelAutoLockTimer()
+        hiddenAt = nil
+        await saveLockRecord(nil)
+        NSLog("cha7: lock off")
+        await start()
+    }
+
+    /// Lock now: the socket is stopped, the window is the lock screen, the
+    /// settings sheet is closed.
+    func lockNow() {
+        cancelAutoLockTimer()
+        hiddenAt = nil
+        locked = true
+        AppModel.settingsState.shown = false
+        statusText = "Locked"
+        let d = driver
+        driver = nil
+        Task { await d?.stop() }
+        NSLog("cha7: locked")
+    }
+
+    /// The PIN at the lock screen. Wrong: counted, shown. Right: the try
+    /// counter starts again, the lock screen goes away and the app starts
+    /// again — the web reloads into the app, this app starts over with the
+    /// same account.
+    func unlock(pin: String) async {
+        guard let rec = lockRecord else { locked = false; await start(); return }
+        guard Self.pinsProblem(pin) == nil, let salt = Base64URL.decode(rec.salt) else { return }
+        let proof = Self.pinProof(pin, salt: salt)
+        if sameB64(proof, rec.proof) {
+            await saveLockRecord(LockRecord(id: rec.id, pub: rec.pub, salt: rec.salt,
+                                            proof: rec.proof, after: rec.after, tries: 0))
+            locked = false
+            await start()
+            NSLog("cha7: unlocked")
+        } else {
+            await saveLockRecord(LockRecord(id: rec.id, pub: rec.pub, salt: rec.salt,
+                                            proof: rec.proof, after: rec.after, tries: rec.tries + 1))
+            NSLog("cha7: wrong PIN")
+        }
+    }
+
+    /// The web's "Forgot the PIN?": everything stored here goes. Account,
+    /// chats, keys, files, the lock record — the world the web's `wipeLocal`
+    /// takes away. The identity is re-read next start: a fresh install.
+    func wipeDevice() async {
+        cancelAutoLockTimer()
+        hiddenAt = nil
+        locked = false
+        let d = driver
+        driver = nil
+        Task { await d?.stop() }
+        if let mediaStore {
+            for (id, _) in mediaStore.inventory() { mediaStore.remove(id) }
+        }
+        await forgetThisDevice()
+        await store?.del("lock")
+        await store?.del("autoClean")
+        lockRecord = nil
+        autoCleanDays = 0
+        AppModel.settingsState.forgotten = false
+        await start()
+        NSLog("cha7: device wiped")
+    }
+
+    /// Auto-lock, the web's rule: while the window is behind another one, the
+    /// record's own limit is the limit — right away (0), or a timer the same
+    /// length. Coming back before the limit undoes it.
+    func noteBackground(_ hidden: Bool) {
+        guard hidden else {
+            cancelAutoLockTimer()
+            guard let at = hiddenAt else { return }
+            hiddenAt = nil
+            if let rec = lockRecord, Date().timeIntervalSince1970 - at >= Double(rec.after) / 1000 {
+                lockNow()
+            }
+            return
+        }
+        guard let rec = lockRecord else { return }
+        if rec.after <= 0 { lockNow(); return }
+        hiddenAt = Date().timeIntervalSince1970
+        cancelAutoLockTimer()
+        autoLockTimer = Timer.scheduledTimer(withTimeInterval: Double(rec.after) / 1000, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.lockNowIfBackgrounded() }
+        }
+    }
+
+    private func lockNowIfBackgrounded() {
+        if inBackground { lockNow() }
+    }
+
+    private func cancelAutoLockTimer() {
+        autoLockTimer?.invalidate()
+        autoLockTimer = nil
+    }
+
+    /// The record's "lock when backgrounded" choice.
+    func setAutoLockAfter(_ ms: Int) async {
+        guard let rec = lockRecord else { return }
+        await saveLockRecord(LockRecord(id: rec.id, pub: rec.pub, salt: rec.salt,
+                                        proof: rec.proof, after: ms, tries: rec.tries))
+    }
+
+    // ---------- the storage ----------
+
+    /// The stored files' room, in all and by chat. The folder is the truth
+    /// about the disk (the web reads numbers out of the rows, which would lie
+    /// about a file whose row was deleted); the rows are the truth about the
+    /// chats.
+    func loadStorage() async -> StorageStats {
+        var stats = StorageStats()
+        guard let mediaStore, let store else { return stats }
+        let items = mediaStore.inventory()
+        stats.files = items.count
+        stats.bytes = items.reduce(0) { $0 + $1.bytes }
+        var perChat: [String: Int] = [:]
+        do {
+            try store.db.query("SELECT peer, media FROM messages WHERE have = 1") { row in
+                guard let mediaText = row.text(1),
+                      let m = JSONValue.tryParse(mediaText),
+                      let size = m["size"]?.intValue, size > 0 else { return }
+                perChat[row.text(0) ?? "", default: 0] += Int(size)
+            }
+        } catch {
+            // The per-chat list is missing; the totals are the disk's.
+        }
+        for (pub, bytes) in perChat.sorted(by: { $0.value > $1.value }).prefix(10) {
+            let name = (try? store.contact(pub: pub))?.displayName ?? pub
+            stats.top.append(StorageChatTop(pub: pub, name: name, bytes: bytes))
+        }
+        return stats
+    }
+
+    /// The old-media choice (0: never, 30 or 90 days), as the web keeps it.
+    static func loadAutoCleanDays(_ store: Store) async -> Int {
+        let v = await store.get("autoClean")?.intValue.map(Int.init) ?? 0
+        return (v == 30 || v == 90) ? v : 0
+    }
+
+    func setAutoCleanDays(_ days: Int) async {
+        let d = (days == 30 || days == 90) ? days : 0
+        autoCleanDays = d
+        guard let store else { return }
+        await store.set("autoClean", .number(Double(d)))
+    }
+
+    /// The web's `sweepOldMedia`, for one choice: every stored file of a
+    /// message older than the chosen days goes. The messages stay (the rows
+    /// keep everything but the file); view once, mine still going out and
+    /// starred messages keep theirs; a file another row holds here is kept.
+    /// Returns the files removed.
+    @discardableResult
+    func cleanOldMedia(days: Int) async -> Int {
+        guard days == 30 || days == 90, let store, let mediaStore else { return 0 }
+        let before = Date().millisSinceEpoch - Double(days) * 86_400_000
+
+        struct Holder { let peer: String; let id: String; let fileId: String; let deletable: Bool }
+        var holders: [Holder] = []
+        do {
+            try store.db.query(
+                "SELECT peer, id, ts, out, media, starred, once, deleted FROM messages WHERE have = 1") { row in
+                guard let mediaText = row.text(4),
+                      let m = JSONValue.tryParse(mediaText),
+                      let fid = m["id"]?.stringValue else { return }
+                let ts = row.double(2)
+                let out = row.int(3) != 0
+                let starred = row.int(5) != 0
+                let once = row.text(6) != nil
+                let deleted = row.int(7) != 0
+                let uploaded = m["uploaded"]?.boolValue == true
+                let deletable = ts < before && !starred && !once && !deleted && !(out && !uploaded)
+                holders.append(Holder(peer: row.text(0) ?? "", id: row.text(1) ?? "", fileId: fid, deletable: deletable))
+            }
+        } catch {
+            return 0
+        }
+
+        var removed = 0
+        for fid in Set(holders.filter { $0.deletable }.map(\.fileId)) {
+            // Every row holding this file must go with it: a file that any
+            // present row keeps is not deleted.
+            guard holders.filter({ $0.fileId == fid }).allSatisfy({ $0.deletable }) else { continue }
+            mediaStore.remove(fid)
+            removed += 1
+            // The watched rows lose their file too (the web's `media.have = false`).
+            for h in holders where h.fileId == fid {
+                markMediaDeleted(peer: h.peer, id: h.id)
+            }
+        }
+        return removed
+    }
+
+    /// `have` is a column; the media record keeps its own `have`. Both are
+    /// written to false in one `UPDATE` — a row claiming a file that is not
+    /// here is worse than a row that claims none.
+    private func markMediaDeleted(peer: String, id: String) {
+        guard let store else { return }
+        do {
+            guard let mediaText = try store.db.scalar("SELECT media FROM messages WHERE peer = ? AND id = ?",
+                                                      [.text(peer), .text(id)])?.textValue,
+                  let m = JSONValue.tryParse(mediaText), case .object(let pairs) = m else {
+                _ = try? store.db.run("UPDATE messages SET have = 0 WHERE peer = ? AND id = ?",
+                                      [.text(peer), .text(id)])
+                return
+            }
+            let rewritten = pairs.map { pair -> (String, JSONValue) in
+                pair.0 == "have" ? ("have", .bool(false)) : (pair.0, pair.1)
+            }
+            _ = try? store.db.run("UPDATE messages SET have = 0, media = ? WHERE peer = ? AND id = ?",
+                                  [.text(JSONValue.stringify(.object(rewritten))), .text(peer), .text(id)])
+        } catch {
+            // The row keeps its flags; the file is gone and a reload says so.
+        }
     }
 }

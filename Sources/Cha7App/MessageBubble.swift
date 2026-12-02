@@ -192,8 +192,9 @@ struct MessageBubble: View {
                 label
             }
         } else if let media = message.media {
-            BubbleMedia(media: media, caption: message.text, palette: palette,
-                        mine: message.out, folder: mediaFolder,
+            let message = message
+            BubbleMedia(message: message, palette: palette, folder: mediaFolder,
+                        load: { Task { await model.fetchMedia(message) } },
                         revealed: $revealedSpoilers)
         } else if !message.text.isEmpty {
             text(message.text)
@@ -523,20 +524,13 @@ struct BubbleQuote: View {
     }
 }
 
-/// A message's file, as far as this device knows it.
+/// The media stage: what the bubble draws when it holds a file.
 ///
-/// A photo is the file when it is on this device and the tiny preview that
-/// travelled inside the message (`thumb`) until the download lands; a file is the
-/// row the web's file row is — icon, name, size; and a voice note or an audio
-/// file is the same row called by what it is, because the person is not choosing
-/// a file. A voice note is an audio file WITHOUT a name: that absence is the
-/// whole difference between "Voice message" and "Audio", and it is decided by
-/// `OnceInfo.kind`, the same rule the closed view-once bubble uses, so the two
-/// never disagree about what the same message is.
-///
-/// The play/pause bar, the `Load photo (1.2 MB)` link and the `Save` link are the
-/// media stage's: they need the bytes, and until they are here this row says what
-/// it is and how big it would be.
+/// The drawing lives in `MediaView` — a photo from the file or its preview,
+/// a video with a play button and a player on tap, audio with a play/pause
+/// control and the web's speed toggle, a file as the row the web draws. The
+/// caption is not the media stage's: it is drawn here, as before, and the
+/// spoilers in it are shared with the bubble's text.
 struct BubbleMedia: View {
     /// The box a photo is drawn in. The web client caps it in CSS
     /// (`MediaView.svelte`: `width: min(260px, 60vw); max-height: 360px`); a fixed
@@ -546,120 +540,27 @@ struct BubbleMedia: View {
     static let photoMaxWidth: CGFloat = 260
     static let photoMaxHeight: CGFloat = 360
 
-    let media: MediaMeta
-    let caption: String
+    let message: Message
     let palette: BubblePalette
-    let mine: Bool
     /// Where the decrypted files live. Nil, or a file that is not there yet, and
-    /// the bubble falls back to what travelled inside the message.
+    /// the view falls back to what travelled inside the message.
     var folder: URL? = nil
+    /// The load link: asks the model to fetch the file.
+    var load: () -> Void
     /// Shared with the bubble's text so that one tap reveals every spoiler.
     var revealed: Binding<Bool> = .constant(false)
 
+    private var caption: String { message.text }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let photo {
-                // A capped box, not the file's own size: the web client caps a
-                // preview with CSS (`max-width` / `max-height`), and a 4000x3000
-                // phone photo drawn at its own size is a bubble taller than the
-                // window. `scaledToFit` is what keeps it inside the box — `.fill`
-                // overflows the frame it is given and the bubble grows with it.
-                Image(nsImage: photo)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    // The size is what a preview is made of: the web gives the
-                    // not-yet-loaded photo `Load photo (1.2 MB)` as its name.
-                    .accessibilityLabel(media.have ? "Photo" : "Photo, \(sizeLabel)")
-            } else {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: icon)
-                        .font(.title3)
-                        .foregroundStyle(palette.quiet)
-                        .frame(width: 22, alignment: .center)
-                    VStack(alignment: .leading, spacing: 1) {
-                        // The name IS the message when it has one: "report.pdf"
-                        // is what the person is looking at, and the icon already
-                        // says it is a file. A voice note and a photo have no
-                        // name, and are called by what they are instead.
-                        Text(headline)
-                            .font(.callout.weight(.medium))
-                            .foregroundStyle(palette.text)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                        Text(detail)
-                            .font(.caption2)
-                            .foregroundStyle(palette.quiet)
-                    }
-                }
-            }
+            MediaView(message: message, palette: palette, folder: folder, load: load)
             if !caption.isEmpty {
                 MessageBlocks(text: caption, link: palette.link,
                               textColor: palette.text, quiet: palette.quiet,
                               baseSize: 13, revealed: revealed)
             }
         }
-    }
-
-    /// What this file is called, by the one rule that decides it: no name on an
-    /// audio file means it was recorded here.
-    ///
-    /// A media record's kind has no `text` case — a file is always one of three
-    /// things — so the conversion can only lose nothing.
-    private var kind: OnceKind {
-        OnceInfo.kind(of: MessageKind(rawValue: media.kind.rawValue) ?? .text, fname: media.fname)
-    }
-
-    /// The one line that says what this is. A file is called by its name — the
-    /// web's file row is icon, name, size, and nothing else. An audio file is
-    /// called by what it is (`Voice message` or `Audio`), because its name is
-    /// whichever player recorded it and the person is not choosing a file.
-    private var headline: String {
-        if kind == .file, let name = media.fname, !name.isEmpty { return name }
-        return OnceWords.name(kind)
-    }
-
-    private var icon: String { OnceWords.icon(kind) }
-
-    /// How big it is, how long it is, and whether the bytes are here — in the
-    /// web's order: what is happening first, then the size (`Loading… · 1.2 MB`),
-    /// and the size alone once the file is here (§3).
-    private var detail: String {
-        if let error = media.error { return error }
-        var parts: [String] = []
-        if let dur = media.dur, dur > 0 { parts.append(duration(dur)) }
-        // Not here yet. Mine is still going up; theirs has not come down, and the
-        // words say only what this row knows. The link that fixes it — `Load
-        // photo (1.2 MB)`, `Try again` — is the media stage's.
-        if !media.have { parts.append(mine && media.uploaded != true ? "Uploading…" : "Loading…") }
-        parts.append(sizeLabel)
-        return parts.joined(separator: " · ")
-    }
-
-    /// `1.2 MB`. The web gives a photo this as its accessible name, and it is the
-    /// one number a person uses to decide whether to wait for the file.
-    private var sizeLabel: String {
-        ByteCountFormatter.string(fromByteCount: Int64(media.size), countStyle: .file)
-    }
-
-    /// The picture, as far as this device has one: the file itself once the media
-    /// stage has written it, and the small preview that travelled inside the
-    /// message (`thumb`) until then — the one part of a photo that can be shown
-    /// before the file arrives.
-    private var photo: NSImage? {
-        guard media.kind == .image else { return nil }
-        if media.have, let folder {
-            if let image = NSImage(contentsOf: folder.appendingPathComponent(media.id)) { return image }
-        }
-        guard let raw = media.thumb, !raw.isEmpty, let data = Base64URL.decode(raw) else { return nil }
-        return NSImage(data: data)
-    }
-
-    /// `m:ss`, which is how a voice note's length is written everywhere.
-    private func duration(_ seconds: Double) -> String {
-        let whole = Int(seconds.rounded())
-        return String(format: "%d:%02d", whole / 60, whole % 60)
     }
 }
 

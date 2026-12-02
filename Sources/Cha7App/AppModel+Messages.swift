@@ -126,13 +126,20 @@ extension AppModel {
     /// message with `fwd` set — which is what makes the other chat's bubble say
     /// "Forwarded".
     ///
-    /// What travels is the text, or the caption, or the word the chat list would
-    /// have shown ("Photo"): the file's bytes are the media stage's, and until
-    /// they are on this device there is nothing to upload again. A view-once
-    /// message is not offered (the web does not offer it either: what was sent
-    /// was shown once, and a copy would say the same thing twice).
+    /// A text message goes out as text, exactly as it always has: the same body
+    /// and `fwd: true`. A media message goes out as a media message — a fresh
+    /// blob for the copy (new id and key, like the web's fresh `ref` per
+    /// forwarded message), sealed and uploaded by the same machinery the normal
+    /// send path uses, with the caption carried as the caption and the album left
+    /// behind (one forward is one message). A view-once message is not offered
+    /// (the web does not offer it either: what was sent was shown once, and a
+    /// copy would say the same thing twice).
     func forward(_ message: Message, to peer: String) async {
         guard store != nil, driver != nil, peer != message.peer else { return }
+        if message.media != nil {
+            await forwardMedia(message, to: peer)
+            return
+        }
         let caption = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = caption.isEmpty ? messagePreview(message) : caption
         guard !body.isEmpty else { return }
@@ -140,6 +147,71 @@ extension AppModel {
                           ts: Date().millisSinceEpoch, status: .sending,
                           type: "text", kind: .text, text: body, fwd: true)
         await deliver(row, payload: .text(.init(text: body, name: myName, fwd: true)))
+    }
+
+    /// The media half of `forward`: the file the person is forwarding is on
+    /// this device (the web's `getMedia`), so it is sealed and uploaded again
+    /// — as a new blob, never as the original upload. The row gets a fresh id,
+    /// `fwd: true`, and the caption carried (the same rules as the normal send:
+    /// links cleaned, caption capped). If the file is gone, nothing goes out —
+    /// the web skips the message, and so does this, with the same reason.
+    private func forwardMedia(_ message: Message, to peer: String) async {
+        guard let media = message.media, let store else { return }
+        guard let mediaStore, let bytes = try? mediaStore.load(media.id), !bytes.isEmpty else {
+            errorText = MediaSendError.noLocalCopy.message
+            return
+        }
+        let fresh: BlobRef
+        do {
+            fresh = try MediaFile.newRef(size: bytes.count)
+        } catch {
+            errorText = MediaSendError.noLocalCopy.message
+            return
+        }
+        let body = LinkClean.cleanLinks(message.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard body.utf8.count <= Cha7Protocol.maxCaptionBytes else {
+            errorText = "Caption is over 2 KB."
+            return
+        }
+        // The file of the copy goes on disk under the copy's own blob id, the
+        // same way the normal send writes it.
+        _ = try? mediaStore.store(bytes, for: fresh.id)
+        let mediaMeta = MediaMeta(id: fresh.id, key: fresh.key, nb: fresh.nb, n: fresh.n,
+                                  size: fresh.size, kind: media.kind, mime: media.mime,
+                                  w: media.w, h: media.h, dur: media.dur,
+                                  thumb: media.thumb, fname: media.fname,
+                                  have: true, uploaded: false)
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        let ts = Date().millisSinceEpoch
+        var row = Message(peer: peer, id: id, out: true, ts: ts, status: .sending,
+                          type: media.kind.rawValue,
+                          kind: MessageKind(rawValue: media.kind.rawValue),
+                          text: body, media: mediaMeta, fwd: true)
+        put(row)
+        // The bytes go up before the message that announces them.
+        if let error = await uploadMedia(for: row) {
+            errorText = error.message
+            row.status = error.retry ? .sending : .failed
+            _ = try? store.save(row)
+            if openPeer == row.peer, let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
+            refreshLast(row.peer)
+            return
+        }
+        guard let payload = payload(for: row) else {
+            row.status = .failed
+            _ = try? store.save(row)
+            if openPeer == row.peer, let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
+            errorText = "This message is no longer on this device. Delete it and send it again."
+            refreshLast(row.peer)
+            return
+        }
+        guard let driver else { return }
+        let error = await driver.send(to: peer, id: row.id, ts: row.ts, payload: payload)
+        row.status = error == nil ? .sent : .failed
+        _ = try? store.save(row)
+        if openPeer == row.peer, let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
+        if let error { errorText = error.message }
+        refreshLast(row.peer)
     }
 
     // ---------- reacting ----------
@@ -220,6 +292,11 @@ extension AppModel {
         draft.clear()
         put(row)
         refreshLast(peer)
+        // My other devices are told the edit too, whether the message has left
+        // or not: they apply it to their copy of the message, and drop any
+        // queued copy that would carry the old text. Same envelope as the read
+        // sync — an edit is just another sentence to my own inbox.
+        await syncToSelf(.edit(peer: peer, id: id, text: body))
         // Not sent yet: the message simply goes out with the new text, so there
         // is nothing to tell them about.
         if row.status == .sending || row.status == .failed { return }
@@ -357,6 +434,18 @@ extension AppModel {
             dropOnceContent(peer: row.peer, id: row.id)
         }
         refreshLast(row.peer)
+    }
+
+    /// The same envelope the other-device syncs use: `{t:'sync', op:…}`, sent
+    /// to my own inbox from my own key. My other devices read it out of there,
+    /// apply the sentence to their copy of whatever it names, and drop what it
+    /// makes obsolete. Never addressed to anyone else: a sync is my device's
+    /// business.
+    private func syncToSelf(_ sync: Payload.SyncPayload) async {
+        guard let driver, !myPub.isEmpty else { return }
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        _ = await driver.send(to: myPub, id: id, ts: Date().millisSinceEpoch,
+                              payload: .sync(sync))
     }
 
     /// One of the three payloads that tell the other side something. Its own
