@@ -46,6 +46,8 @@ struct ChatListView: View {
                     }
                 } header: {
                     Text("Requests")
+                        .font(Cha7Type.heading)
+                        .foregroundStyle(Cha7Palette.muted)
                 }
             }
             if !model.filteredChats.isEmpty {
@@ -59,7 +61,11 @@ struct ChatListView: View {
                     // The web only names the second list when there is a first
                     // one: a heading called "Chats" over an unheaded list is
                     // noise, and "Requests" over "Chats" is the pair.
-                    if !model.filteredRequests.isEmpty { Text("Chats") }
+                    if !model.filteredRequests.isEmpty {
+                        Text("Chats")
+                            .font(Cha7Type.heading)
+                            .foregroundStyle(Cha7Palette.muted)
+                    }
                 }
             }
             if model.filteredChats.isEmpty && model.filteredRequests.isEmpty {
@@ -117,12 +123,13 @@ struct ChatRow: View {
     let chat: Contact
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: Cha7Metrics.gap) {
             ChatAvatar(chat: chat)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(chat.displayName)
-                        .font(.body.weight(.medium))
+                        .font(Cha7Type.bodyMedium)
+                        .foregroundStyle(Cha7Palette.text)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     // The Requests section draws neither mark: a chat that is
@@ -130,40 +137,41 @@ struct ChatRow: View {
                     if chat.status != .request {
                         if chat.pinned {
                             Image(systemName: "pin.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .font(Cha7Type.small)
+                                .foregroundStyle(Cha7Palette.muted)
                                 .help("Pinned")
                         }
                         if chat.muted {
                             Image(systemName: "bell.slash")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .font(Cha7Type.small)
+                                .foregroundStyle(Cha7Palette.muted)
                                 .help("Muted")
                         }
                     }
                     if chat.lastTs > 0 {
                         Text(ChatRow.when(chat.lastTs))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(Cha7Type.digits(13.6))
+                            .foregroundStyle(Cha7Palette.muted)
                     }
                 }
                 HStack(spacing: 6) {
                     Text(preview)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.muted)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                     Spacer(minLength: 0)
                     if chat.unread > 0 && chat.status != .blocked {
                         // A muted chat keeps its own count — it just does not
                         // nag from outside, and so it is drawn quietly instead
                         // of in the colour that asks for attention.
                         Text(chat.unread > 99 ? "99+" : String(chat.unread))
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(chat.muted ? Color.secondary : Color.white)
+                            .font(Cha7Type.digits(13.6, .bold))
+                            .foregroundStyle(chat.muted ? Cha7Palette.muted : Cha7Palette.accentInk)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Capsule().fill(chat.muted ? Color.secondary.opacity(0.25)
-                                                                  : Color.accentColor))
+                            .background(Capsule().fill(chat.muted ? Cha7Palette.muted.opacity(0.25)
+                                                                   : Cha7Palette.accent))
                     }
                 }
             }
@@ -235,7 +243,7 @@ private struct ChatAvatar: View {
         ZStack {
             Circle().fill(background)
             Text(letter)
-                .font(.system(size: 14, weight: .bold))
+                .font(Cha7Type.small.bold())
                 .foregroundStyle(ink)
         }
         .frame(width: 32, height: 32)
@@ -246,7 +254,7 @@ private struct ChatAvatar: View {
     /// units, because those are the ones `charCodeAt` counts.
     private var tint: (fill: Color, ink: Color) {
         let units = Array(chat.pub.utf16)
-        guard units.count >= 2 else { return (Color.secondary.opacity(0.25), .secondary) }
+        guard units.count >= 2 else { return (Cha7Palette.muted.opacity(0.25), Cha7Palette.muted) }
         let n = Int(units[0] + units[1]) % Self.palette.count
         return Self.palette[n]
     }
@@ -254,13 +262,13 @@ private struct ChatAvatar: View {
     private var background: Color {
         // Neutral for a request (they are not in my list yet) and for someone
         // I blocked (the colour is theirs, and that channel is closed).
-        if chat.status == .request || chat.status == .blocked { return Color.secondary.opacity(0.2) }
+        if chat.status == .request || chat.status == .blocked { return Cha7Palette.muted.opacity(0.2) }
         return tint.fill
     }
 
     private var ink: Color {
-        if chat.status == .blocked { return .red }
-        if chat.status == .request { return .secondary }
+        if chat.status == .blocked { return Cha7Palette.danger }
+        if chat.status == .request { return Cha7Palette.muted }
         return tint.ink
     }
 
@@ -311,8 +319,8 @@ private struct EmptyChatList: View {
 
     var body: some View {
         Text(message)
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(Cha7Type.small)
+            .foregroundStyle(Cha7Palette.muted)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.vertical, 14)
     }

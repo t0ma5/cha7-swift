@@ -13,16 +13,10 @@
 // drawn here and a message drawn in the browser look the same, and a message
 // that disagrees with the browser is a bug in the parser and not in this file.
 //
-// The colours are not one accent with different opacities, and the reason is
-// worth keeping in mind before changing them: `Color.secondary.opacity(0.12)` is
-// a LIGHT grey in a dark window, so a bubble painted with it and drawn in the
-// default label colour is white on white and vanishes — that is the incoming
-// bubble nobody saw. Each half of the pair now comes from the system, so the
-// bubble and its text are decided by the same appearance: theirs is the darker
-// control background with the label colour on it, mine is the accent with white
-// on it. Nothing inside a bubble picks its own colour except the links.
+// The colours come from the theme: mine is `--out` and theirs is `--in`, both
+// with the theme's text on them — nothing inside a bubble picks its own colour
+// except the links.
 
-import AppKit
 import SwiftUI
 import Cha7Core
 
@@ -96,13 +90,13 @@ struct MessageBubble: View {
             // middle of the window — as the web's `…` button is: beside the
             // bubble, never in it. So a row is the same three pieces, mirrored.
             if message.out {
-                Spacer(minLength: 40)
+                Spacer(minLength: Cha7Metrics.tapTarget)
                 options
                 column
             } else {
                 column
                 options
-                Spacer(minLength: 40)
+                Spacer(minLength: Cha7Metrics.tapTarget)
             }
         }
         // A bubble on a wide window is still a bubble: the web caps a row at 85%
@@ -137,43 +131,87 @@ struct MessageBubble: View {
 
     /// The bubble: what it quotes, then what it is.
     private var bubble: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let quote = message.reply {
-                BubbleQuote(quote: quote, author: model.quoteAuthor(quote),
-                            once: model.showsOnce(quote), mine: message.out)
+        // The background lives in its own layer, behind the words: the
+        // double-tap that starts a reply lands on the background (as the web's
+        // `dblClick` does), so a double-click on a word stays a word selection.
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .fill(palette.background)
+                .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                    .strokeBorder(palette.stroke, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                .onTapGesture(count: 2) { doubleTapReply() }
+            VStack(alignment: .leading, spacing: 4) {
+                if let quote = message.reply {
+                    BubbleQuote(quote: quote, author: model.quoteAuthor(quote),
+                                once: model.showsOnce(quote), mine: message.out)
+                }
+                if message.fwd {
+                    // The one thing a forwarded message owes its reader: it was
+                    // written somewhere else.
+                    Label("Forwarded", systemImage: "arrowshape.turn.up.right")
+                        .font(Cha7Type.note)
+                        .italic()
+                        .foregroundStyle(palette.quiet)
+                }
+                if let sender = message.sender, sender != message.peer, !message.out {
+                    Text(sender == model.myPub ? mineName : sender)
+                        .font(Cha7Type.smallMedium)
+                        .foregroundStyle(palette.quiet)
+                }
+                content
             }
-            if message.fwd {
-                // The one thing a forwarded message owes its reader: it was
-                // written somewhere else.
-                Label("Forwarded", systemImage: "arrowshape.turn.up.right")
-                    .font(.caption2)
-                    .foregroundStyle(palette.quiet)
-            }
-            if let sender = message.sender, sender != message.peer, !message.out {
-                Text(sender == model.myPub ? mineName : sender)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(palette.quiet)
-            }
-            content
+            .padding(.horizontal, Cha7Metrics.bubblePadding)
+            .padding(.vertical, Cha7Metrics.bubblePadding)
+            // A long word has to break: the bubble is as wide as its content, and the
+            // window is not always wide enough for it (`overflow-wrap: anywhere`).
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        // 8 px, the web's `--radius`; the hairline is on the same shape.
-        .background(RoundedRectangle(cornerRadius: 8).fill(palette.background))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(palette.stroke, lineWidth: 1))
-        // A long word has to break: the bubble is as wide as its content, and the
-        // window is not always wide enough for it (`overflow-wrap: anywhere`).
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Double-click on the bubble's background: the web's desktop rule — starts
+    /// a reply, mine or theirs. Not on a deleted message (the reply would quote
+    /// a ghost) and not in a blocked chat (the composer is dead there too).
+    /// The text is not this layer, so the word stays selected.
+    private func doubleTapReply() {
+        cancelOnceOpen()
+        guard !message.deleted, !chatBlocked else { return }
+        model.beginReply(message)
+    }
+
+    /// Whether the chat is dead: mirrors the composer's `words.blocked`.
+    private var chatBlocked: Bool {
+        let contact = model.chats.first { $0.pub == message.peer }
+            ?? model.requests.first { $0.pub == message.peer }
+        return contact?.status == .blocked
     }
 
     /// While the content is coming: the closed bubble says `Opening…`.
     @State private var opening = false
+    /// The pending open of a closed view-once bubble, counted in seconds.
+    @State private var onceTimer: Timer?
 
     /// The tap: the file comes if it is not here, the content goes into
     /// memory, the row is scrubbed, the file is deleted, and the content is on
-    /// screen — once.
+    /// screen — once. The web waits 300 ms before doing any of it, so a
+    /// double-click can start a reply instead and not spend the one view;
+    /// the schedule is cancelled by that double-click and by a second tap.
+    private func scheduleOnceOpen() {
+        guard !opening else { return }
+        onceTimer?.invalidate()
+        onceTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in
+            openOnce()
+        }
+    }
+
+    private func cancelOnceOpen() {
+        onceTimer?.invalidate()
+        onceTimer = nil
+    }
+
     private func openOnce() {
         guard !opening else { return }
+        cancelOnceOpen()
         opening = true
         let row = message
         Task {
@@ -192,7 +230,8 @@ struct MessageBubble: View {
             // was one. Mine says who deleted it, because I know.
             Label(message.out ? "You deleted this message" : "This message was deleted",
                   systemImage: "nosign")
-                .font(.callout.italic())
+                .font(Cha7Type.note)
+                .italic()
                 .foregroundStyle(palette.quiet)
         } else if message.once != nil {
             // A view-once bubble never shows its content: the row holds no text
@@ -203,15 +242,20 @@ struct MessageBubble: View {
             let openable = OnceWords.canOpen(message, now: Date().millisSinceEpoch)
             let shown = OnceWords.label(for: message, now: Date().millisSinceEpoch)
             let label = Label(opening ? "Opening…" : shown, systemImage: OnceWords.onceIcon(message))
-                .font(openable ? .callout.weight(.semibold) : .callout.italic())
+                .font(openable ? Cha7Type.bodyMedium : Cha7Type.small)
+                .italic(!openable)
                 .foregroundStyle(openable ? palette.accent : palette.quiet)
                 .help(openable ? "Tap to open — shown once, then deleted from this device" : shown)
             if openable {
                 // One tap opens it: the content is shown, and then it is gone
                 // from this device (the web's `openOnce`).
-                Button { openOnce() } label: { label }
+                Button {
+                    scheduleOnceOpen()
+                } label: { label }
                     .buttonStyle(.plain)
                     .disabled(opening)
+                    .accessibilityLabel("Open view-once message")
+                    .onTapGesture(count: 2) { doubleTapReply() }
             } else {
                 label
             }
@@ -229,7 +273,8 @@ struct MessageBubble: View {
             text(message.text)
         } else if message.kind == .image {
             Label("Photo", systemImage: "photo")
-                .font(.callout.italic())
+                .font(Cha7Type.small)
+                .italic()
                 .foregroundStyle(palette.quiet)
         }
     }
@@ -239,6 +284,7 @@ struct MessageBubble: View {
         MessageBlocks(text: string, link: palette.link,
                       textColor: palette.text, quiet: palette.quiet,
                       out: message.out, revealed: $revealedSpoilers)
+            .textSelection(.enabled)
     }
 
     /// The pill under the bubble: each emoji once, theirs first and mine last,
@@ -258,16 +304,16 @@ struct MessageBubble: View {
                         Text(pill.emoji)
                         if pill.count > 1 {
                             Text(String(pill.count))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .font(Cha7Type.note)
+                                .foregroundStyle(Cha7Palette.muted)
                         }
                     }
                 }
-                .font(.callout)
+                .font(Cha7Type.small)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 1)
-                .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
-                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
+                .background(Capsule().fill(Cha7Palette.panel))
+                .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .disabled(message.reactMe == nil)
@@ -277,36 +323,46 @@ struct MessageBubble: View {
 
     /// Under the bubble: when, whether it was edited, and how far one of mine
     /// got (§3.5). Outside the bubble, on the window's own colour, where the
-    /// system's secondary colour reads in either appearance.
+    /// muted colour reads in either appearance.
     @ViewBuilder
     private var footer: some View {
         HStack(spacing: 6) {
             Text(clock(message.ts))
+                .font(Cha7Type.digits(13.6))
             // A deleted row keeps nothing else of the time line: no "edited", no
             // ticks. The placeholder is the news.
             if !message.deleted {
                 if let edited = message.edited {
                     Text("edited " + clock(edited))
+                        .font(Cha7Type.digits(13.6))
                 }
                 if message.out {
                     // A message that did not go has no glyph: the web puts the
                     // words in its place, because the thing to say is what to do.
                     if message.status == .failed {
-                        RetryButton(message: message)
+                        retryLink
                     } else {
                         BubbleTicks(status: message.status)
                     }
                 }
             }
-            // The web keeps its stars in a list of its own and marks nothing on
-            // the bubble; with no starred list in this app yet, the mark is the
-            // only way to see that this device has one.
-            if message.starred {
-                Image(systemName: "star.fill")
-            }
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Cha7Palette.muted)
+    }
+
+    /// The web's failed tail: no glyph, only the words — as a danger link,
+    /// because the thing to say is what to do. Same action and labels as the
+    /// shared `RetryButton`, painted in the theme.
+    private var retryLink: some View {
+        Button {
+            Task { await model.retry(message: message) }
+        } label: {
+            Label("Not sent · retry", systemImage: "exclamationmark.triangle")
+                .font(Cha7Type.smallMedium)
+                .foregroundStyle(Cha7Palette.danger)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Not sent. Retry sending this message.")
     }
 
     // ---------- the actions ----------
@@ -318,13 +374,13 @@ struct MessageBubble: View {
             actions
         } label: {
             Image(systemName: "ellipsis")
-                .font(.caption)
+                .font(Cha7Type.bodyMedium)
+                .foregroundStyle(Cha7Palette.muted)
+                .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize()
-        .frame(width: 20)
-        .opacity(hovering ? 1 : 0.35)
+        .opacity(hovering ? 1 : 0.45)
         .onHover { hovering = $0 }
         .help("Message options")
         .accessibilityLabel("Message options")
@@ -377,12 +433,6 @@ struct MessageBubble: View {
             if message.once == nil, message.media != nil || !message.text.isEmpty {
                 forwardMenu
             }
-        }
-        Button {
-            model.star(to: message.peer, id: message.id)
-        } label: {
-            Label(message.starred ? "Unstar" : "Star",
-                  systemImage: message.starred ? "star.slash" : "star")
         }
         if model.canDeleteForAll(message) {
             Divider()
@@ -465,24 +515,21 @@ struct BubblePalette {
     let accent: Color
     let link: Color
 
-    /// Mine: the accent, with white on it. `controlAccentColor` and not
-    /// `Color.accentColor` because this is a fill, and the accent as a fill is a
-    /// system colour that knows about contrast.
-    static let mine = BubblePalette(background: Color(nsColor: .controlAccentColor),
+    /// Mine: the web's `--out` — a lighter shade of theirs — with the label text.
+    static let mine = BubblePalette(background: Cha7Palette.bubbleOut,
                                     stroke: .clear,
-                                    text: .white,
-                                    quiet: Color.white.opacity(0.8),
-                                    accent: .white,
-                                    link: .white)
-    /// Theirs: the control background — DARKER than the window in a dark window,
-    /// lighter in a light one — with the label colour, which is the system's own
-    /// answer to "text on that".
-    static let theirs = BubblePalette(background: Color(nsColor: .controlBackgroundColor),
-                                      stroke: Color.secondary.opacity(0.22),
-                                      text: Color(nsColor: .labelColor),
-                                      quiet: Color(nsColor: .secondaryLabelColor),
-                                      accent: Color(nsColor: .controlAccentColor),
-                                      link: Color(nsColor: .linkColor))
+                                    text: Cha7Palette.text,
+                                    quiet: Cha7Palette.muted,
+                                    accent: Cha7Palette.accent,
+                                    link: Cha7Palette.accent)
+    /// Theirs: the web's `--in`, with the hairline that keeps it a bubble when
+    /// the window and the bubble are close (a light appearance is the one).
+    static let theirs = BubblePalette(background: Cha7Palette.bubbleIn,
+                                      stroke: Cha7Palette.border,
+                                      text: Cha7Palette.text,
+                                      quiet: Cha7Palette.muted,
+                                      accent: Cha7Palette.accent,
+                                      link: Cha7Palette.accent)
 }
 
 // MARK: - The pieces of a bubble
@@ -502,43 +549,57 @@ struct BubbleQuote: View {
     let once: Bool
     let mine: Bool
 
+    @EnvironmentObject private var model: AppModel
+
+    /// Tapping the quote scrolls the log to the message it quotes (the web's
+    /// quote button); the model does the scrolling.
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(author)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Color(nsColor: .labelColor))
-            HStack(spacing: 4) {
-                if let icon = icon {
-                    Image(systemName: icon)
-                        .font(.caption2)
+        Button {
+            model.scroll(to: quote.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(author)
+                    .font(Cha7Type.note.weight(.semibold))
+                    .foregroundStyle(Cha7Palette.text)
+                HStack(spacing: 4) {
+                    if let icon = icon {
+                        Image(systemName: icon)
+                            .font(Cha7Type.small)
+                            .foregroundStyle(Cha7Palette.muted)
+                    }
+                    Text(once ? OnceWords.quotePreview : quote.snippet)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
-                Text(once ? OnceWords.quotePreview : quote.snippet)
-                    .font(.caption)
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
             }
+            .padding(.horizontal, Cha7Metrics.gap)
+            .padding(.vertical, 4)
+            .frame(maxWidth: 320, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
+                .fill(Cha7Palette.panel2))
+            // The same hairline the bubble has: a quote inside someone else's bubble
+            // is painted the very colour it sits on, and the accent bar alone would
+            // leave the other three edges undecided.
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
+                .strokeBorder(Cha7Palette.border, lineWidth: 1))
+            // The bar on the side the bubble points from, which is why it is on the
+            // right for one of mine.
+            .overlay(alignment: mine ? .trailing : .leading) {
+                Rectangle()
+                    .fill(Cha7Palette.accent)
+                    .frame(width: 3)
+                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
+            }
+            // Inside one of mine, the card is the same colour as their bubbles, and
+            // the accent bar is what separates the two.
+            .padding(.leading, mine ? 0 : 3)
+            .padding(.trailing, mine ? 3 : 0)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .frame(maxWidth: 320, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
-        // The same hairline the bubble has: a quote inside someone else's bubble
-        // is painted the very colour it sits on, and the accent bar alone would
-        // leave the other three edges undecided.
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
-        // The bar on the side the bubble points from, which is why it is on the
-        // right for one of mine.
-        .overlay(alignment: mine ? .trailing : .leading) {
-            Rectangle()
-                .fill(Color(nsColor: .controlAccentColor))
-                .frame(width: 3)
-                .clipShape(RoundedRectangle(cornerRadius: 3))
-        }
-        // Inside one of mine, the card is the same colour as their bubbles, and
-        // the accent bar is what separates the two.
-        .padding(.leading, mine ? 0 : 3)
-        .padding(.trailing, mine ? 3 : 0)
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .help("Go to the quoted message")
     }
 
     /// The icon says what kind of thing was quoted; a quoted text needs none.
@@ -613,12 +674,13 @@ struct BubbleTicks: View {
             case .delivered:
                 checkmark
             case .read:
-                checkmark.foregroundStyle(Color(nsColor: .controlAccentColor))
+                checkmark
             case .failed, .received, .seen:
                 EmptyView()
             }
         }
-        .font(.caption2)
+        .font(Cha7Type.small)
+        .foregroundStyle(status == .read ? Cha7Palette.accent : Cha7Palette.muted)
         .help(words)
     }
 
@@ -667,7 +729,7 @@ struct ReplyBar: View {
                         draft.clear()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Cha7Palette.muted)
                     }
                     .buttonStyle(.plain)
                     .help("Cancel the reply")
@@ -675,15 +737,15 @@ struct ReplyBar: View {
             } else if let editing = draft.editing {
                 HStack(spacing: 8) {
                     Text("Editing: " + messagePreview(editing))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.muted)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Button {
                         draft.clear()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Cha7Palette.muted)
                     }
                     .buttonStyle(.plain)
                     .help("Stop editing")

@@ -455,6 +455,48 @@ extension AppModel {
 }
 
 extension AppModel {
+    /// A file dropped on the chat (the web's `Drop a file to send`).
+    ///
+    /// It is the same road a picked file travels: one file becomes the pending
+    /// attachment, several photos become an album, and anything else is
+    /// refused with the reason the picker would give.
+    func stageDropped(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        if urls.count == 1, let url = urls.first {
+            do {
+                let prepared = try await prepareMedia(from: url)
+                PendingAttachment.shared.album = []
+                PendingAttachment.shared.media = prepared
+                PendingAttachment.shared.caption = ""
+            } catch {
+                errorText = (error as? MediaSendError)?.message ?? "That file cannot be sent."
+            }
+            return
+        }
+        var photos: [PreparedMedia] = []
+        for url in urls {
+            guard let prepared = try? await prepareMedia(from: url), prepared.kind == .image else { continue }
+            photos.append(prepared)
+        }
+        if photos.count > Cha7Protocol.maxAlbum {
+            errorText = "Only the first \(Cha7Protocol.maxAlbum) photos were taken."
+            photos.removeLast(photos.count - Cha7Protocol.maxAlbum)
+        }
+        if photos.count >= 2 {
+            PendingAttachment.shared.media = nil
+            PendingAttachment.shared.album = photos
+            PendingAttachment.shared.caption = ""
+        } else if photos.count == 1 {
+            PendingAttachment.shared.album = []
+            PendingAttachment.shared.media = photos.first
+            PendingAttachment.shared.caption = ""
+        } else {
+            errorText = "Only photos can be dropped as an album."
+        }
+    }
+}
+
+extension AppModel {
     /// The file of a row goes to the recipient's inbox.
     ///
     /// This is the web's `payloadFor` half (`chats.svelte.ts:2292`): the file

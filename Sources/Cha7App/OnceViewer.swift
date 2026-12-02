@@ -42,18 +42,19 @@ struct OnceViewer: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text(title)
-                .font(.headline)
+            titleBar
             body_
             Text(foot)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
             replyRow
-            Button("Close") { dismiss() }
-                .keyboardShortcut(.defaultAction)
         }
         .padding(24)
         .frame(minWidth: 360, idealWidth: 560, minHeight: 280)
+        .background(Cha7Palette.panel)
+        .onExitCommand { dismiss() }
         .onAppear { stageMedia() }
         .onDisappear { teardown() }
         .task {
@@ -62,6 +63,31 @@ struct OnceViewer: View {
                 tick()
             }
         }
+    }
+
+    /// The sheet's header: the view-once icon, what it was, and the quiet
+    /// close button at the top right (the web's close icon).
+    private var titleBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "eye")
+                .font(Cha7Type.bodyMedium)
+                .foregroundStyle(Cha7Palette.accent)
+            Text(title)
+                .font(Cha7Type.heading)
+                .foregroundStyle(Cha7Palette.text)
+            Spacer(minLength: 16)
+            Button(action: { dismiss() }) {
+                Image(systemName: "xmark")
+                    .font(Cha7Type.bodyMedium)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+            }
+            .buttonStyle(.plain)
+            .help("Close")
+            .accessibilityLabel("Close")
+            .keyboardShortcut(.defaultAction)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     /// What it was, as a title.
@@ -100,15 +126,16 @@ struct OnceViewer: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth: 520, maxHeight: 420)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius))
             } else {
                 Text("The file is no longer on this device.")
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
             }
         case .text:
             ScrollView {
-                MessageBlocks(text: content.text, link: .accentColor,
-                              textColor: .primary, quiet: .secondary,
+                MessageBlocks(text: content.text, link: Cha7Palette.accent,
+                              textColor: Cha7Palette.text, quiet: Cha7Palette.muted,
                               baseSize: 16, revealed: $revealed)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -116,16 +143,17 @@ struct OnceViewer: View {
         case .audio, .voice:
             VStack(spacing: 10) {
                 Image(systemName: "waveform")
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.title)
+                    .foregroundStyle(Cha7Palette.muted)
                 Text(content.name ?? "Voice message")
-                    .font(.callout)
+                    .font(Cha7Type.bodyMedium)
+                    .foregroundStyle(Cha7Palette.text)
                 if mediaPlayer != nil {
                     playerRow
                 } else {
                     Text(mediaError ?? "The file is no longer on this device.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.muted)
                 }
             }
         case .video:
@@ -133,12 +161,12 @@ struct OnceViewer: View {
                 if let player = mediaPlayer {
                     InlineVideoPlayer(player: player)
                         .frame(maxWidth: 520, maxHeight: 420)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius))
                     playerRow
                 } else {
                     Text(mediaError ?? "The file is no longer on this device.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.muted)
                 }
             }
         case .file:
@@ -153,17 +181,21 @@ struct OnceViewer: View {
         HStack(spacing: 10) {
             Button(action: togglePlayback) {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(.body.bold())
+                    .font(Cha7Type.bodyMedium)
+                    .foregroundStyle(Cha7Palette.accentInk)
+                    .frame(width: 36, height: 36)
+                    .background(Cha7Palette.accent)
+                    .clipShape(Circle())
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.plain)
             .help(playing ? "Pause" : "Play")
             ProgressView(value: min(position, max(mediaDuration, 0.001)),
                          total: max(mediaDuration, 0.001))
-                .tint(.accentColor)
+                .tint(Cha7Palette.accent)
                 .frame(minWidth: 80)
             Text(fmt(position > 0 || playing ? position : mediaDuration))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.digits(13))
+                .foregroundStyle(Cha7Palette.muted)
                 .frame(minWidth: 46, alignment: .trailing)
         }
         .frame(maxWidth: 420)
@@ -176,33 +208,35 @@ struct OnceViewer: View {
         VStack(spacing: 6) {
             HStack(spacing: 12) {
                 Image(systemName: "doc")
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.title)
+                    .foregroundStyle(Cha7Palette.muted)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Names.cleanFileName(content.name ?? ""))
-                        .font(.callout)
+                        .font(Cha7Type.bodyMedium)
+                        .foregroundStyle(Cha7Palette.text)
                         .lineLimit(1)
                     if !sizeText.isEmpty {
                         Text(sizeText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(Cha7Type.small)
+                            .foregroundStyle(Cha7Palette.muted)
                     }
                 }
                 .frame(maxWidth: 260, alignment: .leading)
                 Spacer()
                 if fileSaved {
                     Label("Saved", systemImage: "checkmark")
-                        .foregroundStyle(.green)
-                        .font(.callout)
+                        .font(Cha7Type.bodyMedium)
+                        .foregroundStyle(Cha7Palette.accent)
                 } else if content.bytes != nil {
                     Button("Save to…", action: saveFile)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.plain)
+                        .cha7Button(.primary)
                 }
             }
             if !fileOutcome.isEmpty {
                 Text(fileOutcome)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
             }
         }
         .frame(maxWidth: 460)
@@ -217,30 +251,40 @@ struct OnceViewer: View {
         VStack(spacing: 6) {
             if !replyError.isEmpty {
                 Text(replyError)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
             }
             HStack(spacing: 8) {
                 TextField("Reply · view once", text: $reply, axis: .vertical)
                     .textFieldStyle(.plain)
+                    .font(Cha7Type.body)
                     .lineLimit(1...6)
                     .onSubmit(submitReply)
                     .accessibilityLabel("Reply sent as view once")
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 6)
-                                .fill(Color.secondary.opacity(0.12)))
+                    .frame(minHeight: Cha7Metrics.fieldHeight)
+                    .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                                .fill(Cha7Palette.panel2))
+                    .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                             .strokeBorder(Cha7Palette.fieldBorder, lineWidth: 1))
                 Button(action: submitReply) {
                     Image(systemName: "paperplane.fill")
+                        .font(Cha7Type.bodyMedium)
+                        .foregroundStyle(Cha7Palette.accentInk)
+                        .frame(width: Cha7Metrics.fieldHeight, height: Cha7Metrics.fieldHeight)
+                        .background(Cha7Palette.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
                 .accessibilityLabel("Send reply as view once")
                 .disabled(sending || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(sending ? 0.5 : 1)
             }
         }
-        .frame(maxWidth: 460)
+        .frame(maxWidth: .infinity)
     }
 
     /// Sends the reply as view once. On success the sheet closes (as the web's

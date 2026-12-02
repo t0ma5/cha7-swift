@@ -41,57 +41,72 @@ struct WelcomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Cha7Metrics.gap * 2) {
             VStack(spacing: 6) {
+                // The brand, the web's h1 (1.75rem) a little larger here: this
+                // is the one screen with nothing else on it.
                 Text("cha7")
-                    .font(.system(size: 34, weight: .semibold))
+                    .font(Cha7Type.title)
+                    .foregroundStyle(Cha7Palette.text)
                 Text("Private messages that only you and the people you invite can read.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .multilineTextAlignment(.center)
             }
             .padding(.bottom, 6)
 
             // The link, the invitation or the bootstrap secret.
             TextField("Paste the link from your other device", text: $pasted)
                 .textFieldStyle(.roundedBorder)
+                .font(Cha7Type.body)
                 .frame(maxWidth: 460)
 
             if case .device = input {
                 // The code the other device shows next to the link.
                 TextField("XXXX-XXXX", text: $code)
                     .textFieldStyle(.roundedBorder)
+                    .font(Cha7Type.body)
                     .frame(maxWidth: 200)
                 Text("Code shown on your other device")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
             }
 
             if case .invite = input {
                 TextField("Your name, as contacts will see it", text: $name)
                     .textFieldStyle(.roundedBorder)
+                    .font(Cha7Type.body)
                     .frame(maxWidth: 460)
             }
 
             Button(action: go) {
                 Text(busy ? "Linking…" : buttonTitle)
+                    .cha7Button()
                     .frame(minWidth: 160)
             }
+            .buttonStyle(.plain)
             .keyboardShortcut(.defaultAction)
             .disabled(!canGo)
 
             if let error {
                 Text(error)
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
                     .frame(maxWidth: 460)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Cha7Palette.panel)
+                    .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                        .strokeBorder(Cha7Palette.danger.opacity(0.55), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
             }
         }
         .padding(28)
         .frame(maxWidth: 560, maxHeight: 420)
         // Painted: the screen is the app's own surface, and an unpainted one
         // is a hole in the window's picture (the snapshot shows it white).
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Cha7Palette.bg)
     }
 
     /// What the button says: the web client's own words for each way in.

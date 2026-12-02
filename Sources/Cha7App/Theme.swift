@@ -1,0 +1,322 @@
+// The app's look, in one file: the web client's own tokens, in SwiftUI.
+//
+// The web client (`web/src/app.css`) is the reference for what the app looks
+// like. Its rules, copied here:
+//
+//   TYPE — 'Inter Variable' (the npm `@fontsource-variable/inter`), base size
+//   16 px with line-height 1.45; h1 1.75rem/700 with -0.02em tracking, h2
+//   1rem/650 with -0.01em; buttons .92rem/600; small .85rem; notes .8rem;
+//   tags .68rem/600.
+//
+//   COLOUR — one palette, dark: bg #0b0d12, panel #12151c, panel-2 #191d26,
+//   border #242936, field border #5c6479, text #e9ebf1, muted #8b92a4, and
+//   ONE green (#22b26a) that is the brand, the action colour, the ticks and
+//   "online". The web is dark only; a Mac app follows the system, so every
+//   colour here has a light counterpart with the same relationships.
+//
+//   METRICS — the rhythm of the web: 8 px steps, 8 px radii (6 for tags),
+//   fields at least 40 px tall, rows at least 48 px, icon buttons 44×44.
+//
+// Nothing outside this file invents a colour, a font or a spacing: the whole
+// app reads its looks from here, so a change lands everywhere at once.
+
+import SwiftUI
+import AppKit
+import CoreText
+
+// MARK: - The font
+
+/// Inter, the web client's own font, bundled and registered at launch.
+enum Cha7Font {
+    /// The family name the bundled Inter registers under.
+    static let family = "Inter Variable"
+
+    /// Whether the font is really there. When it is not (a build without the
+    /// resource), every size falls back to the system font and the app still
+    /// works — it only looks like itself.
+    nonisolated(unsafe) private(set) static var available = false
+
+    /// Registers the bundled font with the system. Called once, before the
+    /// first window: after this, `Font.custom("Inter Variable", …)` is Inter.
+    static func register() {
+        guard !available else { return }
+        guard let url = fontURL else {
+            NSLog("cha7: no font file found; the system font is used instead")
+            return
+        }
+        var error: Unmanaged<CFError>?
+        if CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
+            available = true
+        } else {
+            NSLog("cha7: the bundled font is not there (%@); the system font is used instead",
+                  String(describing: error?.takeRetainedValue()))
+        }
+    }
+
+    /// Where the font file is: the app's resources, wherever the app was put.
+    private static var fontURL: URL? {
+        let name = "InterVariable"
+        // The bundle SwiftPM builds (development, and the packaged app).
+        if let url = Bundle.module.url(forResource: name, withExtension: "ttf") { return url }
+        // The app's own resources (the .app this was packaged into).
+        if let url = Bundle.main.url(forResource: name, withExtension: "ttf") { return url }
+        // Next to the executable, and one folder up (Contents/MacOS → Contents).
+        let exe = Bundle.main.executableURL
+        if let exe {
+            for candidate in [exe.deletingLastPathComponent(),
+                              exe.deletingLastPathComponent().deletingLastPathComponent()] {
+                let url = candidate.appendingPathComponent(name + ".ttf")
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+                let inResources = candidate.appendingPathComponent("Resources/" + name + ".ttf")
+                if FileManager.default.fileExists(atPath: inResources.path) { return inResources }
+            }
+        }
+        return nil
+    }
+}
+
+// MARK: - Type
+
+/// The type scale, at the web's sizes.
+enum Cha7Type {
+    /// h1 — 1.75rem (28), 700.
+    static let title = font(28, .bold)
+    /// h2 — 1rem (16), 650 (semibold on macOS).
+    static let heading = font(16, .semibold)
+    /// The body — 1rem (16).
+    static let body = font(16, .regular)
+    /// The body one step heavier: a label that has to be read.
+    static let bodyMedium = font(16, .medium)
+    /// A button's label — .92rem (14.7), 600.
+    static let button = font(14.7, .semibold)
+    /// Small text — .85rem (13.6).
+    static let small = font(13.6, .regular)
+    /// Small text, one step heavier.
+    static let smallMedium = font(13.6, .medium)
+    /// A note — .8rem (12.8).
+    static let note = font(12.8, .regular)
+    /// A tag — .68rem (10.9), 600.
+    static let tag = font(10.9, .semibold)
+    /// A bubble's text: the body size, the web's 1.45 line height.
+    static let bubble = font(16, .regular)
+    /// A clock or a counter: the same size, with figures that do not dance.
+    static func digits(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        font(size, weight).monospacedDigit()
+    }
+
+    /// The font of a size, or the system's when Inter is not registered.
+    private static func font(_ size: CGFloat, _ weight: Font.Weight) -> Font {
+        return Cha7Font.available
+            ? .custom(Cha7Font.family, size: size).weight(weight)
+            : .system(size: size, weight: weight)
+    }
+}
+
+// MARK: - Colour
+
+/// The palette: the web's, with a light counterpart for the light appearance.
+enum Cha7Palette {
+    /// The app's own background (the web's `--bg`).
+    static let bg = dynamic(dark: 0x0B0D12, light: 0xF4F6F8)
+    /// A card (the web's `--panel`).
+    static let panel = dynamic(dark: 0x12151C, light: 0xFFFFFF)
+    /// A raised surface inside a card (the web's `--panel-2`).
+    static let panel2 = dynamic(dark: 0x191D26, light: 0xEDF0F4)
+    /// A hairline between things (the web's `--border`).
+    static let border = dynamic(dark: 0x242936, light: 0xDCE1E9)
+    /// The edge of a field (the web's `--field-border`).
+    static let fieldBorder = dynamic(dark: 0x5C6479, light: 0xB4BBC8)
+    /// The words (the web's `--text`).
+    static let text = dynamic(dark: 0xE9EBF1, light: 0x14171D)
+    /// The words that say less (the web's `--muted`).
+    static let muted = dynamic(dark: 0x8B92A4, light: 0x626A79)
+    /// The brand and the action colour: ONE green (the web's `--green`).
+    static let accent = dynamic(dark: 0x22B26A, light: 0x17915A)
+    /// The words on an accent surface (the web's `--accent-ink`).
+    static let accentInk = dynamic(dark: 0x0B0D12, light: 0xFFFFFF)
+    /// The blue of the logo (the web's `--blue`).
+    static let blue = dynamic(dark: 0x6C8FEB, light: 0x3A67CE)
+    /// The yellow of the logo, and of "attention" (the web's `--yellow`).
+    static let yellow = dynamic(dark: 0xFCD116, light: 0xA97F00)
+    /// Danger: destructive things and errors (the web's `--danger`).
+    static let danger = dynamic(dark: 0xF0503C, light: 0xC5331F)
+    /// Their bubble (the web's `--in`).
+    static let bubbleIn = dynamic(dark: 0x171A23, light: 0xFFFFFF)
+    /// My bubble (the web's `--out`).
+    static let bubbleOut = dynamic(dark: 0x232832, light: 0xE2ECE6)
+    /// The words on a yellow surface (the web's `--attn-ink`).
+    static let attentionInk = dynamic(dark: 0x1A1400, light: 0x241D00)
+
+    /// A colour that follows the system's appearance.
+    static func dynamic(dark: UInt32, light: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return NSColor(hex: isDark ? dark : light)
+        })
+    }
+}
+
+extension NSColor {
+    /// A colour from its hex, with an alpha.
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                  green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255,
+                  alpha: alpha)
+    }
+}
+
+// MARK: - Metrics
+
+/// The rhythm: the web's steps, its radii and its targets.
+enum Cha7Metrics {
+    /// The radius of everything (the web's `--radius`).
+    static let radius: CGFloat = 8
+    /// The radius of a tag (the web's `.tag`).
+    static let tagRadius: CGFloat = 6
+    /// The gap inside a card (the web's `.panel`).
+    static let gap: CGFloat = 8
+    /// The padding inside a card (the web's `.panel`).
+    static let panelPadding: CGFloat = 14
+    /// The padding inside a bubble.
+    static let bubblePadding: CGFloat = 9
+    /// The chat log's left and right margin.
+    static let inset: CGFloat = 12
+    /// A field's height (the web's `min-height: 40px`).
+    static let fieldHeight: CGFloat = 40
+    /// A settings row's height (the web's `label.check`).
+    static let rowHeight: CGFloat = 48
+    /// An icon button's target (the web's `.icon-btn`).
+    static let tapTarget: CGFloat = 44
+    /// A button's height on macOS: the system's own, a little taller than the
+    /// web's touch-sized 40 px, because a mouse is not a finger.
+    static let controlHeight: CGFloat = 30
+}
+
+// MARK: - The parts that are already made
+
+/// A card: the web's `.panel` — a surface, a hairline, a radius, a padding.
+struct Cha7Card: ViewModifier {
+    var padding: CGFloat = Cha7Metrics.panelPadding
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background(Cha7Palette.panel)
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .strokeBorder(Cha7Palette.border, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+    }
+}
+
+/// A note: the web's `.note` — one line, quiet, with a hairline.
+struct Cha7Note: ViewModifier {
+    enum Tone { case plain, warn, danger }
+    var tone: Tone = .plain
+
+    func body(content: Content) -> some View {
+        content
+            .font(Cha7Type.note)
+            .foregroundStyle(Cha7Palette.text)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Cha7Palette.panel)
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+    }
+
+    private var borderColor: Color {
+        switch tone {
+        case .plain: return Cha7Palette.border
+        case .warn: return Cha7Palette.yellow.opacity(0.45)
+        case .danger: return Cha7Palette.danger.opacity(0.55)
+        }
+    }
+}
+
+/// A tag: the web's `.tag` — small, quiet, with a hairline.
+struct Cha7Tag: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(Cha7Type.tag)
+            .foregroundStyle(Cha7Palette.muted)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Cha7Palette.panel2)
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
+                .strokeBorder(Cha7Palette.border, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous))
+    }
+}
+
+/// A button's label: the web's `button` — the brand colour, a radius, a weight.
+///
+/// A button that cannot be pressed says so: the web fades it to 40 %, but a
+/// pale green with white letters cannot be read, so the disabled button is
+/// quiet instead of pale.
+struct Cha7ButtonLabel: ViewModifier {
+    enum Kind { case primary, ghost, link, danger }
+    var kind: Kind = .primary
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        switch kind {
+        case .primary:
+            content
+                .font(Cha7Type.button)
+                .foregroundStyle(enabled ? Cha7Palette.accentInk : Cha7Palette.muted)
+                .padding(.horizontal, 14)
+                .frame(minHeight: Cha7Metrics.controlHeight)
+                .background(enabled ? Cha7Palette.accent : Cha7Palette.panel2)
+                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+        case .danger:
+            content
+                .font(Cha7Type.button)
+                .foregroundStyle(enabled ? Cha7Palette.accentInk : Cha7Palette.muted)
+                .padding(.horizontal, 14)
+                .frame(minHeight: Cha7Metrics.controlHeight)
+                .background(enabled ? Cha7Palette.danger : Cha7Palette.panel2)
+                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+        case .ghost:
+            content
+                .font(Cha7Type.button)
+                .foregroundStyle(enabled ? Cha7Palette.text : Cha7Palette.muted)
+                .padding(.horizontal, 14)
+                .frame(minHeight: Cha7Metrics.controlHeight)
+                .background(Color.clear)
+                .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                    .strokeBorder(enabled ? Cha7Palette.fieldBorder : Cha7Palette.border, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+        case .link:
+            content
+                .font(Cha7Type.smallMedium)
+                .foregroundStyle(enabled ? Cha7Palette.accent : Cha7Palette.muted)
+        }
+    }
+}
+
+// MARK: - How a view asks for them
+
+extension View {
+    /// A card (the web's `.panel`).
+    func cha7Card(padding: CGFloat = Cha7Metrics.panelPadding) -> some View {
+        modifier(Cha7Card(padding: padding))
+    }
+
+    /// A note line (the web's `.note`).
+    func cha7Note(tone: Cha7Note.Tone = .plain) -> some View {
+        modifier(Cha7Note(tone: tone))
+    }
+
+    /// A tag chip (the web's `.tag`).
+    func cha7Tag() -> some View {
+        modifier(Cha7Tag())
+    }
+
+    /// A button's label: `.primary`, `.ghost`, `.link` or `.danger`.
+    func cha7Button(_ kind: Cha7ButtonLabel.Kind = .primary) -> some View {
+        modifier(Cha7ButtonLabel(kind: kind))
+    }
+}

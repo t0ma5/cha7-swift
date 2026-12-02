@@ -37,6 +37,39 @@ enum Snapshot {
         return capture(sheet, to: path)
     }
 
+    /// The sheet scrolled down, as a person would scroll it: the settings
+    /// screen is taller than any window, so the picture of its lower half is
+    /// the sheet after a scroll.
+    @discardableResult
+    static func sheetScrolled(by points: CGFloat, to path: String) -> Bool {
+        guard let sheet = NSApp.windows.first(where: { $0.sheetParent != nil }) else {
+            print("snapshot: no sheet is open")
+            return false
+        }
+        guard let scroll = firstScrollView(in: sheet.contentView) else {
+            print("snapshot: the sheet has nothing to scroll")
+            return false
+        }
+        let doc = scroll.documentView
+        let maxY = max(0, (doc?.frame.height ?? 0) - scroll.contentView.bounds.height)
+        let target = min(max(0, scroll.contentView.bounds.origin.y + points), maxY)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: target))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        // Let the scrolled content be drawn.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        return capture(sheet, to: path)
+    }
+
+    /// The first scroll view inside a view, however deep.
+    private static func firstScrollView(in view: NSView?) -> NSScrollView? {
+        guard let view else { return nil }
+        if let scroll = view as? NSScrollView { return scroll }
+        for sub in view.subviews {
+            if let found = firstScrollView(in: sub) { return found }
+        }
+        return nil
+    }
+
     private static func capture(_ window: NSWindow, to path: String) -> Bool {
         guard let view = window.contentView else { return false }
         let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)

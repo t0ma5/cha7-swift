@@ -1,8 +1,8 @@
-// An album: photos picked together, drawn as one grid — two columns, 3 px
-// apart, a max of 264 px wide on the conversation column, the first tile full
-// width when the count is odd. One options menu on the inside edge (the
-// actions of the lead photo), the caption under the grid once, and one footer
-// with that photo's time and one status for the whole album.
+// An album: photos picked together, drawn as one grid — two columns, the
+// theme's gap apart, a max of 264 px wide on the conversation column, the first
+// tile full width when the count is odd. One options menu on the inside edge
+// (the actions of the lead photo), the caption under the grid once, and one
+// footer with that photo's time and one status for the whole album.
 //
 // The grouping is a copy of the web client's `logRows` in
 // web/src/lib/group.ts, kept pure (the caller supplies the album id — it is
@@ -12,7 +12,6 @@
 // do yet: an album is ONE unit here, like the singleton bubble.
 
 import SwiftUI
-import AppKit
 import Cha7Core
 
 /// At most this many photos in one grid (the web: ALBUM_MAX).
@@ -81,8 +80,9 @@ struct AlbumGrid: View {
     /// The web's `width: min(264px, 62vw)` — a Mac window has no viewport
     /// width to measure, so the fixed 264 is the same rule read once.
     static let gridWidth: CGFloat = 264
-    /// The web's `gap: 3px`.
-    static let gridSpacing: CGFloat = 3
+    /// The web's `gap: 3px` — here the theme's `gap`, the same rhythm the
+    /// rest of the UI uses.
+    static let gridSpacing: CGFloat = Cha7Metrics.gap
 
     private var lead: Message { messages[0] }
     private var tail: Message { messages[messages.count - 1] }
@@ -93,13 +93,13 @@ struct AlbumGrid: View {
             // The options are on the INSIDE edge, beside the bubble — the same
             // shape a message bubble has, mirrored by the side.
             if lead.out {
-                Spacer(minLength: 40)
+                Spacer(minLength: Cha7Metrics.tapTarget)
                 options
                 column
             } else {
                 column
                 options
-                Spacer(minLength: 40)
+                Spacer(minLength: Cha7Metrics.tapTarget)
             }
         }
         // A bubble on a wide window is still a bubble, and so is an album.
@@ -127,30 +127,53 @@ struct AlbumGrid: View {
     }
 
     private var bubble: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let quote = lead.reply {
-                BubbleQuote(quote: quote, author: model.quoteAuthor(quote),
-                            once: model.showsOnce(quote), mine: lead.out)
+        // The background lives in its own layer, behind the words: the
+        // double-tap that starts a reply lands on it, so a double-click on
+        // a word stays a word selection.
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .fill(palette.background)
+                .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                    .strokeBorder(palette.stroke, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                .onTapGesture(count: 2) { doubleTapReply() }
+            VStack(alignment: .leading, spacing: 4) {
+                if let quote = lead.reply {
+                    BubbleQuote(quote: quote, author: model.quoteAuthor(quote),
+                                once: model.showsOnce(quote), mine: lead.out)
+                }
+                if lead.fwd {
+                    Label("Forwarded", systemImage: "arrowshape.turn.up.right")
+                        .font(Cha7Type.note)
+                        .italic()
+                        .foregroundStyle(palette.quiet)
+                }
+                if let sender = lead.sender, sender != lead.peer, !lead.out {
+                    Text(sender == model.myPub ? mineName : sender)
+                        .font(Cha7Type.smallMedium)
+                        .foregroundStyle(palette.quiet)
+                }
+                grid
+                caption
             }
-            if lead.fwd {
-                Label("Forwarded", systemImage: "arrowshape.turn.up.right")
-                    .font(.caption2)
-                    .foregroundStyle(palette.quiet)
-            }
-            if let sender = lead.sender, sender != lead.peer, !lead.out {
-                Text(sender == model.myPub ? mineName : sender)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(palette.quiet)
-            }
-            grid
-            caption
+            .padding(.horizontal, Cha7Metrics.bubblePadding)
+            .padding(.vertical, Cha7Metrics.bubblePadding)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        // 8 px, the web's `--radius`; the hairline is on the same shape.
-        .background(RoundedRectangle(cornerRadius: 8).fill(palette.background))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(palette.stroke, lineWidth: 1))
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Double-click on the background starts a reply (the web's desktop rule):
+    /// not in a blocked chat and not in a deleted lead photo.
+    private func doubleTapReply() {
+        guard !lead.deleted, !chatBlocked else { return }
+        model.beginReply(lead)
+    }
+
+    /// Whether the chat is dead: mirrors the composer's `words.blocked`.
+    private var chatBlocked: Bool {
+        let contact = model.chats.first { $0.pub == lead.peer }
+            ?? model.requests.first { $0.pub == lead.peer }
+        return contact?.status == .blocked
     }
 
     // ---------- the grid ----------
@@ -226,16 +249,16 @@ struct AlbumGrid: View {
                         Text(pill.emoji)
                         if pill.count > 1 {
                             Text(String(pill.count))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .font(Cha7Type.note)
+                                .foregroundStyle(Cha7Palette.muted)
                         }
                     }
                 }
-                .font(.callout)
+                .font(Cha7Type.small)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 1)
-                .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
-                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
+                .background(Capsule().fill(Cha7Palette.panel))
+                .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .disabled(lead.reactMe == nil)
@@ -243,15 +266,17 @@ struct AlbumGrid: View {
         }
     }
 
-    /// Under the grid: the time of the LAST photo, the lead's "edited", the one
-    /// status for the whole album, and the lead's star mark.
+    /// Under the grid: the time of the LAST photo, the lead's "edited", and the
+    /// one status for the whole album.
     @ViewBuilder
     private var footer: some View {
         HStack(spacing: 6) {
             Text(clock(tail.ts))
+                .font(Cha7Type.digits(13.6))
             if !lead.deleted {
                 if let edited = lead.edited {
                     Text("edited " + clock(edited))
+                        .font(Cha7Type.digits(13.6))
                 }
                 if lead.out {
                     let shown = albumStatus
@@ -264,20 +289,18 @@ struct AlbumGrid: View {
                             }
                         } label: {
                             Label("Not sent · retry", systemImage: "exclamationmark.triangle")
+                                .font(Cha7Type.smallMedium)
+                                .foregroundStyle(Cha7Palette.danger)
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Not sent. Retry sending the photos of this album.")
                     } else {
                         BubbleTicks(status: shown)
                     }
                 }
             }
-            if lead.starred {
-                Image(systemName: "star.fill")
-            }
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Cha7Palette.muted)
     }
 
     /// The one status for the album: the furthest-behind of its photos —
@@ -302,13 +325,13 @@ struct AlbumGrid: View {
             actions
         } label: {
             Image(systemName: "ellipsis")
-                .font(.caption)
+                .font(Cha7Type.bodyMedium)
+                .foregroundStyle(Cha7Palette.muted)
+                .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize()
-        .frame(width: 20)
-        .opacity(hovering ? 1 : 0.35)
+        .opacity(hovering ? 1 : 0.45)
         .onHover { hovering = $0 }
         .help("Album options")
         .accessibilityLabel("Album options")
@@ -359,12 +382,6 @@ struct AlbumGrid: View {
             if message.once == nil, message.media != nil || !message.text.isEmpty {
                 forwardMenu
             }
-        }
-        Button {
-            model.star(to: message.peer, id: message.id)
-        } label: {
-            Label(message.starred ? "Unstar" : "Star",
-                  systemImage: message.starred ? "star.slash" : "star")
         }
         if model.canDeleteForAll(message) {
             Divider()

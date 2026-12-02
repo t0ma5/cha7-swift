@@ -22,7 +22,8 @@ struct MessageBlocks: View {
     let textColor: Color
     let quiet: Color
     /// Point size of the base font. 17 for a message, 13 for a caption.
-    var baseSize: CGFloat = 17
+    /// The body's size: the theme's 16, the web's 1rem.
+    var baseSize: CGFloat = 16
     /// Whether the message is one of mine (aligned right).
     var out: Bool = false
     /// Shared for the whole bubble: one tap reveals every spoiler in it.
@@ -104,9 +105,9 @@ private struct BlockFlow: View {
                 piece.underlineStyle = .single
             }
             if span.code {
-                piece.font = .system(size: size, design: .monospaced)
+                piece.font = .custom(Cha7Font.family, size: size).monospaced()
             } else {
-                var font = Font.system(size: size)
+                var font = Font.custom(Cha7Font.family, size: size)
                 if weight == .bold { font = font.bold() }
                 if span.b { font = font.bold() }
                 if span.i { font = font.italic() }
@@ -118,7 +119,7 @@ private struct BlockFlow: View {
                 piece.backgroundColor = quiet.opacity(0.32)
                 piece.foregroundColor = quiet
                 if span.code == false {
-                    piece.font = .system(size: size)
+                    piece.font = .custom(Cha7Font.family, size: size)
                 }
             } else if span.sp != nil {
                 // Tapped open: still marked as what was hidden (the web's `.shown`).
@@ -135,7 +136,7 @@ private struct BlockFlow: View {
         let hidden = spans.contains { $0.sp != nil && !revealed }
         let attr = spansToAttributedString(spans, size: size, weight: weight)
         Text(attr)
-            .font(.system(size: size, weight: weight))
+            .font(.custom(Cha7Font.family, size: size).weight(weight))
             .foregroundStyle(textColor)
             .multilineTextAlignment(align)
             .onTapGesture { if hidden { revealed = true } }
@@ -147,20 +148,20 @@ private struct BlockFlow: View {
         VStack(alignment: .leading, spacing: 0) {
             if !lang.isEmpty {
                 Text(lang)
-                    .font(.system(size: baseSize - 7, design: .monospaced))
+                    .font(.custom(Cha7Font.family, size: baseSize - 7).monospaced())
                     .foregroundStyle(quiet)
                     .padding(.bottom, 4)
                     .accessibilityLabel("")
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(text)
-                    .font(.system(size: baseSize - 1, design: .monospaced))
+                    .font(.custom(Cha7Font.family, size: baseSize - 1).monospaced())
                     .foregroundStyle(textColor)
                     .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(quiet.opacity(0.16)))
+        .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius).fill(quiet.opacity(0.16)))
     }
 
     // ---- quotes ----
@@ -201,7 +202,7 @@ private struct BlockFlow: View {
 
     /// The marker hangs left of the text, so a long item wraps under its own text.
     private func listMarker(_ ordered: Bool, _ item: Item) -> some View {
-        let base = Font.system(size: baseSize)
+        let base = Font.custom(Cha7Font.family, size: baseSize)
         return Group {
             if ordered, let num = item.num {
                 Text("\(num).")
@@ -211,7 +212,7 @@ private struct BlockFlow: View {
             if let box = item.box {
                 Text(box == .done ? BOX_DONE : BOX_OPEN)
                     .font(base)
-                    .foregroundStyle(box == .done ? .green : quiet)
+                    .foregroundStyle(box == .done ? Cha7Palette.accent : quiet)
             }
             if !ordered && item.box == nil {
                 Text("•")
@@ -249,7 +250,7 @@ private struct BlockFlow: View {
                 }
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 8).fill(quiet.opacity(0.16)))
+            .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius).fill(quiet.opacity(0.16)))
         }
     }
 
@@ -271,7 +272,7 @@ private struct BlockFlow: View {
         let attr = spansToAttributedString(spans, size: baseSize - 2,
                                            weight: head ? .bold : .regular)
         Text(attr)
-            .font(.system(size: baseSize - 2, weight: head ? .bold : .regular, design: .monospaced))
+            .font(.custom(Cha7Font.family, size: baseSize - 2).monospaced().weight(head ? .bold : .regular))
             .frame(width: width, alignment: alignment == .leading ? .leading : alignment == .trailing ? .trailing : .center)
             .multilineTextAlignment(alignment)
             .onTapGesture { if hidden { revealed = true } }

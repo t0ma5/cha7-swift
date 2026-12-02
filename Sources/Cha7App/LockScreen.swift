@@ -130,47 +130,55 @@ struct LockScreen: View {
     private var gone: Bool { left <= 0 }
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: Cha7Metrics.gap * 2) {
             Image(systemName: "lock.fill")
-                .font(.system(size: 42))
-                .foregroundStyle(.secondary)
+                .font(.custom(Cha7Font.family, size: 40))
+                .foregroundStyle(Cha7Palette.muted)
             Text("cha7 is locked")
-                .font(.title2.weight(.semibold))
+                .font(Cha7Type.heading)
+                .foregroundStyle(Cha7Palette.text)
             if gone { goneView } else { pinView }
             if let error = model.errorText {
-                Text(error).font(.callout).foregroundStyle(.red)
+                Text(error)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
-        .background(Color(.windowBackgroundColor))
+        .background(Cha7Palette.bg)
     }
 
     private var goneView: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Cha7Metrics.gap) {
             Text("The server no longer takes this PIN: the record at the inbox is gone.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .cha7Note()
+                .foregroundStyle(Cha7Palette.muted)
             wipeBox
         }
     }
 
     private var pinView: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Cha7Metrics.inset) {
             TextField("PIN", text: $pin)
                 .textFieldStyle(.roundedBorder)
-                .font(.title2.monospaced())
+                .font(.custom(Cha7Font.family, size: 22).monospacedDigit())
                 .multilineTextAlignment(.center)
-                .foregroundStyle(Color.primary)
-                .frame(maxWidth: 240)
+                .foregroundStyle(Cha7Palette.text)
+                .frame(maxWidth: 240).frame(height: Cha7Metrics.fieldHeight)
                 .onSubmit(unlock)
-            Button(busy ? "Checking…" : "Unlock", action: unlock)
-                .keyboardShortcut(.return, modifiers: [])
-                .disabled(busy || pin.isEmpty)
+            Button(action: unlock) {
+                Text(busy ? "Checking…" : "Unlock")
+                    .cha7Button(.primary)
+            }
+            .buttonStyle(.plain)
+            .frame(minWidth: 160)
+            .keyboardShortcut(.return, modifiers: [])
+            .disabled(busy || pin.isEmpty)
             if left < LOCK_MAX_TRIES {
                 Text("Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left.")
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
             }
             wipeBox
         }
@@ -181,26 +189,30 @@ struct LockScreen: View {
     private var wipeBox: some View {
         Group {
             if wipeOpen {
-                VStack(spacing: 8) {
+                VStack(spacing: Cha7Metrics.gap) {
                     Text("Deletes everything stored on this device: the account, the chats, the files. Nothing here can be read without the PIN.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.muted)
                     TextField("Type DELETE to confirm", text: $wipeText)
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: 260)
                     HStack(spacing: 10) {
                         Button(wiping ? "Deleting…" : "Delete data on this device", role: .destructive) { wipe() }
+                            .cha7Button(.danger)
+                            .buttonStyle(.plain)
                             .keyboardShortcut(.defaultAction)
                             .disabled(wipeText != "DELETE" || wiping)
                         Button("Cancel") { wipeOpen = false; wipeText = "" }
+                            .cha7Button(.ghost)
+                            .buttonStyle(.plain)
                             .keyboardShortcut(.cancelAction)
                             .disabled(wiping)
                     }
                 }
             } else {
                 Button("Forgot the PIN?") { wipeOpen = true }
-                    .buttonStyle(.link)
-                    .font(.callout)
+                    .cha7Button(.link)
+                    .buttonStyle(.plain)
             }
         }
     }

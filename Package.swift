@@ -27,7 +27,11 @@ let package = Package(
         // The app itself: SwiftUI, and nothing else. The window is the only
         // part of the port that is not a library.
         .executableTarget(name: "Cha7App", dependencies: ["Cha7Core"],
-                          exclude: ["WEB-UI-SPEC.md"]),
+                          exclude: ["WEB-UI-SPEC.md"],
+                          // The web client's own font (Inter, SIL OFL 1.1 — the
+                          // licence travels with it in Resources/).
+                          resources: [.copy("Resources/InterVariable.ttf"),
+                                     .copy("Resources/Inter-OFL.txt")]),
         .testTarget(name: "Cha7CoreTests", dependencies: ["Cha7Core"]),
     ]
 )

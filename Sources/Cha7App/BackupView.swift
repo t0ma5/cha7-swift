@@ -24,48 +24,62 @@ struct BackupSection: View {
     var body: some View {
         Section {
             Text("Your account exists only on this device. If cha7 data is cleared — or the Mac is lost — the backup file is the only way back. Nobody, including the admin, can read it.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.small)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
             SecureField("Passphrase (12+ characters)", text: $passphrase)
                 .textFieldStyle(.roundedBorder)
+                .frame(height: Cha7Metrics.fieldHeight)
                 .disabled(busy)
                 .onChange(of: passphrase) { _, _ in errorText = nil; outcome = nil }
             if let problem {
-                Text(problem).font(.caption).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+                Text(problem).font(Cha7Type.note).foregroundStyle(Cha7Palette.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             SecureField("Repeat passphrase", text: $confirm)
                 .textFieldStyle(.roundedBorder)
+                .frame(height: Cha7Metrics.fieldHeight)
                 .disabled(busy)
                 .onChange(of: confirm) { _, _ in errorText = nil; outcome = nil }
             if confirmMismatch {
-                Text("Passphrases don't match.").font(.caption).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Passphrases don't match.").font(Cha7Type.note).foregroundStyle(Cha7Palette.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
-                Button("Create backup…") { create() }
-                    .disabled(busy || passphrase.isEmpty || problem != nil || passphrase != confirm)
-                Button("Restore…") { restore() }
-                    .disabled(busy || passphrase.isEmpty)
+                Button(action: create) {
+                    Text("Create backup…").cha7Button(.primary)
+                }
+                .buttonStyle(.plain)
+                .disabled(busy || passphrase.isEmpty || problem != nil || passphrase != confirm)
+                Button(action: restore) {
+                    Text("Restore…").cha7Button(.ghost)
+                }
+                .buttonStyle(.plain)
+                .disabled(busy || passphrase.isEmpty)
             }
             if busy {
                 Text("Encrypting the account…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
             }
             if let errorText {
-                Text(errorText).font(.callout).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading)
+                Text(errorText).font(Cha7Type.small).foregroundStyle(Cha7Palette.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let outcome {
-                Text(outcome).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text(outcome).font(Cha7Type.small).foregroundStyle(Cha7Palette.muted).frame(maxWidth: .infinity, alignment: .leading)
             }
             Text("No media bytes are in the file: chats come back with their files marked as not on this device.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
+                .multilineTextAlignment(.leading)
         } header: {
-            Text("Backup")
+            Text("Backup").font(Cha7Type.heading).foregroundStyle(Cha7Palette.text)
         } footer: {
             Text("Store the file elsewhere — a cloud drive, a USB stick, email to yourself — and the passphrase in a password manager. Forgetting it makes the file useless.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

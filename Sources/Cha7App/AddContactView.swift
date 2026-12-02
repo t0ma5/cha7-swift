@@ -23,14 +23,17 @@ struct AddContactView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add contact")
-                .font(.title3.weight(.semibold))
+                .font(Cha7Type.heading)
+                .foregroundStyle(Cha7Palette.text)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Their contact link")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
                 TextField("https://cha7.pages.dev/#c=…", text: $pasted)
                     .textFieldStyle(.roundedBorder)
+                    .font(Cha7Type.body)
+                    .frame(height: Cha7Metrics.fieldHeight)
                     .onChange(of: pasted) { _, _ in
                         error = nil
                         // A link that carries a name fills the name field in.
@@ -42,25 +45,33 @@ struct AddContactView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Name")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
                 TextField("Their name", text: $name)
                     .textFieldStyle(.roundedBorder)
+                    .font(Cha7Type.body)
+                    .frame(height: Cha7Metrics.fieldHeight)
             }
 
             if let error {
                 Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .cha7Note(tone: .danger)
             }
 
-            HStack {
+            HStack(spacing: Cha7Metrics.gap) {
                 Spacer()
-                Button("Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Add") { add() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(busy || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(action: { dismiss() }) {
+                    Text("Cancel").cha7Button(.ghost)
+                }
+                .keyboardShortcut(.cancelAction)
+                .buttonStyle(.plain)
+                Button(action: add) {
+                    Text("Add").cha7Button(.primary)
+                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.plain)
+                .disabled(busy || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(busy || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.4 : 1)
             }
         }
         .padding(20)

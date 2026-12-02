@@ -53,6 +53,17 @@ final class AppModel: ObservableObject {
     @Published var origin: String = AppModel.defaultOrigin
     /// The name other people see.
     @Published var myName: String = ""
+    // ---------- the search in the open chat (see AppModel+Search.swift) ----------
+    /// Whether the search bar is on screen.
+    @Published var chatSearchVisible: Bool = false
+    /// What was typed in it.
+    @Published var chatSearchText: String = ""
+    /// The ids of the rows that match, in the order they are in the chat.
+    @Published var chatSearchHits: [String] = []
+    /// Which of them is the current one (0 is the first; -1 is "none").
+    @Published var chatSearchIndex: Int = -1
+    /// The message the log has to scroll to (a quote, a search hit).
+    @Published var scrollToMessageId: String?
     /// This device's key: the inbox id, and what a contact link carries.
     @Published var myPub: String = ""
     /// Whether the window is in the background (the web's `document.hidden`).
@@ -582,7 +593,7 @@ final class AppModel: ObservableObject {
         // A window of a workable size: the picture is looked at for its
         // content, and a chat with a photo in it does not fit in the default.
         let main = NSApp.keyWindow ?? NSApp.windows.first
-        main?.setContentSize(NSSize(width: 1000, height: 720))
+        main?.setContentSize(NSSize(width: 1000, height: 1000))
         main?.center()
         // Let the window settle: the first draw is not the picture a user
         // would see.
@@ -613,10 +624,22 @@ final class AppModel: ObservableObject {
         AppModel.settingsState.shown = true
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okSettings = Snapshot.sheet(to: dir + "/settings.png")
-        print(ok && okPending && okSettings && okWelcome
-              ? "snapshot: \(dir)/window.png + pending.png + settings.png + welcome.png"
-              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome))")
-        exit(ok && okPending && okSettings && okWelcome ? 0 : 1)
+        // And the rest of that sheet, scrolled: the settings screen is taller
+        // than any window.
+        let okSettingsBottom = Snapshot.sheetScrolled(by: 900, to: dir + "/settings-bottom.png")
+        // The search over the chat (the web's Ctrl/Cmd+F): its own picture,
+        // because it is a screen of its own.
+        AppModel.settingsState.shown = false
+        chatSearchVisible = true
+        chatSearchText = "hola"
+        searchFor("hola")
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okSearch = Snapshot.window(to: dir + "/search.png")
+        closeSearch()
+        print(ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom
+              ? "snapshot: \(dir)/window.png + pending.png + settings.png + settings-bottom.png + welcome.png + search.png"
+              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch))")
+        exit(ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom ? 0 : 1)
     }
 
     /// The app starts again with the account it has now: the socket, the

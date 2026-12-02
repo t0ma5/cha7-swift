@@ -66,7 +66,7 @@ struct ComposerView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Cha7Metrics.gap) {
             statusNote
             onceHint
             if !attachment.album.isEmpty {
@@ -74,7 +74,7 @@ struct ComposerView: View {
             } else if attachment.media != nil {
                 pendingPanel
             } else {
-                HStack(alignment: .bottom, spacing: 8) {
+                HStack(alignment: .bottom, spacing: Cha7Metrics.gap) {
                     attachButton
                     onceButton
                     field
@@ -82,7 +82,8 @@ struct ComposerView: View {
                 }
             }
         }
-        .padding(10)
+        .padding(.horizontal, Cha7Metrics.inset)
+        .padding(.vertical, Cha7Metrics.gap)
         .onAppear {
             focused = true
             watchReturn()
@@ -123,9 +124,16 @@ struct ComposerView: View {
             .disabled(words.blocked)
             .focused($focused)
             .onSubmit(sendNow)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
+            .tint(Cha7Palette.accent)
+            .font(Cha7Type.body)
+            .padding(.horizontal, Cha7Metrics.gap)
+            .padding(.vertical, Cha7Metrics.gap)
+            .frame(minHeight: Cha7Metrics.fieldHeight)
+            .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .fill(Cha7Palette.panel2))
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .strokeBorder(focused ? Cha7Palette.accent : Cha7Palette.fieldBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
             .accessibilityLabel("Message")   // the web's aria-label, whatever the placeholder says
     }
 
@@ -135,13 +143,19 @@ struct ComposerView: View {
     private var attachButton: some View {
         Button(action: pickFile) {
             if attachment.preparing {
-                Text("…").font(.title3).foregroundStyle(.secondary)
+                Text("…")
+                    .font(Cha7Type.smallMedium)
+                    .foregroundStyle(Cha7Palette.muted)
             } else {
-                Image(systemName: "plus.square").font(.title3)
+                Image(systemName: "plus.square")
+                    .font(.custom(Cha7Font.family, size: 18))
+                    .foregroundStyle(Cha7Palette.muted)
             }
         }
         .buttonStyle(.plain)
         .disabled(words.blocked || attachment.preparing)
+        .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+        .contentShape(Circle())
         .accessibilityLabel("Attach photo, audio or file")
         .help("Attach photo, audio or file")
     }
@@ -159,11 +173,13 @@ struct ComposerView: View {
             }
         } label: {
             Image(systemName: model.draft.onceArmed ? "eye.circle.fill" : "eye")
-                .font(.title3)
-                .foregroundStyle(model.draft.onceArmed ? Color.accentColor : Color.secondary)
+                .font(.custom(Cha7Font.family, size: 18))
+                .foregroundStyle(model.draft.onceArmed ? Cha7Palette.accent : Cha7Palette.muted)
         }
         .buttonStyle(.plain)
         .disabled(words.blocked)
+        .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+        .contentShape(Circle())
         .help(model.draft.onceArmed
               ? "View once: the next message is shown one time, then deleted"
               : "View once is on for the next message")
@@ -174,8 +190,8 @@ struct ComposerView: View {
     private var onceHint: some View {
         if showHint {
             Text(Once.hint)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
         }
     }
 
@@ -185,44 +201,47 @@ struct ComposerView: View {
     /// The facts line is the web's `previewInfo`: `Photo · 1024 × 768 · 1.2 MB`,
     /// `Audio · 0:12 · 12 KB`, `File · 1.2 MB`.
     private var pendingPanel: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
+        VStack(alignment: .leading, spacing: Cha7Metrics.gap) {
+            HStack(alignment: .center, spacing: Cha7Metrics.gap) {
                 pendingPreview
                 VStack(alignment: .leading, spacing: 1) {
                     Text(pendingName)
-                        .font(.callout.weight(.medium))
+                        .font(Cha7Type.bodyMedium)
                     Text(pendingInfo)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
                 }
                 Spacer(minLength: 8)
             }
             .accessibilityLabel(pendingTitle)
-            HStack(spacing: 8) {
-                TextField("Add a caption", text: $attachment.caption)
-                    .textFieldStyle(.plain)
-                    .onSubmit(sendPending)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
-                    .accessibilityLabel("Caption")
+            HStack(spacing: Cha7Metrics.gap) {
+                captionField()
                 Button(action: cancelPending) {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.custom(Cha7Font.family, size: 18))
+                        .foregroundStyle(Cha7Palette.muted)
                 }
                 .buttonStyle(.plain)
+                .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+                .contentShape(Circle())
                 .help("Cancel")
                 Button(action: sendPending) {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(Color.accentColor)
+                        .font(.custom(Cha7Font.family, size: 18))
+                        .foregroundStyle(Cha7Palette.accentInk)
                 }
                 .buttonStyle(.plain)
+                .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+                .background(Circle().fill(Cha7Palette.accent))
+                .contentShape(Circle())
                 .help("Send")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        .padding(Cha7Metrics.gap)
+        .background(Cha7Palette.panel)
+        .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            .strokeBorder(Cha7Palette.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
         .onAppear { focused = true }
     }
 
@@ -313,17 +332,17 @@ struct ComposerView: View {
     /// is going to be sent, with the caption that goes on the first, and the
     /// size the whole thing adds up to (the web's `albumInfo`).
     private var albumPanel: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
+        VStack(alignment: .leading, spacing: Cha7Metrics.gap) {
+            HStack(alignment: .center, spacing: Cha7Metrics.gap) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Cha7Metrics.gap) {
                         ForEach(attachment.album, id: \.blob.id) { photo in
                             if let image = NSImage(data: photo.bytes) {
                                 Image(nsImage: image)
                                     .resizable()
                                     .scaledToFit()
                                     .frame(width: 64, height: 64)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius))
                             }
                         }
                     }
@@ -331,40 +350,63 @@ struct ComposerView: View {
                 .frame(height: 64)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(attachment.album.count) photos")
-                        .font(.callout.weight(.medium))
+                        .font(Cha7Type.bodyMedium)
                     Text(albumInfo)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
                 }
                 Spacer(minLength: 8)
             }
             .accessibilityLabel("Photos to send")
-            HStack(spacing: 8) {
-                TextField("Add a caption", text: $attachment.caption)
-                    .textFieldStyle(.plain)
-                    .onSubmit(sendPending)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))
-                    .accessibilityLabel("Caption")
+            HStack(spacing: Cha7Metrics.gap) {
+                captionField()
                 Button(action: cancelPending) {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.custom(Cha7Font.family, size: 18))
+                        .foregroundStyle(Cha7Palette.muted)
                 }
                 .buttonStyle(.plain)
+                .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+                .contentShape(Circle())
                 .help("Cancel")
                 Button(action: sendPending) {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(Color.accentColor)
+                        .font(.custom(Cha7Font.family, size: 18))
+                        .foregroundStyle(Cha7Palette.accentInk)
                 }
                 .buttonStyle(.plain)
+                .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+                .background(Circle().fill(Cha7Palette.accent))
+                .contentShape(Circle())
                 .help("Send")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+        .padding(Cha7Metrics.gap)
+        .background(Cha7Palette.panel)
+        .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            .strokeBorder(Cha7Palette.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
         .onAppear { focused = true }
+    }
+
+    /// The caption box, shared by the pending and album panels: the same
+    /// field as the composer's, in the same size.
+    private func captionField() -> some View {
+        TextField("Add a caption", text: $attachment.caption)
+            .textFieldStyle(.plain)
+            .onSubmit(sendPending)
+            .focused($focused)
+            .tint(Cha7Palette.accent)
+            .font(Cha7Type.body)
+            .padding(.horizontal, Cha7Metrics.gap)
+            .padding(.vertical, Cha7Metrics.gap)
+            .frame(minHeight: Cha7Metrics.fieldHeight)
+            .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .fill(Cha7Palette.panel2))
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .strokeBorder(Cha7Palette.fieldBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            .accessibilityLabel("Caption")
     }
 
     /// "4 photos · 1.3 MB" — the total size of the album, the way the web's
@@ -387,11 +429,11 @@ struct ComposerView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 64, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius))
         } else {
             Image(systemName: pendingIcon)
-                .font(.title3)
-                .foregroundStyle(.secondary)
+                .font(.custom(Cha7Font.family, size: 24))
+                .foregroundStyle(Cha7Palette.muted)
                 .frame(width: 64, height: 64)
         }
     }
@@ -467,11 +509,15 @@ struct ComposerView: View {
     private var sendButton: some View {
         Button(action: sendNow) {
             Image(systemName: words.icon)
-                .font(.title2)
-                .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.5))
+                .font(.custom(Cha7Font.family, size: 18))
+                .foregroundStyle(Cha7Palette.accentInk)
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
+        .opacity(canSend ? 1 : 0.4)
+        .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+        .background(Circle().fill(Cha7Palette.accent))
+        .contentShape(Circle())
         .accessibilityLabel(words.send)
     }
 
@@ -486,21 +532,22 @@ struct ComposerView: View {
             EmptyView()
         } else if !model.online {
             Label("Offline · \(waiting.count) waiting to send", systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
         } else if waiting.contains(where: { $0.status == .sending }) {
             Label("Sending…", systemImage: "clock")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
         } else {
             Button {
                 Task { await model.resendFailed(peer: peer) }
             } label: {
                 Label(waiting.count == 1 ? "Not sent · retry" : "\(waiting.count) not sent · retry",
                       systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(Cha7Type.smallMedium)
+                    .foregroundStyle(Cha7Palette.accent)
             }
-            .buttonStyle(.link)
+            .buttonStyle(.plain)
         }
     }
 
@@ -674,8 +721,10 @@ struct RetryButton: View {
                 Task { await model.retry(message: message) }
             } label: {
                 Label("Not sent · retry", systemImage: "exclamationmark.triangle")
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.danger)
             }
-            .buttonStyle(.link)
+            .buttonStyle(.plain)
             .accessibilityLabel("Not sent. Retry sending this message.")
         }
     }

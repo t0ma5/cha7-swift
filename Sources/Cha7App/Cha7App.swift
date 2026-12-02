@@ -12,6 +12,20 @@ struct Cha7App: App {
     /// Whether the sheet that adds a contact is open.
     @State private var addingContact = false
 
+    init() {
+        // The web client's font, before the first window is drawn: everything
+        // the app shows asks `Cha7Type` for its size, and that asks whether
+        // the font is there.
+        Cha7Font.register()
+        // The appearance the picture is asked for (`--appearance=light`), set
+        // BEFORE the window exists: a window that was born dark keeps its
+        // title bar dark.
+        if let want = CommandLine.arguments.first(where: { $0.hasPrefix("--appearance=") }) {
+            let name = String(want.dropFirst("--appearance=".count))
+            NSApplication.shared.appearance = NSAppearance(named: name == "light" ? .aqua : .darkAqua)
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             // An account that was never joined: the app asks for one (an
@@ -46,6 +60,14 @@ struct Cha7App: App {
             CommandGroup(replacing: .newItem) {
                 Button("Add Contact…") { addingContact = true }
                     .keyboardShortcut("n", modifiers: .command)
+            }
+            // The web's `Ctrl/Cmd+F`: the search in the open chat.
+            CommandGroup(after: .textEditing) {
+                Button("Find in Chat") {
+                    Task { @MainActor in model.openSearch() }
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(model.openPeer == nil)
             }
         }
     }
@@ -95,15 +117,16 @@ struct RootView: View {
 /// Nothing is open: the window says so instead of showing an empty space.
 struct EmptyChat: View {
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Cha7Metrics.gap) {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 34))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Cha7Palette.muted.opacity(0.6))
             Text("Pick a chat")
-                .font(.title3)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.heading)
+                .foregroundStyle(Cha7Palette.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Cha7Palette.bg)
     }
 }
 
@@ -114,11 +137,11 @@ struct StatusLine: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(model.online ? Color.green : Color.secondary)
+                .fill(model.online ? Cha7Palette.accent : Cha7Palette.muted)
                 .frame(width: 7, height: 7)
             Text(model.statusText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
         }
         .help(model.origin)
     }

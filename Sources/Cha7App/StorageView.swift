@@ -59,12 +59,16 @@ struct StorageView: View {
     @State private var cleanBusy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if !shown {
                 Text("How much room cha7 takes on this device, and which chats hold the most photos, videos, audio and files.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Button("Show storage") { shown = true; load() }
+                    .font(Cha7Type.small)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.muted)
+                Button(action: { shown = true; load() }) {
+                    Text("Show storage").cha7Button(.ghost)
+                }
+                .buttonStyle(.plain)
             } else {
                 storageView
             }
@@ -75,32 +79,36 @@ struct StorageView: View {
     // ---------- the stored files ----------
 
     private var storageView: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if stats.files > 0 {
                 Text("Photos, videos, audio and files: \(fmtBytes(stats.bytes)) in \(stats.files) \(stats.files == 1 ? "file" : "files")")
-                    .font(.callout)
+                    .font(Cha7Type.smallMedium)
+                    .monospacedDigit()
                 if !stats.top.isEmpty {
                     Text("Chats that use the most.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
                     ForEach(stats.top, id: \.pub) { entry in
-                        HStack {
+                        HStack(spacing: 8) {
                             Text(entry.name)
+                                .font(Cha7Type.small)
                             Spacer(minLength: 0)
                             Text(fmtBytes(entry.bytes))
-                                .foregroundStyle(.secondary)
+                                .font(Cha7Type.digits(13.6, .medium))
+                                .foregroundStyle(Cha7Palette.muted)
                         }
-                        .font(.callout)
                     }
                 }
             } else {
                 Text("Nothing stored here: no photos, videos, audio or files.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
             }
-            Button(busy ? "Reading…" : "Refresh") { load() }
-                .buttonStyle(.link)
-                .disabled(busy)
+            Button(action: load) {
+                Text(busy ? "Reading…" : "Refresh").cha7Button(.link)
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
         }
     }
 
@@ -119,8 +127,8 @@ struct StorageView: View {
     private var oldMediaView: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Remove local copies of photos, videos, audio and files older than:")
-                .font(.callout)
-            HStack(spacing: 6) {
+                .font(Cha7Type.smallMedium)
+            HStack(spacing: 8) {
                 ForEach(autoCleanDays, id: \.days) { option in
                     Toggle(isOn: Binding(
                         get: { cleanAsk == option.days || (cleanAsk == nil && model.autoCleanDays == option.days) },
@@ -130,24 +138,34 @@ struct StorageView: View {
                     }
                     .toggleStyle(.button)
                     .buttonStyle(.borderless)
+                    .tint(Cha7Palette.accent)
                 }
             }
             if let ask = cleanAsk {
                 Text("Remove every photo, video, audio and file older than \(ask) days from this device now, and keep doing so? This can't be undone here.")
-                    .font(.callout)
-                HStack(spacing: 10) {
-                    Button(cleanBusy ? "Removing…" : "Yes, remove", role: .destructive) { confirmAutoClean(ask) }
-                        .disabled(cleanBusy)
-                    Button("Keep") { cleanAsk = nil }
-                        .disabled(cleanBusy)
+                    .font(Cha7Type.small)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.muted)
+                HStack(spacing: 8) {
+                    Button(role: .destructive, action: { confirmAutoClean(ask) }) {
+                        Text(cleanBusy ? "Removing…" : "Yes, remove").cha7Button(.danger)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(cleanBusy)
+                    Button(action: { cleanAsk = nil }) {
+                        Text("Keep").cha7Button(.ghost)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(cleanBusy)
                 }
             }
             if !msg.isEmpty {
-                Text(msg).font(.callout).foregroundStyle(.secondary)
+                Text(msg).font(Cha7Type.small).foregroundStyle(Cha7Palette.muted)
             }
             Text("Like Clean up in a chat's media, for all chats, by itself: the messages stay. View once messages, files still being sent and starred messages keep theirs. Only this device: nothing is deleted for anyone else.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
         }
     }
 

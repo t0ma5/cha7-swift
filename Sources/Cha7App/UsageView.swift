@@ -27,21 +27,23 @@ struct UsageView: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("Usage today")
-                .font(.title3.weight(.semibold))
+                .font(Cha7Type.heading)
+                .foregroundStyle(Cha7Palette.text)
             if let answer = usage.today {
                 answerView(answer)
             } else if usage.error.isEmpty {
                 Text("Loading…")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
             }
             Divider()
             HStack {
-                Button(usage.busy ? "Loading…" : "Refresh") {
-                    Task { await model.refreshUsage() }
+                Button(action: { Task { await model.refreshUsage() } }) {
+                    Text(usage.busy ? "Loading…" : "Refresh").cha7Button(.link)
                 }
+                .buttonStyle(.plain)
                 .disabled(usage.busy)
                 Spacer(minLength: 0)
                 if usage.busy {
@@ -50,8 +52,8 @@ struct UsageView: View {
             }
             if !usage.error.isEmpty {
                 Text(usage.error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
             }
         }
         .padding(.vertical, 4)
@@ -65,18 +67,20 @@ struct UsageView: View {
     private func answerView(_ answer: Net.TodayUsage) -> some View {
         if !answer.setup {
             Text("Not set up. To see Cloudflare's numbers here, make an API token with the permission Account Analytics: Read and set two secrets on the Worker: CF_ANALYTICS_TOKEN (the token) and CF_ACCOUNT_ID (your account id).")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.small)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
         } else {
             Text("Cloudflare's numbers for the whole account since 00:00 UTC, against the Free plan's limits. Other projects on the account count too. The day starts again at 00:00 UTC.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.small)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
             if answer.lines.allSatisfy({ $0.used == nil }) {
                 Text("Cloudflare gave no numbers. Check the token's permission and the account id.")
-                    .font(.callout)
-                    .foregroundStyle(.red)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
             }
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
                 ForEach(answer.lines, id: \.key) { line in
                     lineView(line, answer: answer)
                 }
@@ -84,15 +88,15 @@ struct UsageView: View {
         }
         ownView(answer)
         Text("Fetched \(timeText(answer.at)).\(answer.setup ? " Cloudflare’s numbers can be a few minutes behind." : "")")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(Cha7Type.note)
+            .foregroundStyle(Cha7Palette.muted)
     }
 
     private func ownView(_ answer: Net.TodayUsage) -> some View {
         let memberWord = answer.own.members == 1 ? "member" : "members"
         return Text("This server: \(usageCount(Double(answer.own.members))) \(memberWord). The registry read \(usageCount(Double(answer.own.registryReads))) of its \(usageCount(Double(answer.own.registryReadLimit))) rows today; each inbox may read \(usageCount(Double(answer.own.inboxReadLimit))).")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(Cha7Type.note)
+            .foregroundStyle(Cha7Palette.muted)
     }
 
     // ---------- the per-line drawing ----------
@@ -100,10 +104,10 @@ struct UsageView: View {
     private func lineView(_ line: UsageLine, answer: Net.TodayUsage) -> some View {
         let level: UsageLevel = line.used == nil ? .ok : usageLevel(Double(line.used ?? 0), Double(line.limit))
         let muted: Color = levelColor(level)
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(Self.labels[line.key] ?? line.key.rawValue)
-                    .font(.callout.weight(.medium))
+                    .font(Cha7Type.bodyMedium)
                 Spacer(minLength: 12)
                 Group {
                     if let used = line.used {
@@ -112,7 +116,7 @@ struct UsageView: View {
                         Text("no number / \(show(line.key, line.limit))")
                     }
                 }
-                .font(.callout.monospacedDigit())
+                .font(Cha7Type.digits(13.6, .medium))
                 .foregroundStyle(muted)
             }
             if let used = line.used {
@@ -130,12 +134,14 @@ struct UsageView: View {
     private func noteView(_ line: UsageLine, answer: Net.TodayUsage) -> some View {
         if line.key == .requests, (answer.parts.pages != nil || answer.parts.worker != nil) {
             Text(partsText(answer.parts))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
         } else if line.key == .doRequests, line.used != nil {
             Text("This counts every incoming WebSocket message. The limit counts 20 of them as one, so the real figure can be lower.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Cha7Type.note)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
         }
     }
 
@@ -161,9 +167,9 @@ struct UsageView: View {
     /// full. Same words, system colours.
     private func levelColor(_ level: UsageLevel) -> Color {
         switch level {
-        case .ok: return .secondary
-        case .attn: return .orange
-        case .full: return .red
+        case .ok: return Cha7Palette.muted
+        case .attn: return Cha7Palette.yellow
+        case .full: return Cha7Palette.danger
         }
     }
 

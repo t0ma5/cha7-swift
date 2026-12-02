@@ -57,6 +57,10 @@ struct MediaView: View {
                 if !media.have, !expired(media) { loadLink(media) }
             }
         }
+        // ESC closes the topmost layer of the media stage: the open video
+        // player. One layer, exactly as the web's ESC unwinds only the topmost
+        // (§4 of the spec) — a photo has no layer of its own here.
+        .onExitCommand { closeVideo() }
         .onDisappear { teardown() }
     }
 
@@ -79,7 +83,8 @@ struct MediaView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .background(Cha7Palette.bg)
+                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
                 .accessibilityLabel(media.have ? "Photo" : "Photo, \(sizeLabel(media))")
         } else if let image = thumbImage(media) {
             ZStack(alignment: .bottom) {
@@ -88,18 +93,20 @@ struct MediaView: View {
                     .scaledToFill()
                     .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
                     .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
                     .accessibilityLabel("Photo, \(sizeLabel(media))")
                 if !media.have {
                     Text(photoState(media))
-                        .font(.caption)
-                        .foregroundStyle(.white)
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.text)
                         .shadow(radius: 2)
                         .padding(.horizontal, 6)
                         .padding(.bottom, 6)
                         .frame(maxWidth: BubbleMedia.photoMaxWidth)
                 }
             }
+            .background(Cha7Palette.bg)
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
         } else {
             loadingRow(media)
         }
@@ -119,24 +126,24 @@ struct MediaView: View {
             VStack(alignment: .leading, spacing: 4) {
                 PlayerView(player: player)
                     .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
-                    .background(Color.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .background(Cha7Palette.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
                 HStack(spacing: 6) {
                     Button {
                         toggleVideoPlay()
                     } label: {
                         Image(systemName: videoPlaying ? "pause.fill" : "play.fill")
-                            .font(.caption)
+                            .font(Cha7Type.button)
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(palette.text)
+                    .buttonStyle(.plain)
+                    .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+                    .foregroundStyle(Cha7Palette.text)
                     .accessibilityLabel(videoPlaying ? "Pause" : "Play")
                     .help(videoPlaying ? "Pause" : "Play")
                     Spacer()
                     Text(fmtDur(videoLen > 0 ? videoLen : (media.dur ?? 0)))
-                        .font(.caption2)
-                        .monospacedDigit()
-                        .foregroundStyle(palette.quiet)
+                        .font(Cha7Type.digits(13))
+                        .foregroundStyle(Cha7Palette.muted)
                         .accessibilityLabel("Duration \(fmtDur(videoLen > 0 ? videoLen : (media.dur ?? 0)))")
                 }
             }
@@ -156,28 +163,30 @@ struct MediaView: View {
                         .scaledToFill()
                         .clipped()
                 } else {
-                    Rectangle().fill(Color.black)
+                    Rectangle().fill(Cha7Palette.bg)
                 }
                 if media.have && fileURL(media) != nil {
                     // The play circle, as the web's `.vplay`.
                     Circle()
-                        .fill(Color.black.opacity(0.6))
+                        .fill(Cha7Palette.bg.opacity(0.6))
                         .frame(width: 48, height: 48)
-                        .overlay(Image(systemName: "play.fill").font(.title2).foregroundStyle(.white))
+                        .overlay(Image(systemName: "play.fill")
+                            .font(.custom(Cha7Font.family, size: 20))
+                            .foregroundStyle(Cha7Palette.text))
                 }
                 VStack {
                     Spacer()
                     Text(videoState(media))
-                        .font(.caption)
-                        .foregroundStyle(media.have ? palette.quiet : palette.text)
+                        .font(Cha7Type.note)
+                        .foregroundStyle(media.have ? Cha7Palette.muted : Cha7Palette.text)
                         .frame(maxWidth: BubbleMedia.photoMaxWidth)
                         .padding(.horizontal, 6)
                         .padding(.bottom, 6)
                 }
             }
             .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
-            .background(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .background(Cha7Palette.bg)
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(media.have ? "Play video" : "Load video")
@@ -213,19 +222,20 @@ struct MediaView: View {
     }
 
     @ViewBuilder private func audioControls(_ media: MediaMeta) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Cha7Metrics.gap) {
             Button {
                 toggleAudio(media)
             } label: {
                 Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(.caption.weight(.semibold))
+                    .font(Cha7Type.button)
                     .frame(width: 34, height: 34)
-                    .background(Color(nsColor: .controlAccentColor))
-                    .foregroundStyle(.white)
+                    .background(Cha7Palette.accent)
+                    .foregroundStyle(Cha7Palette.accentInk)
                     .clipShape(Circle())
                     .shadow(radius: 1)
             }
             .buttonStyle(.plain)
+            .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
             .accessibilityLabel(playing ? "Pause" : "Play")
             .help(playing ? "Pause" : "Play")
 
@@ -234,29 +244,30 @@ struct MediaView: View {
                 set: { newPos in
                     if let player = audioPlayer { seekAudio(newPos, player: player) }
                 }),
-                    in: 0...sliderMax(media),
-                    step: 0.1)
+                in: 0...sliderMax(media),
+                step: 0.1)
                 .frame(maxWidth: 140)
+                .tint(Cha7Palette.muted)
                 .accessibilityLabel("Position")
 
             Text(fmtDur(playing || audioPos > 0 ? audioPos : (audioLength > 0 ? audioLength : (media.dur ?? 0))))
-                .font(.caption2)
-                .monospacedDigit()
-                .foregroundStyle(palette.quiet)
+                .font(Cha7Type.digits(13))
+                .foregroundStyle(Cha7Palette.muted)
                 .frame(minWidth: 34, alignment: .trailing)
 
             Button {
                 cycleRate()
             } label: {
                 Text("\(rateLabel(rate))×")
-                    .font(.caption2)
-                    .monospacedDigit()
-                    .padding(.horizontal, 8)
+                    .font(Cha7Type.digits(13))
+                    .padding(.horizontal, Cha7Metrics.gap)
                     .padding(.vertical, 1)
-                    .overlay(Capsule().strokeBorder(palette.quiet.opacity(0.5), lineWidth: 1))
+                    .frame(minHeight: Cha7Metrics.controlHeight)
+                    .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(palette.quiet)
+            .buttonStyle(.plain)
+            .frame(minWidth: Cha7Metrics.tapTarget)
+            .foregroundStyle(Cha7Palette.muted)
             .accessibilityLabel("Playback speed \(rate)×. Change speed")
             .help("Playback speed")
         }
@@ -264,18 +275,18 @@ struct MediaView: View {
     }
 
     @ViewBuilder private func audioWaitingRow(_ media: MediaMeta) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Cha7Metrics.gap) {
             Image(systemName: "music.note")
-                .font(.title3)
-                .foregroundStyle(palette.quiet)
+                .font(Cha7Type.body)
+                .foregroundStyle(Cha7Palette.muted)
                 .frame(width: 22, alignment: .center)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Audio")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(palette.text)
+                    .font(Cha7Type.bodyMedium)
+                    .foregroundStyle(Cha7Palette.text)
                 Text(audioDetail(media))
-                    .font(.caption2)
-                    .foregroundStyle(palette.quiet)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
             }
         }
     }
@@ -293,30 +304,30 @@ struct MediaView: View {
     // MARK: - File
 
     @ViewBuilder private func file(_ media: MediaMeta) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Cha7Metrics.gap) {
             Image(systemName: "doc")
-                .font(.title3)
-                .foregroundStyle(palette.quiet)
+                .font(Cha7Type.body)
+                .foregroundStyle(Cha7Palette.muted)
                 .frame(width: 22, alignment: .center)
             VStack(alignment: .leading, spacing: 1) {
                 Text(fileName(media).isEmpty ? "File" : fileName(media))
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(palette.text)
+                    .font(Cha7Type.bodyMedium)
+                    .foregroundStyle(Cha7Palette.text)
                     .lineLimit(2)
                     .truncationMode(.middle)
                 Text(fileDetail(media))
-                    .font(.caption2)
-                    .foregroundStyle(palette.quiet)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
             }
             if media.have, fileURL(media) != nil {
                 Button {
                     saveFile(media)
                 } label: {
                     Text("Save")
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(palette.link)
+                        .cha7Button(.primary)
                 }
                 .buttonStyle(.plain)
+                .frame(minHeight: Cha7Metrics.tapTarget, alignment: .center)
                 .help("Save \(fileName(media))")
                 .accessibilityLabel("Save \(fileName(media))")
             }
@@ -337,10 +348,10 @@ struct MediaView: View {
             load()
         } label: {
             Text(loadText(media))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(palette.link)
+                .cha7Button(.link)
         }
         .buttonStyle(.plain)
+        .frame(minHeight: Cha7Metrics.tapTarget, alignment: .leading)
     }
 
     private func loadText(_ media: MediaMeta) -> String {
@@ -385,20 +396,20 @@ struct MediaView: View {
     }
 
     private func loadingRow(_ media: MediaMeta) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Cha7Metrics.gap) {
             Image(systemName: imageIcon(media))
-                .font(.title3)
-                .foregroundStyle(palette.quiet)
+                .font(Cha7Type.body)
+                .foregroundStyle(Cha7Palette.muted)
                 .frame(width: 22, alignment: .center)
             VStack(alignment: .leading, spacing: 1) {
                 Text(headline(media))
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(palette.text)
+                    .font(Cha7Type.bodyMedium)
+                    .foregroundStyle(Cha7Palette.text)
                     .lineLimit(2)
                     .truncationMode(.middle)
                 Text(loadingDetail(media))
-                    .font(.caption2)
-                    .foregroundStyle(palette.quiet)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
             }
         }
     }
@@ -540,6 +551,17 @@ struct MediaView: View {
         player.addBoundaryTimeObserver(forTimes: [NSValue(time: .zero)], queue: .main) { [self] in
             Task { @MainActor in self.videoPlaying = false }
         }
+    }
+
+    // MARK: - Closing
+
+    /// ESC closes only the topmost layer of the media stage — the open video
+    /// player — leaving the photo and the audio controls where they are.
+    private func closeVideo() {
+        guard videoOpen else { return }
+        videoPlayer?.pause()
+        videoPlaying = false
+        videoOpen = false
     }
 
     private func teardown() {
