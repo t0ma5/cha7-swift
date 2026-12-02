@@ -514,6 +514,9 @@ final class AppModel: ObservableObject {
     /// data, the first chat open, and then the picture.
     private func drawItself() async {
         guard let store = try? Store(path: ":memory:") else { return }
+        // The picture always opens unlocked: the throwaway database has no
+        // lock record, and a locked window says nothing about the app.
+        locked = false
         Sample.populate(store)
         // The account of the picture: a device with a key and a name, so the
         // settings screen has what it exists to show. The seed is fixed, because

@@ -120,7 +120,7 @@ struct StorageView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Remove local copies of photos, videos, audio and files older than:")
                 .font(.callout)
-            HStack(spacing: 0) {
+            HStack(spacing: 6) {
                 ForEach(autoCleanDays, id: \.days) { option in
                     Toggle(isOn: Binding(
                         get: { cleanAsk == option.days || (cleanAsk == nil && model.autoCleanDays == option.days) },
