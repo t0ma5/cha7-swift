@@ -325,6 +325,15 @@ final class AppModel: ObservableObject {
         case .offline: statusText = "Disconnected"
         case .removed: statusText = "This account was removed on the server"
         case .forgotten: statusText = "Another device of this account forgot this one"
+        case .unproven: statusText = "The server says this device was forgotten, without proof"
+        }
+        // A device that another device of the account forgot, with the
+        // statement signed by this account's own key: this device wipes
+        // itself (the web's `wipeForgotten`). The server's word alone is not
+        // enough, and that case is `unproven`: nothing is deleted, the
+        // connection is over all the same.
+        if status == .forgotten {
+            Task { await forgetThisDevice() }
         }
     }
 
@@ -336,6 +345,7 @@ final class AppModel: ObservableObject {
         case .offline: return "disconnected"
         case .removed: return "removed"
         case .forgotten: return "forgotten"
+        case .unproven: return "forgotten (unproven)"
         }
     }
 

@@ -507,6 +507,17 @@ extension ApiRequest {
         registryAction("/api/config", by: by, ts: ts, nonce: nonce, sig: sig, extra: [("set", .string(set))])
     }
 
+    /// `/api/usage`: how much of the Free plan is used today (the admin's
+    /// own view). `fresh` asks for numbers that are not older than half a
+    /// minute; the answer is reused for five minutes otherwise.
+    ///
+    /// The signature covers the `fresh` field, so it travels as a field of the
+    /// request and not as a header.
+    public static func usage(by: String, ts: Int64, nonce: String, sig: String, fresh: Bool) -> ApiRequest {
+        registryAction("/api/usage", by: by, ts: ts, nonce: nonce, sig: sig,
+                       extra: [("fresh", .string(fresh ? "1" : ""))])
+    }
+
     /// One part of a link drop up: a binary body with three signing headers
     /// and no membership certificate (the header `H_*` set is the same, but
     /// linkput checks only From/Ts/Sig — any member may post a drop, and the

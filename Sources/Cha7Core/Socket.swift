@@ -341,8 +341,13 @@ public enum SocketStatus: String, Sendable {
     case offline
     /// 4001: the account was removed on the server.
     case removed
-    /// 4003: another device of this account forgot this one.
+    /// 4003: another device of this account forgot this one, and the server
+    /// showed the statement signed by this account's own key.
     case forgotten
+    /// 4003: the server turned this device away as forgotten without that
+    /// statement. The server's word is not enough to wipe this device, so
+    /// nothing is wiped — but the account is over all the same.
+    case unproven
 }
 
 /// The socket's verdict about a close code, in the order inbox.ts checks
