@@ -415,8 +415,12 @@ extension AppModel {
     /// say `Not sent · retry`; `armOutboxRetry` is called so it does not need a
     /// tap either — the ladder will bring it back, and `payload(for:)` rebuilds
     /// its payload from the row, quote and `fwd` included.
-    private func deliver(_ row: Message, payload: Payload) async {
-        guard let driver else { return }
+    ///
+    /// true when the send went out; false when it did not (no driver, or a
+    /// send error — the reason lands in `errorText` either way).
+    @discardableResult
+    func deliver(_ row: Message, payload: Payload) async -> Bool {
+        guard let driver else { return false }
         var row = row
         put(row)
         let error = await driver.send(to: row.peer, id: row.id, ts: row.ts, payload: payload)
@@ -434,6 +438,7 @@ extension AppModel {
             dropOnceContent(peer: row.peer, id: row.id)
         }
         refreshLast(row.peer)
+        return error == nil
     }
 
     /// The same envelope the other-device syncs use: `{t:'sync', op:…}`, sent

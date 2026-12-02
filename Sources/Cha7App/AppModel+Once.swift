@@ -38,6 +38,10 @@ extension AppModel {
         var name: String?
         /// The audio's length, in seconds.
         var duration: Double?
+        /// The chat this content belongs to, so a reply goes back to the right
+        /// chat. A reply in the viewer does not carry the original's quote or
+        /// text. It defaults empty for callers that only show the content.
+        var peer: String = ""
         /// The sheet's own identity: one content is on screen at a time.
         var id: String { UUID().uuidString }
     }
@@ -113,7 +117,7 @@ extension AppModel {
 
         let content = OnceContent(kind: once.k, text: row.text, bytes: bytes,
                                   mime: row.media?.mime ?? "", name: row.media?.fname,
-                                  duration: row.media?.dur)
+                                  duration: row.media?.dur, peer: message.peer)
         reload()
         return content
     }
@@ -165,6 +169,26 @@ extension AppModel {
         let scrubbed = Once.scrub(row)
         _ = try? store.save(scrubbed)
         if let blob { mediaStore?.remove(blob) }
+    }
+
+    /// The reply typed in the once viewer: an ordinary text message sent as
+    /// view once, with the once flag forced on.
+    ///
+    /// The draft toggle is NOT consumed — it belongs to the composer's next
+    /// message and must survive this reply (a swallowed toggle would log a
+    /// surprise "view once" on that message). The reply rides the same
+    /// machinery as a composer reply (row first, then the wire) and carries no
+    /// quote of the once message. Returns true when the send went out.
+    func sendOnceReply(to peer: String, text: String) async -> Bool {
+        guard !peer.isEmpty, store != nil, driver != nil else { return false }
+        let body = LinkClean.cleanLinks(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !body.isEmpty else { return false }
+        let row = Message(peer: peer, id: Base64URL.encode(cha7RandomBytes(16)), out: true,
+                          ts: Date().millisSinceEpoch, status: .sending,
+                          type: "text", kind: .text, text: body,
+                          once: OnceInfo(st: .out, k: .text))
+        return await deliver(row, payload: .text(.init(text: body, name: myName,
+                                                       once: true)))
     }
 
     /// The sender is told that its view-once message was opened: the receipt

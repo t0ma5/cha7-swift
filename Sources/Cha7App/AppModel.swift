@@ -357,6 +357,9 @@ final class AppModel: ObservableObject {
             // global, and a message that waited overnight does not wait for
             // the person to open a chat.
             Task { await self.resumeOutbox() }
+            // The lock's deferred deletes: a `del` that failed offline is
+            // retried on the next start (the web's dropOldLocks).
+            Task { await self.retryLockDrops() }
         } catch {
             errorText = "Could not open the app's database: \(error)"
             statusText = "Not running"
@@ -800,46 +803,117 @@ final class AppModel: ObservableObject {
         return Base64URL.encode(Kdf.hkdfSha256(ikm: p, info: Data("cha7-lock-proof".utf8), length: 32))
     }
 
+    /// The panic PIN's local hash (the web's `panicLocalHash`): HKDF over the
+    /// panic PIN's slow hash, under the "cha7-lock-panic-local" label. The
+    /// panic PIN is recognised on this device, never at the inbox.
+    static func panicLocalHash(_ pin: String, salt: Data) -> String? {
+        guard let p = Scrypt.derive(password: Data(pin.utf8), salt: salt, N: 1 << 15, r: 8, p: 1, dkLen: 32) else { return nil }
+        return Base64URL.encode(Kdf.hkdfSha256(ikm: p, info: Data("cha7-lock-panic-local".utf8), length: 32))
+    }
+
     private func saveLockRecord(_ rec: LockRecord?) async {
         guard let store else { return }
         lockRecord = rec
         if let rec { await store.set("lock", rec.kvValue) } else { await store.del("lock") }
     }
 
-    /// Turns the lock on: a record in the kv, nothing else (the database is not
-    /// sealed yet, so there is nothing to wrap). The web does the same with an
-    /// inbox of its own; this device keeps no server-side half.
-    func turnOnLock(pin: String) async {
-        guard lockRecord == nil, Self.pinsProblem(pin) == nil else { return }
+    /// Turns the lock on: the record at the inbox FIRST (signed `set`). The
+    /// record is only valid as a server-registered one — on failure the lock
+    /// stays off and the reason is returned. The inbox's secret is stored in
+    /// the kv record, unused: this app does not seal its database yet.
+    @discardableResult
+    func turnOnLock(pin: String) async -> String? {
+        guard lockRecord == nil else { return "The lock is already on." }
+        if let problem = Self.pinsProblem(pin) { return problem }
+        guard let identity, let _ = net, let store else { return "The app is not ready yet." }
+        let device = await Self.loadDeviceId(store)
         let salt = cha7RandomBytes(16)
         let proof = Self.pinProof(pin, salt: salt)
-        guard !proof.isEmpty else { return }
-        await saveLockRecord(LockRecord(id: Base64URL.encode(cha7RandomBytes(16)), pub: myPub,
+        guard !proof.isEmpty else { return "Could not use that PIN." }
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        let answer: (s: String, tok: String)
+        do {
+            answer = try await lockSet(id: id, proof: proof, device: device, from: nil)
+        } catch {
+            return (error as? LockFailure)?.message ?? "Could not turn the lock on."
+        }
+        await saveLockRecord(LockRecord(id: id, pub: identity.publicKeyB64,
                                         salt: Base64URL.encode(salt), proof: proof,
-                                        after: LockRecord.defaultAfter, tries: 0))
+                                        after: LockRecord.defaultAfter, tries: 0,
+                                        tok: answer.tok, s: answer.s))
         NSLog("cha7: lock on")
+        return nil
     }
 
-    /// A new PIN: a new record (salt, proof, id), the same record slot, the
-    /// same auto-lock choice, and a try counter that starts clean.
-    func changePin(to pin: String) async {
-        guard let rec = lockRecord, Self.pinsProblem(pin) == nil else { return }
-        let salt = cha7RandomBytes(16)
-        let proof = Self.pinProof(pin, salt: salt)
-        guard !proof.isEmpty else { return }
-        await saveLockRecord(LockRecord(id: Base64URL.encode(cha7RandomBytes(16)), pub: rec.pub,
-                                        salt: Base64URL.encode(salt), proof: proof,
-                                        after: rec.after, tries: 0))
+    /// A new PIN: a new record at the inbox (the same salt — the web's rule —
+    /// so the panic proof, if one exists, keeps working), then the old record
+    /// is deleted there. The old record is queued for a later retry on failure.
+    @discardableResult
+    func changePin(to pin: String) async -> String? {
+        guard let rec = lockRecord else { return "The lock is not on." }
+        if let problem = Self.pinsProblem(pin) { return problem }
+        guard let _ = net, let store else { return "The app is not ready yet." }
+        let device = await Self.loadDeviceId(store)
+        let proof = Self.pinProof(pin, salt: Base64URL.decode(rec.salt) ?? Data())
+        guard !proof.isEmpty else { return "Could not use that PIN." }
+        let oldId = rec.id
+        let newId = Base64URL.encode(cha7RandomBytes(16))
+        let answer: (s: String, tok: String)
+        do {
+            answer = try await lockSet(id: newId, proof: proof, device: device, from: oldId)
+        } catch {
+            return (error as? LockFailure)?.message ?? "Could not change the PIN."
+        }
+        await saveLockRecord(LockRecord(id: newId, pub: rec.pub, salt: rec.salt,
+                                        proof: proof, after: rec.after, tries: 0,
+                                        tok: answer.tok, s: answer.s,
+                                        panicSalt: rec.panicSalt, panicHash: rec.panicHash))
+        // The old record is deleted at the inbox, and queued for a later retry.
+        let oldGone = await lockDel(id: oldId)
+        if !oldGone { await queueLockDrop(oldId) }
         NSLog("cha7: PIN changed")
+        return nil
     }
 
-    /// Removes the lock: the record goes, nothing else (the data was never
-    /// sealed, so there is nothing to open). The app starts again as it would
+    /// The web's lockDrop: ids the inbox failed to delete, retried on the next
+    /// start (the first try may have made the request offline).
+    private func queueLockDrop(_ id: String) async {
+        guard let store else { return }
+        var ids: [String] = []
+        if let row = await store.get("lockDrop"), case .array(let items) = row {
+            ids = items.compactMap { $0.stringValue }
+        }
+        if !ids.contains(id) { ids.append(id) }
+        await store.set("lockDrop", .array(ids.map { .string($0) }))
+    }
+
+    private func retryLockDrops() async {
+        guard let store,
+              let row = await store.get("lockDrop"),
+              case .array(let items) = row else { return }
+        let ids = items.compactMap { $0.stringValue }
+        guard !ids.isEmpty else { return }
+        var kept: [String] = []
+        for id in ids {
+            if await lockDel(id: id) { continue }
+            kept.append(id)
+        }
+        if kept.isEmpty { await store.del("lockDrop") }
+        else { await store.set("lockDrop", .array(kept.map { .string($0) })) }
+    }
+
+    /// Removes the lock: the record goes locally and at the inbox (signed del).
+    /// A failed del is retried on the next start. The app starts as it would
     /// have started unlocked.
     func removeLock() async {
         cancelAutoLockTimer()
         hiddenAt = nil
+        let oldId = lockRecord?.id
         await saveLockRecord(nil)
+        if let oldId {
+            let gone = await lockDel(id: oldId)
+            if !gone { await queueLockDrop(oldId) }
+        }
         NSLog("cha7: lock off")
         await start()
     }
@@ -858,24 +932,57 @@ final class AppModel: ObservableObject {
         NSLog("cha7: locked")
     }
 
-    /// The PIN at the lock screen. Wrong: counted, shown. Right: the try
-    /// counter starts again, the lock screen goes away and the app starts
-    /// again — the web reloads into the app, this app starts over with the
-    /// same account.
+    /// The PIN at the lock screen. The server decides, like the web: the inbox
+    /// gives its half of the key for the right one and counts the wrong ones.
+    /// The panic PIN is recognised here, by the hash this device keeps — it
+    /// wipes the device (never returns). Local PIN validation stays; the local
+    /// proof check is gone.
     func unlock(pin: String) async {
         guard let rec = lockRecord else { locked = false; await start(); return }
         guard Self.pinsProblem(pin) == nil, let salt = Base64URL.decode(rec.salt) else { return }
+        errorText = nil
         let proof = Self.pinProof(pin, salt: salt)
-        if sameB64(proof, rec.proof) {
-            await saveLockRecord(LockRecord(id: rec.id, pub: rec.pub, salt: rec.salt,
-                                            proof: rec.proof, after: rec.after, tries: 0))
+
+        // The panic PIN: recognised locally, wiped here, the device forgotten
+        // at the inbox (and nothing else as a local action).
+        if let panicSaltString = rec.panicSalt,
+           let panicSalt = Base64URL.decode(panicSaltString),
+           let panic = Self.panicLocalHash(pin, salt: panicSalt),
+           rec.panicHash != nil, sameB64(panic, rec.panicHash!) {
+            // The inbox forgets this device (it doesn't wait long), then the wipe.
+            let _ = await lockOpen(rec: rec, proof: proof, timeout: 6)
+            await wipeDevice()
+            return
+        }
+
+        let answer = await lockOpen(rec: rec, proof: proof)
+        switch answer {
+        case .ok(let next):
+            var newRec = rec
+            newRec.tok = next
+            newRec.tries = 0
+            await saveLockRecord(newRec)
+            // The inbox takes the new token only from now on.
+            Task { await lockAck(rec: newRec, tok: next) }
             locked = false
             await start()
             NSLog("cha7: unlocked")
-        } else {
-            await saveLockRecord(LockRecord(id: rec.id, pub: rec.pub, salt: rec.salt,
-                                            proof: rec.proof, after: rec.after, tries: rec.tries + 1))
-            NSLog("cha7: wrong PIN")
+        case .wrong(let left), .stale(let left):
+            // The server counted the try: the record's count is its answer's.
+            var newRec = rec
+            newRec.tries = max(0, LOCK_MAX_TRIES - left)
+            await saveLockRecord(newRec)
+            NSLog("cha7: wrong PIN (\(left) left)")
+        case .gone, .wiped:
+            // The record is dead at the inbox: nothing left to show, only the wipe.
+            var newRec = rec
+            newRec.tries = LOCK_MAX_TRIES
+            newRec.tok = nil
+            await saveLockRecord(newRec)
+            NSLog("cha7: PIN gone")
+        case .error(let message):
+            errorText = message
+            NSLog("cha7: unlock refused: %@", message)
         }
     }
 
@@ -895,6 +1002,7 @@ final class AppModel: ObservableObject {
         await forgetThisDevice()
         await store?.del("lock")
         await store?.del("autoClean")
+        await store?.del("lockDrop")
         lockRecord = nil
         autoCleanDays = 0
         AppModel.settingsState.forgotten = false
@@ -936,8 +1044,9 @@ final class AppModel: ObservableObject {
     /// The record's "lock when backgrounded" choice.
     func setAutoLockAfter(_ ms: Int) async {
         guard let rec = lockRecord else { return }
-        await saveLockRecord(LockRecord(id: rec.id, pub: rec.pub, salt: rec.salt,
-                                        proof: rec.proof, after: ms, tries: rec.tries))
+        var next = rec
+        next.after = ms
+        await saveLockRecord(next)
     }
 
     // ---------- the storage ----------

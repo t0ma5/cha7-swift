@@ -314,7 +314,7 @@ struct SettingsView: View {
 
     /// The shared shape of "Turn on the lock" and "Change PIN": the two fields,
     /// the problem words on failure, the success line on the right pin.
-    private func runPinAction(action: @escaping () async -> Void, success: String) {
+    private func runPinAction(action: @escaping () async -> String?, success: String) {
         let problem = AppModel.pinsProblem(lockPin1)
             ?? (lockPin1 != lockPin2 ? "The two PINs don't match." : nil)
         if let problem {
@@ -326,7 +326,7 @@ struct SettingsView: View {
 
     private func removeLock() {
         // Confirmation is the form itself: two buttons, one of them red.
-        runLockAction({ await model.removeLock() }, success: "The lock is off.")
+        runLockAction({ await model.removeLock(); return nil }, success: "The lock is off.")
     }
 
     private func lockNow() {
@@ -344,13 +344,17 @@ struct SettingsView: View {
         lockDone = ""
     }
 
-    private func runLockAction(_ what: @escaping () async -> Void, success: String) {
+    private func runLockAction(_ what: @escaping () async -> String?, success: String) {
         lockBusy = true
         lockError = ""
         lockDone = ""
         Task {
-            await what()
+            let failure = await what()
             lockBusy = false
+            if let failure {
+                lockError = failure
+                return
+            }
             lockDone = success
             lockForm = nil
             resetLockForm()

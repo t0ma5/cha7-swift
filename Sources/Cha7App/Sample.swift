@@ -66,6 +66,25 @@ enum Sample {
         _ = try? store.save(Message(peer: "peerA", id: "m4", out: false, ts: now - 30_000,
                                     status: .received, type: "text", kind: .text,
                                     text: "¿vienes a buscarlas?"))
+        // An album of three photos picked together, sharing an album id: the
+        // log draws them as one grid, the lead photo carrying the caption.
+        let albumAl = "albumsample00000000000"
+        for n in 1...3 {
+            let blobId = "sample000000000000000" + String(n)
+            let key = String(repeating: "k", count: 43)
+            let nb = String(repeating: "n", count: 22)
+            let row = Message(peer: "peerA", id: "m6\(n)", out: false, ts: now - 10_000 + Double(n) * 5_000,
+                              status: .seen, type: "media", kind: .image,
+                              text: n == 1 ? "atardecer x3" : "",
+                              media: MediaMeta(id: blobId, key: key, nb: nb, n: 3,
+                                               size: 4_200_000, kind: .image,
+                                               mime: "image/jpeg", w: 800, h: 600))
+            // The body is the wire payload as the sender sealed it: written
+            // by hand, like the web's own sample data would, so the album id
+            // is read back the same way a received album is.
+            let body = "{\"t\":\"media\",\"kind\":\"image\",\"name\":\"atardecer\",\"blob\":{\"id\":\"" + blobId + "\",\"key\":\"" + key + "\",\"nb\":\"" + nb + "\",\"n\":3,\"size\":4200000},\"mime\":\"image/jpeg\",\"w\":800,\"h\":600,\"al\":\"" + albumAl + "\"}"
+            _ = try? store.save(row, body: body)
+        }
         // A view-once message of theirs, still closed: the bubble says what it
         // was and nothing else, and one tap opens it.
         _ = try? store.save(Message(peer: "peerA", id: "m5", out: false, ts: now - 10_000,

@@ -28,7 +28,13 @@ struct OnceViewer: View {
     @State private var fileSaved = false
     @State private var fileOutcome = ""
     @State private var endCancellable: AnyCancellable?
+    // The reply: a field and a button at the bottom, like the web's box. The
+    // reply is sent as view once and closes the sheet on success.
+    @State private var reply = ""
+    @State private var sending = false
+    @State private var replyError = ""
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var model: AppModel
 
     private var isMedia: Bool {
         content.kind == .audio || content.kind == .voice || content.kind == .video
@@ -42,6 +48,7 @@ struct OnceViewer: View {
             Text(foot)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            replyRow
             Button("Close") { dismiss() }
                 .keyboardShortcut(.defaultAction)
         }
@@ -201,6 +208,65 @@ struct OnceViewer: View {
         .frame(maxWidth: 460)
     }
 
+    // MARK: - Reply (sent as view once)
+
+    /// The reply box at the bottom: the text field and its send button, with
+    /// the error under it when the send fails. Enter sends (a person on a
+    /// desktop can submit without the button).
+    private var replyRow: some View {
+        VStack(spacing: 6) {
+            if !replyError.isEmpty {
+                Text(replyError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+            }
+            HStack(spacing: 8) {
+                TextField("Reply · view once", text: $reply, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...6)
+                    .onSubmit(submitReply)
+                    .accessibilityLabel("Reply sent as view once")
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 6)
+                                .fill(Color.secondary.opacity(0.12)))
+                Button(action: submitReply) {
+                    Image(systemName: "paperplane.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel("Send reply as view once")
+                .disabled(sending || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .frame(maxWidth: 460)
+    }
+
+    /// Sends the reply as view once. On success the sheet closes (as the web's
+    /// overlay does); on failure the error is said under the box and the sheet
+    /// stays open.
+    private func submitReply() {
+        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sending, !text.isEmpty else { return }
+        // The reply rides the same chat this content belongs to. The one
+        // construction site knows the peer; the fallback is the open chat.
+        let peer = content.peer.isEmpty ? (model.openPeer ?? "") : content.peer
+        sending = true
+        replyError = ""
+        Task {
+            let sent = await model.sendOnceReply(to: peer, text: text)
+            await MainActor.run {
+                sending = false
+                if sent {
+                    dismiss()
+                } else {
+                    replyError = model.errorText ?? "Couldn’t send the reply."
+                }
+            }
+        }
+    }
+
     // MARK: - Media staging
 
     /// Stages the audio/video bytes as a temp file the player reads. The file
@@ -231,6 +297,10 @@ struct OnceViewer: View {
                 let player = player
                 Task { @MainActor in
                     player.pause()
+                    // A reply being typed keeps the sheet: the audio/video does
+                    // not play again (the web does the same, the picture goes
+                    // and the reply box stays).
+                    if sending || !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
                     dismiss()
                 }
             }

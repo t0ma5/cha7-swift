@@ -64,16 +64,30 @@ struct ChatView: View {
                     if model.messages.isEmpty {
                         EmptyLog(name: contact?.displayName)
                     }
-                    ForEach(Array(model.messages.enumerated()), id: \.element.id) { index, message in
-                        if index > 0, !ChatView.sameDay(model.messages[index - 1].ts, message.ts) {
-                            DaySeparator(ts: message.ts)
+                    let rows = albumRuns(model.messages,
+                                         albumId: { model.albumId(for: $0) },
+                                         breakAt: model.unreadFrom)
+                    ForEach(rows, id: \.i) { row in
+                        let messages = Array(model.messages[row.i..<(row.i + row.n)])
+                        let first = messages[0]
+                        // A day separator always starts a new row; an album
+                        // never crosses one (the same-day rule in the grouping).
+                        if row.i > 0, !ChatView.sameDay(model.messages[row.i - 1].ts, first.ts) {
+                            DaySeparator(ts: first.ts)
                         }
-                        if message.id == model.unreadFrom {
+                        if first.id == model.unreadFrom {
                             UnreadSeparator()
                         }
-                        MessageBubble(message: message, mineName: model.myName,
+                        if row.n > 1 {
+                            // An album: the photos of one pick, as one grid.
+                            AlbumGrid(messages: messages, mineName: model.myName,
                                       mediaFolder: model.mediaFolder)
-                            .id(message.id)
+                                .id(messages.last!.id)
+                        } else {
+                            MessageBubble(message: first, mineName: model.myName,
+                                          mediaFolder: model.mediaFolder)
+                                .id(first.id)
+                        }
                     }
                 }
                 .padding(.horizontal, 12)

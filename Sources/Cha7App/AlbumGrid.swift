@@ -1,0 +1,416 @@
+// An album: photos picked together, drawn as one grid — two columns, 3 px
+// apart, a max of 264 px wide on the conversation column, the first tile full
+// width when the count is odd. One options menu on the inside edge (the
+// actions of the lead photo), the caption under the grid once, and one footer
+// with that photo's time and one status for the whole album.
+//
+// The grouping is a copy of the web client's `logRows` in
+// web/src/lib/group.ts, kept pure (the caller supplies the album id — it is
+// not part of the row). The photos are the same tiles the bubble draws:
+// MediaView, the same rendering, not a second photo renderer. What the web
+// also does — a per-tile menu and per-tile reactions — this port does not
+// do yet: an album is ONE unit here, like the singleton bubble.
+
+import SwiftUI
+import AppKit
+import Cha7Core
+
+/// At most this many photos in one grid (the web: ALBUM_MAX).
+let ALBUM_MAX = 10
+
+/// A row of the log: where it starts in the message list (`i`) and how many
+/// messages it holds (`n`: 1 — a message by its own; 2 or more — an album).
+struct AlbumRow: Equatable {
+    let i: Int
+    let n: Int
+}
+
+/// The grouping, `logRows` in web/src/lib/group.ts, verbatim.
+///
+/// `sys` in the web is a row that is not a bubble at all (a line about the
+/// group); here a row with no `kind` is the same thing, and there is no `from`
+/// to check — a 1:1 message carries no group sender. The album id does NOT
+/// live on the row: the caller supplies it (the in-memory map for a sent row,
+/// the stored payload for a received one), so the function stays pure.
+func albumRuns(_ messages: [Message],
+               albumId: (Message) -> String?,
+               breakAt: String? = nil) -> [AlbumRow] {
+    func albumPhoto(_ message: Message?) -> Bool {
+        guard let message else { return false }
+        return albumId(message) != nil && !message.deleted && message.kind != nil
+            && message.once == nil && message.media?.kind == .image
+    }
+    func sameAlbum(_ a: Message?, _ b: Message?) -> Bool {
+        guard let a, let b, albumPhoto(a), albumPhoto(b) else { return false }
+        if albumId(a) != albumId(b) || a.out != b.out { return false }
+        let calendar = Calendar.current
+        return calendar.isDate(calendar.startOfDay(for: Date(timeIntervalSince1970: a.ts / 1000)),
+                               inSameDayAs: Date(timeIntervalSince1970: b.ts / 1000))
+    }
+    var rows: [AlbumRow] = []
+    var i = 0
+    while i < messages.count {
+        var n = 1
+        while n < ALBUM_MAX, i + n < messages.count, messages[i + n].id != breakAt,
+              sameAlbum(messages[i + n - 1], messages[i + n]) {
+            n += 1
+        }
+        rows.append(AlbumRow(i: i, n: n))
+        i += n
+    }
+    return rows
+}
+
+// MARK: - The grid
+
+/// An album: the photos of one pick, drawn as the web draws them.
+struct AlbumGrid: View {
+    /// The whole run, first first. The lead (the first photo) carries the
+    /// caption and the reactions in this port, the way the web's first tile
+    /// does — the grid never shows two captions.
+    let messages: [Message]
+    let mineName: String
+    let mediaFolder: URL?
+
+    @EnvironmentObject private var model: AppModel
+
+    @State private var revealedSpoilers = false
+    @State private var hovering = false
+    @State private var confirmingDelete = false
+
+    /// The web's `width: min(264px, 62vw)` — a Mac window has no viewport
+    /// width to measure, so the fixed 264 is the same rule read once.
+    static let gridWidth: CGFloat = 264
+    /// The web's `gap: 3px`.
+    static let gridSpacing: CGFloat = 3
+
+    private var lead: Message { messages[0] }
+    private var tail: Message { messages[messages.count - 1] }
+    private var palette: BubblePalette { lead.out ? .mine : .theirs }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 6) {
+            // The options are on the INSIDE edge, beside the bubble — the same
+            // shape a message bubble has, mirrored by the side.
+            if lead.out {
+                Spacer(minLength: 40)
+                options
+                column
+            } else {
+                column
+                options
+                Spacer(minLength: 40)
+            }
+        }
+        // A bubble on a wide window is still a bubble, and so is an album.
+        .frame(maxWidth: 620)
+        .frame(maxWidth: .infinity)
+        .contextMenu { actions }
+        .confirmationDialog(Text("Delete the lead photo of this album for everyone? Their app hides it. "
+                                 + "The other photos are not deleted."),
+                            isPresented: $confirmingDelete,
+                            titleVisibility: .visible) {
+            Button("Yes, delete for everyone", role: .destructive) {
+                let peer = lead.peer, id = lead.id
+                Task { await model.delete(to: peer, id: id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var column: some View {
+        VStack(alignment: lead.out ? .trailing : .leading, spacing: 2) {
+            bubble
+            reactionPill
+            footer
+        }
+    }
+
+    private var bubble: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let quote = lead.reply {
+                BubbleQuote(quote: quote, author: model.quoteAuthor(quote),
+                            once: model.showsOnce(quote), mine: lead.out)
+            }
+            if lead.fwd {
+                Label("Forwarded", systemImage: "arrowshape.turn.up.right")
+                    .font(.caption2)
+                    .foregroundStyle(palette.quiet)
+            }
+            if let sender = lead.sender, sender != lead.peer, !lead.out {
+                Text(sender == model.myPub ? mineName : sender)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(palette.quiet)
+            }
+            grid
+            caption
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        // 8 px, the web's `--radius`; the hairline is on the same shape.
+        .background(RoundedRectangle(cornerRadius: 8).fill(palette.background))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(palette.stroke, lineWidth: 1))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // ---------- the grid ----------
+
+    /// Two columns, 3 px apart, 264 px max; an odd count makes the FIRST tile
+    /// full width. The tiles are the same MediaView a bubble photo draws —
+    /// here as 130 px-wide cells, not a second renderer.
+    @ViewBuilder
+    private var grid: some View {
+        let odd = messages.count % 2 == 1
+        let cell = (Self.gridWidth - Self.gridSpacing) / 2
+        VStack(alignment: .leading, spacing: Self.gridSpacing) {
+            // The odd one out stands first, as wide as both columns.
+            if odd {
+                tile(lead)
+                    .frame(width: Self.gridWidth)
+            }
+            ForEach(Array(pairRows(odd: odd).enumerated()), id: \.offset) { _, rows in
+                HStack(spacing: Self.gridSpacing) {
+                    tile(rows[0])
+                        .frame(width: cell)
+                    if rows.count > 1 {
+                        tile(rows[1])
+                            .frame(width: cell)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: Self.gridWidth, alignment: .leading)
+    }
+
+    /// The pairs of photos below the optional full-width first tile.
+    private func pairRows(odd: Bool) -> [[Message]] {
+        let rest = Array(messages.dropFirst(odd ? 1 : 0))
+        var pairs: [[Message]] = []
+        var i = 0
+        while i < rest.count {
+            pairs.append(Array(rest[i...min(i + 1, rest.count - 1)]))
+            i += 2
+        }
+        return pairs
+    }
+
+    private func tile(_ row: Message) -> some View {
+        MediaView(message: row, palette: palette, folder: mediaFolder,
+                  load: { Task { await model.fetchMedia(row) } })
+    }
+
+    /// The caption: the lead's text, once, under the grid — the same rules the
+    /// bubble's own caption follow.
+    @ViewBuilder
+    private var caption: some View {
+        if !lead.text.isEmpty {
+            MessageBlocks(text: lead.text, link: palette.link,
+                          textColor: palette.text, quiet: palette.quiet,
+                          baseSize: 13, revealed: $revealedSpoilers)
+        }
+    }
+
+    /// The pill under the grid: the lead photo's reactions, the one pill this
+    /// port shows for an album (the web shows each tile its own reactions).
+    @ViewBuilder
+    private var reactionPill: some View {
+        let pills = reactionSummary
+        if !pills.isEmpty {
+            Button {
+                guard let mine = lead.reactMe else { return }
+                let peer = lead.peer, id = lead.id
+                Task { await model.react(to: peer, id: id, emoji: mine, mine: true) }
+            } label: {
+                HStack(spacing: 3) {
+                    ForEach(pills, id: \.emoji) { pill in
+                        Text(pill.emoji)
+                        if pill.count > 1 {
+                            Text(String(pill.count))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .font(.callout)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
+                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(lead.reactMe == nil)
+            .help(lead.reactMe == nil ? "Their reaction" : "Remove your reaction")
+        }
+    }
+
+    /// Under the grid: the time of the LAST photo, the lead's "edited", the one
+    /// status for the whole album, and the lead's star mark.
+    @ViewBuilder
+    private var footer: some View {
+        HStack(spacing: 6) {
+            Text(clock(tail.ts))
+            if !lead.deleted {
+                if let edited = lead.edited {
+                    Text("edited " + clock(edited))
+                }
+                if lead.out {
+                    let shown = albumStatus
+                    if shown == .failed {
+                        Button {
+                            Task {
+                                for row in messages where row.status == .failed {
+                                    await model.retry(message: row)
+                                }
+                            }
+                        } label: {
+                            Label("Not sent · retry", systemImage: "exclamationmark.triangle")
+                        }
+                        .buttonStyle(.link)
+                        .accessibilityLabel("Not sent. Retry sending the photos of this album.")
+                    } else {
+                        BubbleTicks(status: shown)
+                    }
+                }
+            }
+            if lead.starred {
+                Image(systemName: "star.fill")
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+    }
+
+    /// The one status for the album: the furthest-behind of its photos —
+    /// failed, then sending, then the least far tick (the web's `albumStatus`).
+    private var albumStatus: MessageStatus {
+        let order: [MessageStatus] = [.failed, .sending, .sent, .delivered, .read]
+        var worst = order.last!
+        for status in messages.map(\.status) {
+            if let idx = order.firstIndex(of: status), idx < order.firstIndex(of: worst)! {
+                worst = status
+            }
+        }
+        return worst
+    }
+
+    // ---------- the options ----------
+
+    /// The `…`, on the bubble's inside edge, centred on it — the lead photo's
+    /// actions, the same menu the bubble draws.
+    private var options: some View {
+        Menu {
+            actions
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.caption)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 20)
+        .opacity(hovering ? 1 : 0.35)
+        .onHover { hovering = $0 }
+        .help("Album options")
+        .accessibilityLabel("Album options")
+    }
+
+    /// Everything a message can be asked to do, in the web's order, for the
+    /// lead photo — the album is one unit here, so the actions speak of the
+    /// lead row, like the singletons.
+    @ViewBuilder
+    private var actions: some View {
+        let message = lead
+        if !message.deleted {
+            Menu {
+                ForEach(Array(Cha7Core.reactions.enumerated()), id: \.offset) { _, emoji in
+                    Button {
+                        let peer = message.peer, id = message.id
+                        Task { await model.react(to: peer, id: id, emoji: emoji, mine: true) }
+                    } label: {
+                        if message.reactMe == emoji {
+                            Label(emoji, systemImage: "checkmark")
+                        } else {
+                            Text(emoji)
+                        }
+                    }
+                }
+            } label: {
+                Label("React", systemImage: "hand.thumbsup")
+            }
+            if model.canEdit(message) {
+                Button {
+                    model.beginEdit(message)
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+            }
+            Button {
+                model.beginReply(message)
+            } label: {
+                Label("Reply", systemImage: "arrowshape.turn.up.left")
+            }
+            if !message.text.isEmpty && message.once == nil {
+                Button {
+                    model.copyText(of: message)
+                } label: {
+                    Label("Copy text", systemImage: "doc.on.doc")
+                }
+            }
+            if message.once == nil, message.media != nil || !message.text.isEmpty {
+                forwardMenu
+            }
+        }
+        Button {
+            model.star(to: message.peer, id: message.id)
+        } label: {
+            Label(message.starred ? "Unstar" : "Star",
+                  systemImage: message.starred ? "star.slash" : "star")
+        }
+        if model.canDeleteForAll(message) {
+            Divider()
+            Button(role: .destructive) {
+                confirmingDelete = true
+            } label: {
+                Label("Delete for everyone", systemImage: "trash")
+            }
+        }
+    }
+
+    /// Forward: this device's other chats, the same filter the bubble uses.
+    private var forwardMenu: some View {
+        Menu {
+            ForEach(forwardTargets) { chat in
+                Button(chat.displayName + (chat.status == .request ? " (request)" : "")) {
+                    let peer = chat.pub
+                    let copy = lead
+                    Task { await model.forward(copy, to: peer) }
+                }
+            }
+        } label: {
+            Label("Forward to…", systemImage: "arrowshape.turn.up.right")
+        }
+        .disabled(forwardTargets.isEmpty)
+    }
+
+    private var forwardTargets: [Contact] {
+        let others = (model.chats + model.requests).filter { $0.pub != lead.peer }
+        return others.filter { $0.status != .request } + others.filter { $0.status == .request }
+    }
+
+    /// Each emoji once, with how many chose it — the web's `reactSummary`, over
+    /// the two fields this port writes.
+    private var reactionSummary: [(emoji: String, count: Int)] {
+        var out: [(emoji: String, count: Int)] = []
+        for emoji in [lead.reactThem, lead.reactMe] {
+            guard let emoji else { continue }
+            if let n = out.firstIndex(where: { $0.emoji == emoji }) { out[n].count += 1 }
+            else { out.append((emoji, 1)) }
+        }
+        return out
+    }
+
+    /// Half past ten, the way the web's `time` does it: 24 hours, no date.
+    private func clock(_ ms: Double) -> String {
+        Date(timeIntervalSince1970: ms / 1000).formatted(date: .omitted, time: .shortened)
+    }
+}
