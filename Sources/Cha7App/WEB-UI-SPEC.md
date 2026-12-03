@@ -25,10 +25,20 @@ used for the `edited` marker and for per-member receipt times (`clock(ts)`).
 `toLocaleDateString({weekday:'short', day:'numeric', month:'short'})` plus the year only
 when it is not the current year (e.g. `Fri, 21 Nov`, `Fri, 21 Nov 2025`).
 
-**Text formatting** (`formatText`, message bodies and captions): `*bold*`, `_italic_`,
-`~strike~`, `` `code` `` are rendered, markers removed; bare URLs become links that open in
-a new window. Copy/export uses the text **without** markers (`plainText`). Mention spans in
-a group are highlighted, and "my" mentions get a distinct style.
+**Text formatting** (`formatText`, message bodies and captions): the message text is
+Markdown (CommonMark with the usual GitHub extras), drawn as a tree of **blocks** — a
+paragraph, a heading (`#`), a list (ordered or not, with `- [ ]` / `- [x]` task boxes), a
+quote (`>`), a code block (fenced, with its language), a table (`| a | b |`), a horizontal
+rule — each holding **spans** (the runs of text, with `*bold*`, `_italic_`, `~strike~`,
+`` `code` `` and the links). The chat's own rules, on purpose: every line break is a line
+break, four spaces do not make a code block, a marker never spans a line break, `2*3*4` is
+text, `>` needs a space after it, and a list item shows the number it was typed with.
+`||spoilers||` are cha7's own. Bare URLs become links that open in a new window; a link
+whose text is the address itself is shown as the address, and one whose text names
+another site is shown as the address too, with the real host after it. **Images are never
+loaded**: `![alt](address)` is drawn as a link. Copy/export uses the text **without**
+markers (`plainText`). Mention spans in a group are highlighted, and "my" mentions get a
+distinct style.
 
 **App-wide strings** (`App.svelte`): `Loading…` while the identity loads; a storage failure
 and a crash show `Something broke`. A pending group invite the user ignored shows a notice.
@@ -55,8 +65,12 @@ hidden last line does not match).
 
 1. **Avatar** — for a group chat, the group icon. For a contact, the **first character of
    `displayName`, upper-cased**, else `?` when the name is empty. A blocked contact keeps
-   the letter but gets the "blocked" styling. Avatar colour is a stable tint from the key:
-   `t{(pub.charCodeAt(0) + pub.charCodeAt(1)) % 4}` — four fixed tints, never random.
+   the letter but gets the "blocked" styling (the panel's colour, the danger ink).
+   Avatar colour is one of **eight** fixed tints (the logo's four — blue, red, green,
+   yellow — then orange, purple, lime and teal), and it is by the **order the chats were
+   added** (oldest first), so no two chats share a colour until there are more than
+   eight. The order is stable while the list does not change; a removed chat shifts the
+   ones added after it.
 2. **Name** — `displayName(c)`.
 3. **Preview line** — the first matching rule wins:
    - `c.status === 'blocked'` → literal `Blocked`
@@ -180,9 +194,15 @@ my own messages, never in a 1:1 chat.
   on my own media** is not repeated under the media — it is shown as part of the media block.
 
 **3. Options button** — a `⋯` button just outside the bubble on the inner side (left of
-mine, right of theirs), accessible name `Message options`. Hidden while selecting. Long-press
-and right-click open the same menu; on desktop, double-clicking someone else's message
-starts a reply.
+mine, right of theirs), accessible name `Message options`. Hidden while selecting, and
+**invisible until the pointer is on the row** (the web's `.more` is `opacity: 0`).
+Long-press and right-click open the same menu; on desktop, double-clicking a bubble's
+background starts a reply (mine or theirs).
+
+**The native's deviation:** the double click answers on the *words* too, and not only on the
+background (the web keeps the word selected instead). The user asked for it, and on a Mac
+the words are what a person aims at.
+
 
 **4. Reactions row** — below the bubble, only when there is at least one reaction and the
 message is not deleted: each distinct emoji **once**, followed by a count only when more than
@@ -256,7 +276,7 @@ Three states; the ordinary one, left to right:
   composition is active (`isComposing`). On touch keyboards Enter does **not** send — there
   the button is the only send path.
 - **Arrow Up in an empty box** starts editing my last non-deleted message, if it can still be
-  edited (≤ 15 min, mine, not deleted/imported/view-once) and the chat is not frozen; the
+  edited (≤ 1 hour, mine, not deleted/imported/view-once) and the chat is not frozen; the
   cursor lands at the end.
 - Typing `@` in a group opens the member picker above the field (listbox, accessible name
   `Mention a member`): **↑/↓** move, **Enter** or **Tab** pick, **Esc** closes it without
@@ -307,39 +327,36 @@ term found nothing, and nothing at all while the box is empty; buttons `Previous
 
 ### Per-message menu (`⋯`), in this exact order
 
+The order is by use: **Reply, Copy text, Forward, Edit, Select, Pin**, and Delete last,
+apart.
+
 1. **Reaction row** — the six emoji `👍 ❤️ 😅 🙏 👀 🥲`, each a checkbox whose label is
-   `React {e}` or `Remove {e}` when it is mine. Hidden when the message is deleted or
+   `React {e}` or `Remove {e}` when it's mine. Hidden when the message is deleted or
    imported, or the chat is frozen.
-2. **`Edit`** (with an edit icon) — first item when present. Mine, not deleted, not imported,
-   not view-once, within 15 minutes, and the chat not frozen.
-3. **`Reply`** — always for a non-deleted message when the chat is not frozen. (Mine: Edit
-   first; theirs: Reply first.)
-4. **`Copy text`** — not deleted, has text, and not view-once.
-5. **`Forward`** — not deleted, not view-once, and has text or media.
+2. **`Reply`** — always for a non-deleted message when the chat is not frozen.
+3. **`Copy text`** — not deleted, has text, and not view-once.
+4. **`Forward`** — not deleted, not view-once, and has text or media.
+5. **`Edit`** (with an edit icon) — mine, not deleted, not imported, not view-once, within
+   **1 hour**, and the chat not frozen. A media message says `Edit caption`.
 6. **`Select`** — always present.
-7. **Delivery stamps** (a read-only hint line, theirs only, not imported, once received):
+7. **`Pin`** / **`Unpin`** — one pinned message per chat.
+8. **Delivery stamps** (a read-only hint line, theirs only, not imported, once received):
    `Sent {HH:mm} · here {HH:mm}`, or, when the server held it ≥ 2 s,
    `Sent {HH:mm} · waited on the server from {HH:mm} · here {HH:mm}`.
-8. **Group tally** (mine in a group, per-member state known): a line
-   `Delivered 2/4 · Read 1/4`, or just `Delivered 2/4` when my read receipts are off — the
-   denominator counts members who are still in the group and not blocked by me. Then one line
+9. **Group tally** (mine in a group, per-member state known): a line
+   `Delivered 2/4 · Read 1/4`, or just `Delivered 2/4` when my read receipts are off —
+   the denominator counts members who are still in the group and not blocked by me. Then one line
    per member: `{Name}: not delivered` / `waiting to send` / `sent` / `delivered {HH:mm}` /
    `read {HH:mm}` / `opened {HH:mm}`, with ` · blocked, not counted` or
    ` · no longer in the group` appended when they are not counted.
-9. **`Delete for me`** — always present, destructive colour.
-10. **`Delete for everyone`** — mine, not deleted, not imported, within **2 days**. On the
+10. **`Delete for me`** — always present, destructive colour.
+11. **`Delete for everyone`** — mine, not deleted, not imported, within **2 days**. On the
     first tap it turns into **`Yes, delete for everyone`** plus the note
     `Their app hides it. If they already saw it or saved a copy, that can't be undone.`
 
-**Not in the menu:** no star/unstar action, no "starred list" view. `starred` exists in the
-local database and in the store API but **no web screen sets or shows it** — a native app that
-adds a star UI is going beyond the web, not matching it.
-
-**Forward panel**: heading `Forward to` (one message) or `Forward {n} messages to`; a list of
-checkbox rows named by `displayName`, the current chat tagged `this chat`; the hint
-`Up to 3 chats` once 3 are picked; footer button `Forward` / `Forward ({n})` /
-`Forwarding…`; empty list `No chats to forward to.` Limits: **3 chats and 30 messages**
-(`MAX_FORWARD_CHATS`, `MAX_FORWARD_MESSAGES`).
+**Not in the menu:** no star/unstar action, no "starred list" view. `starred` exists in
+the local database and in the store API but **no web screen sets or shows it** — a native
+app that adds a star UI is going beyond the web, not matching it.
 
 ### Per-chat actions (tap the header title → the `Chat info` page)
 
@@ -427,7 +444,7 @@ If the browser refuses the permission, enabling is reverted with
    `?` and no `You:` prefix, and a pending group invite must show the invited group's name,
    `{Who} added you{ back}` and the literal badge `1`.
 3. **Gating and destructive confirmations.** View-once never renders its content in the list
-   or a bubble, and blocks Copy/Forward/Edit; Edit is 15 minutes and Delete-for-everyone is
+   or a bubble, and blocks Copy/Forward/Edit; Edit is 1 hour and Delete-for-everyone is
    2 days, mine-only, never on imported or deleted rows; blocked chats keep the log readable
    but disable the composer (`Unblock to send messages`) and hide the unread badge; and every
    destructive action shows its inline two-step confirmation

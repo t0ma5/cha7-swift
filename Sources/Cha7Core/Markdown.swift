@@ -263,15 +263,11 @@ private func plain(_ text: String, _ from: Int, _ to: Int, _ links: Bool, _ long
     var at = from
     let parts = MessageText.linkify(substr(ns, from, to))
     for (idx, part) in parts.enumerated() {
-        if let _ = part.href {
-            // Text.swift's `linkify` is the port of the web's, but its `trimUrl`
-            // match never trims (its TRAILING regex is wrong); re-trim the shown
-            // text with the web's rule so the link is drawn as the web draws it.
-            let raw = part.text
-            let shown = webTrimUrl(raw)
-            let bare = !shown.lowercased().hasPrefix("http://") && !shown.lowercased().hasPrefix("https://")
-            let href2 = bare ? "https://" + shown : shown
-            toks.append(.span(Span(text: shown, href: href2)))
+        if let href = part.href {
+            // The web's `plain`: a link is a link (never formatted inside), and
+            // its shown text is the address without the sentence's punctuation.
+            let shown = part.text
+            toks.append(.span(Span(text: shown, href: href)))
             at += shown.utf16.count
         } else {
             let end = at + part.text.utf16.count
@@ -279,8 +275,6 @@ private func plain(_ text: String, _ from: Int, _ to: Int, _ links: Bool, _ long
             at = end
         }
     }
-    // Text.swift's linkify knows nothing about the trim the shown link paid
-    // for, so whatever it lost is the rest of the slice.
     if at < to { delims(text, at, to, long, &toks) }
 }
 
@@ -345,29 +339,6 @@ struct MdLink {
     let label: String
     let href: String
     let host: String
-}
-
-/// The punctuation that ends a sentence far more often than it ends a URL.
-/// Same as the web's `trimUrl`, which Text.swift's port broke.
-private func webTrimUrl(_ raw: String) -> String {
-    let trailing = try! NSRegularExpression(pattern: "[.,;:!?'\"\u{00BB}\u{201D}\u{2019}\\]}*~]+\\z", options: [])
-    let ns = raw as NSString
-    var url = raw
-    if let m = trailing.firstMatch(in: ns as String, range: NSRange(location: 0, length: ns.length)),
-       m.range.location + m.range.length == ns.length, m.range.length > 0 {
-        url = ns.substring(with: NSRange(location: 0, length: ns.length - m.range.length))
-    }
-    while url.hasSuffix(")") {
-        let ns2 = url as NSString
-        var open = 0, close = 0
-        for i in 0..<ns2.length {
-            let c = ns2.character(at: i)
-            if c == 0x28 { open += 1 } else if c == 0x29 { close += 1 }
-        }
-        if open >= close { break }
-        url = ns2.substring(with: NSRange(location: 0, length: ns2.length - 1))
-    }
-    return url
 }
 
 /// A `[text](address)` link whose `[` is at `i`, or null. The address may be

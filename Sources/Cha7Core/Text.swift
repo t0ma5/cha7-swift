@@ -298,7 +298,11 @@ private enum TextRE {
     /// The web's `TRAILING`: punctuation that ends a sentence far more often
     /// than it ends a URL. `*` and `~` too: after a link they close Markdown
     /// (`**https://a.example**`).
-    static let trailing = Regex("[.,;:!?'\"\u{00BB}\u{201D}\u{2019}\\]}]*~]+\\z")
+    /// The `*` is escaped on purpose: in ICU the run `}]*` inside a character
+    /// class is not read as "a literal `}` and a literal `*`" — the pattern
+    /// then never matches and NO trailing punctuation is ever trimmed (the
+    /// web's JavaScript engine reads it as intended).
+    static let trailing = Regex("[.,;:!?'\"\u{00BB}\u{201D}\u{2019}\\]}\\*~]+\\z")
 
     /// Top-level domains a bare address may end in — a short list on purpose,
     /// so `file.js`, `e.g.` and `v1.2` stay text.

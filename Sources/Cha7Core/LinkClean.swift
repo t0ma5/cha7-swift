@@ -91,14 +91,21 @@ public enum LinkClean {
         return false
     }
 
-    /// `/(^|\.)amazon\.[a-z.]+$/`.
+    /// `/(^|\.)amazon\.[a-z.]+$/`: the host is Amazon's own (or one of its
+    /// country's), at the start or after a dot. The rule is the web's regex,
+    /// read as it is written — the hand-written version only understood
+    /// `www.amazon.es` and not `amazon.es`.
     static func isAmazonHost(_ host: String) -> Bool {
-        guard let dot = host.firstIndex(of: ".") else { return false }
-        let rest = host[host.index(after: dot)...]
-        guard rest.hasPrefix("amazon.") else { return false }
-        let tail = rest.dropFirst("amazon.".count)
-        guard !tail.isEmpty else { return false }
-        return tail.allSatisfy { ($0.isLetter && $0.isASCII && $0.isLowercase) || $0 == "." }
+        matchesSiteHost(host, "amazon")
+    }
+
+    /// `/(^|\.)site\.[a-z.]+$/`: the host ends with the site's name and
+    /// then only lowercase letters and dots.
+    static func matchesSiteHost(_ host: String, _ site: String) -> Bool {
+        let pattern = "(^|\\.)" + site + "\\.[a-z.]+$"
+        let re = try! NSRegularExpression(pattern: pattern)
+        let ns = host as NSString
+        return re.firstMatch(in: host, options: [], range: NSRange(location: 0, length: ns.length)) != nil
     }
 
     // MARK: - The public rules
@@ -217,13 +224,9 @@ public enum LinkClean {
     }
 
     /// `/(^|\.)google\.[a-z.]+$/`.
+    /// `/(^|\.)google\.[a-z.]+$/`.
     static func isGoogleHost(_ host: String) -> Bool {
-        guard let dot = host.firstIndex(of: ".") else { return false }
-        let rest = host[host.index(after: dot)...]
-        guard rest.hasPrefix("google.") else { return false }
-        let tail = rest.dropFirst("google.".count)
-        guard !tail.isEmpty else { return false }
-        return tail.allSatisfy { ($0.isLetter && $0.isASCII && $0.isLowercase) || $0 == "." }
+        matchesSiteHost(host, "google")
     }
 }
 

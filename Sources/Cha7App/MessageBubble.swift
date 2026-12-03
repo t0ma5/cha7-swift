@@ -419,13 +419,8 @@ struct MessageBubble: View {
             } label: {
                 Label("React", systemImage: "hand.thumbsup")
             }
-            if model.canEdit(message) {
-                Button {
-                    model.beginEdit(message)
-                } label: {
-                    Label("Edit", systemImage: "pencil")
-                }
-            }
+            // The web's order, by use: Reply, Copy text, Forward, Edit (the
+            // last one only when the message can still be rewritten).
             Button {
                 model.beginReply(message)
             } label: {
@@ -440,6 +435,13 @@ struct MessageBubble: View {
             }
             if message.once == nil, message.media != nil || !message.text.isEmpty {
                 forwardMenu
+            }
+            if model.canEdit(message) {
+                Button {
+                    model.beginEdit(message)
+                } label: {
+                    Label(message.media != nil ? "Edit caption" : "Edit", systemImage: "pencil")
+                }
             }
         }
         if model.canDeleteForAll(message) {

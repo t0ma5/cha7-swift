@@ -32,6 +32,15 @@ struct ChatListView: View {
     /// platform the question is a dialog.
     @State private var pendingDelete: Contact?
 
+    /// The place of a chat among my contacts, the oldest first: the web's
+    /// order for the avatar's colour (`ChatList.svelte`'s `tints`).
+    private func tintIndex(of chat: Contact) -> Int? {
+        let order = model.chats.sorted {
+            $0.added != $1.added ? $0.added < $1.added : $0.pub < $1.pub
+        }
+        return order.firstIndex { $0.pub == chat.pub }
+    }
+
     var body: some View {
         List(selection: $model.openPeer) {
             if !model.filteredRequests.isEmpty {
@@ -40,7 +49,7 @@ struct ChatListView: View {
                 // badge.
                 Section {
                     ForEach(model.filteredRequests) { chat in
-                        ChatRow(chat: chat)
+                        ChatRow(chat: chat, tintIndex: tintIndex(of: chat))
                             .tag(chat.pub)
                             .contextMenu { actions(chat) }
                     }
@@ -53,7 +62,7 @@ struct ChatListView: View {
             if !model.filteredChats.isEmpty {
                 Section {
                     ForEach(model.filteredChats) { chat in
-                        ChatRow(chat: chat)
+                        ChatRow(chat: chat, tintIndex: tintIndex(of: chat))
                             .tag(chat.pub)
                             .contextMenu { actions(chat) }
                     }
@@ -121,10 +130,13 @@ struct ChatListView: View {
 /// waiting.
 struct ChatRow: View {
     let chat: Contact
+    /// The order the chats were added (the oldest first): the avatar's colour
+    /// comes from it, as in the web.
+    let tintIndex: Int?
 
     var body: some View {
         HStack(alignment: .center, spacing: Cha7Metrics.gap) {
-            ChatAvatar(chat: chat)
+            ChatAvatar(chat: chat, index: tintIndex)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(chat.displayName)
@@ -223,20 +235,30 @@ struct ChatRow: View {
     }()
 }
 
-/// The circle the web draws: the first letter of the name on one of the logo's
-/// four colours, chosen by the key (`tint`, ChatList.svelte:19) — so the same
-/// person is the same colour on both clients and on every device, and a row is
-/// recognisable without reading it. A request has no colour and no letter yet:
-/// nobody is accepted, and the web draws a "?".
+/// The circle the web draws: the first letter of the name on one of the eight
+/// colours of the logo (its four, then orange, purple, lime and teal).
+///
+/// The colour is by the ORDER the chats were added (the oldest first), so no
+/// two chats share a colour until there are more than eight — the web's rule
+/// (ChatList.svelte's `TINTS` and `tints`), not the old one that hashed the
+/// key. A request has no colour and no letter yet: nobody is accepted, and
+/// the web draws a "?".
 private struct ChatAvatar: View {
     let chat: Contact
+    /// Its place among my contacts (the oldest first), for the colour.
+    let index: Int?
 
-    /// The logo's four, in the web's order, with the ink it puts on each.
+    /// The logo's four, then the four the web added, with the ink it puts on
+    /// each (`.avatar.t0` … `.avatar.t7`).
     private static let palette: [(fill: Color, ink: Color)] = [
         (Color(red: 0x6c / 255, green: 0x8f / 255, blue: 0xeb / 255), Color(red: 0x0b / 255, green: 0x0d / 255, blue: 0x12 / 255)),
         (Color(red: 0xd8 / 255, green: 0x1e / 255, blue: 0x05 / 255), .white),
         (Color(red: 0x22 / 255, green: 0xb2 / 255, blue: 0x6a / 255), Color(red: 0x0b / 255, green: 0x0d / 255, blue: 0x12 / 255)),
         (Color(red: 0xfc / 255, green: 0xd1 / 255, blue: 0x16 / 255), Color(red: 0x0b / 255, green: 0x0d / 255, blue: 0x12 / 255)),
+        (Color(red: 0xf0 / 255, green: 0x8c / 255, blue: 0x3c / 255), Color(red: 0x0b / 255, green: 0x0d / 255, blue: 0x12 / 255)),
+        (Color(red: 0xa9 / 255, green: 0x8b / 255, blue: 0xf0 / 255), Color(red: 0x0b / 255, green: 0x0d / 255, blue: 0x12 / 255)),
+        (Color(red: 0x9b / 255, green: 0xc5 / 255, blue: 0x3d / 255), Color(red: 0x0b / 255, green: 0x0d / 255, blue: 0x12 / 255)),
+        (Color(red: 0x2f / 255, green: 0x8f / 255, blue: 0x86 / 255), .white),
     ]
 
     var body: some View {
@@ -250,12 +272,10 @@ private struct ChatAvatar: View {
         .accessibilityHidden(true)
     }
 
-    /// The two first characters of the key, summed and taken mod 4 — UTF-16
-    /// units, because those are the ones `charCodeAt` counts.
+    /// The colour of this chat: its place in the list of my contacts (the
+    /// oldest first), taken mod the number of colours. The web's rule.
     private var tint: (fill: Color, ink: Color) {
-        let units = Array(chat.pub.utf16)
-        guard units.count >= 2 else { return (Cha7Palette.muted.opacity(0.25), Cha7Palette.muted) }
-        let n = Int(units[0] + units[1]) % Self.palette.count
+        let n = (index ?? 0) % Self.palette.count
         return Self.palette[n]
     }
 
