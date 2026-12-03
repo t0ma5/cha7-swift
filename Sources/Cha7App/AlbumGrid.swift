@@ -105,6 +105,8 @@ struct AlbumGrid: View {
         // A bubble on a wide window is still a bubble, and so is an album.
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
+        // The pointer is on the row: the options appear (the web's rule).
+        .onHover { hovering = $0 }
         .contextMenu { actions }
         .confirmationDialog(Text("Delete the lead photo of this album for everyone? Their app hides it. "
                                  + "The other photos are not deleted."),
@@ -331,8 +333,9 @@ struct AlbumGrid: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .opacity(hovering ? 1 : 0.45)
-        .onHover { hovering = $0 }
+        // The web shows them when the pointer is on the row: a permanent
+        // column of dots is noise.
+        .opacity(hovering ? 1 : 0)
         .help("Album options")
         .accessibilityLabel("Album options")
     }

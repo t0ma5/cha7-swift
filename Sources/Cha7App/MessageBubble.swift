@@ -104,6 +104,8 @@ struct MessageBubble: View {
         // that runs the width of a 27" screen is not a message.
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
+        // The pointer is on the row: the options appear (the web's rule).
+        .onHover { hovering = $0 }
         .contextMenu { actions }
         .confirmationDialog(Text("Delete this message for everyone? Their app hides it. "
                                  + "If they already saw it or saved a copy, that can't be undone."),
@@ -131,16 +133,14 @@ struct MessageBubble: View {
 
     /// The bubble: what it quotes, then what it is.
     private var bubble: some View {
-        // The background lives in its own layer, behind the words: the
-        // double-tap that starts a reply lands on the background (as the web's
-        // `dblClick` does), so a double-click on a word stays a word selection.
+        // The background lives in its own layer, behind the words, and the
+        // double-click is on the WORDS: the layer with the words is the one
+        // the pointer meets, so the gesture has to be there or it never fires.
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                 .fill(palette.background)
                 .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                     .strokeBorder(palette.stroke, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
-                .onTapGesture(count: 2) { doubleTapReply() }
             VStack(alignment: .leading, spacing: 4) {
                 if let quote = message.reply {
                     BubbleQuote(quote: quote, author: model.quoteAuthor(quote),
@@ -166,6 +166,13 @@ struct MessageBubble: View {
             // A long word has to break: the bubble is as wide as its content, and the
             // window is not always wide enough for it (`overflow-wrap: anywhere`).
             .fixedSize(horizontal: false, vertical: true)
+            // The double click that starts a reply (the web's desktop rule).
+            // It is on the bubble's own layer, so a double click on the words
+            // answers too — and it is a HIGH priority gesture, so it wins over
+            // the text's own "select the word" (dragging over the text still
+            // selects it).
+            .contentShape(Rectangle())
+            .highPriorityGesture(TapGesture(count: 2).onEnded { doubleTapReply() })
         }
     }
 
@@ -380,8 +387,9 @@ struct MessageBubble: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .opacity(hovering ? 1 : 0.45)
-        .onHover { hovering = $0 }
+        // The web shows them when the pointer is on the row (`.more` is
+        // `opacity: 0` until then): a permanent column of dots is noise.
+        .opacity(hovering ? 1 : 0)
         .help("Message options")
         .accessibilityLabel("Message options")
     }
@@ -684,13 +692,14 @@ struct BubbleTicks: View {
         .help(words)
     }
 
-    /// Two checks, spaced as one glyph: a double checkmark is not in the system's
-    /// set, and the web draws it as an icon of its own for the same reason.
+    /// Two checks, drawn as ONE glyph: a double checkmark is not in the
+    /// system's set, and two separate ticks look like two ticks.
     private var checkmark: some View {
-        HStack(spacing: -1) {
-            Image(systemName: "checkmark")
-            Image(systemName: "checkmark")
-        }
+        DoubleCheckShape()
+            .stroke(status == .read ? Cha7Palette.accent : Cha7Palette.muted,
+                    style: StrokeStyle(lineWidth: DoubleCheckShape.pen(for: 12),
+                                       lineCap: .round, lineJoin: .round))
+            .frame(width: 16, height: 12)
     }
 
     /// What the pointer says, which is the part the shape cannot carry. The words

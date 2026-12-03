@@ -98,6 +98,12 @@ struct ComposerView: View {
             draft.wrappedValue = message.text
             focused = true
         }
+        // A reply (from the menu, or from the double click on the bubble) takes
+        // the keyboard: the web client puts the caret in the box, and a reply
+        // that does not take the caret feels like nothing happened.
+        .onChange(of: model.draft.reply?.id) { _, _ in
+            focused = true
+        }
         // The same for the line: the web client flushes its queue the moment the
         // connection comes back (`onOpen` → `flushOutbox`), so a message that
         // waited while the app was offline does not wait for the next ladder

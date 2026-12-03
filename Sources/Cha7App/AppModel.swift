@@ -636,10 +636,18 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okSearch = Snapshot.window(to: dir + "/search.png")
         closeSearch()
-        print(ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom
-              ? "snapshot: \(dir)/window.png + pending.png + settings.png + settings-bottom.png + welcome.png + search.png"
+        // What a double click on a bubble looks like: the reply bar over the
+        // field, with the caret in it.
+        if let some = messages.first(where: { !$0.out && $0.kind == .text }) {
+            beginReply(some)
+        }
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okReply = Snapshot.window(to: dir + "/reply.png")
+        draft.clear()
+        print(ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply
+              ? "snapshot: \(dir)/window.png + pending.png + settings.png + settings-bottom.png + welcome.png + search.png + reply.png"
               : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch))")
-        exit(ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom ? 0 : 1)
+        exit(ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply ? 0 : 1)
     }
 
     /// The app starts again with the account it has now: the socket, the
