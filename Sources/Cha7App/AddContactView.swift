@@ -24,6 +24,7 @@ struct AddContactView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add contact")
                 .font(Cha7Type.heading)
+                .tracking(-0.16)
                 .foregroundStyle(Cha7Palette.text)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -31,8 +32,7 @@ struct AddContactView: View {
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.muted)
                 TextField("https://cha7.pages.dev/#c=…", text: $pasted)
-                    .textFieldStyle(.roundedBorder)
-                    .font(Cha7Type.body)
+                    .cha7Field()
                     .frame(height: Cha7Metrics.fieldHeight)
                     .onChange(of: pasted) { _, _ in
                         error = nil
@@ -48,8 +48,7 @@ struct AddContactView: View {
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.muted)
                 TextField("Their name", text: $name)
-                    .textFieldStyle(.roundedBorder)
-                    .font(Cha7Type.body)
+                    .cha7Field()
                     .frame(height: Cha7Metrics.fieldHeight)
             }
 

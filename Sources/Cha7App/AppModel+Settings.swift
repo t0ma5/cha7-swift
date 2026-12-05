@@ -112,6 +112,40 @@ extension AppModel {
     /// The tokens, and the proof they were installed only once.
     private static var appObservers: [NSObjectProtocol] = []
 
+    // ---------- the settings this device keeps ----------
+
+    /// The settings, read from the kv store.
+    ///
+    /// The web's own rows and the web's own defaults: `notify` holds the
+    /// two notification switches (off), and `readReceipts`, `hidePreviews`
+    /// and `blurPhotos` hold one boolean each (on, off, off).
+    func loadSettings() async {
+        guard let store else { return }
+        loadingSettings = true
+        defer { loadingSettings = false }
+        let notify = await store.get("notify")
+        notifyEnabled = notify?["enabled"]?.boolValue ?? false
+        notifyPreview = notify?["preview"]?.boolValue ?? false
+        readReceipts = (await store.get("readReceipts"))?.boolValue ?? true
+        hidePreviews = (await store.get("hidePreviews"))?.boolValue ?? false
+        blurPhotos = (await store.get("blurPhotos"))?.boolValue ?? false
+    }
+
+    /// One setting, saved at once (the web's `kvSet`).
+    func saveSetting(_ key: String, _ value: JSONValue) async {
+        guard let store else { return }
+        await store.set(key, value)
+    }
+
+    /// The two notification switches, in the web's own row.
+    func saveNotifySettings() async {
+        guard let store else { return }
+        await store.set("notify", .object([
+            ("enabled", .bool(notifyEnabled)),
+            ("preview", .bool(notifyPreview)),
+        ]))
+    }
+
     // ---------- the account's facts ----------
 
     /// What the settings window shows that the window itself does not: when the
@@ -176,15 +210,21 @@ extension AppModel {
     /// ciphertext nobody can open, and a list of them is a promise the app
     /// cannot keep. This is what the web means by "everything on it is wiped".
     ///
-    /// What is NOT here is the server's half. The web sends an `unlink` frame,
-    /// and from then on the server stops keeping messages for the device; that
-    /// frame is not wired for this device yet, so after this the server still
-    /// counts this device as one of mine and stores what arrives for it. The
-    /// local half is exactly the web's `deleteIdentity`: the seed, the chain it
-    /// came from, and the ask that was going.
-    func forgetThisDevice() async {
+    /// The server's half is the `unlink` frame: from then on the server stops
+    /// keeping messages for the device, and hands the device the statement
+    /// that says so (the web's `unlinkDevice`). The local half is exactly
+    /// the web's `deleteIdentity`: the seed, the chain it came from, and the
+    /// ask that was going.
+    ///
+    /// `tellServer` is false when the server has already said so — another
+    /// device of this account forgot this one, and the statement it sent was
+    /// checked — and then there is nothing left to ask.
+    func forgetThisDevice(tellServer: Bool = true) async {
         guard let store else { return }
-        // The connection is ended first: after the keys are gone there is
+        // The frame goes first: it is the one thing that needs the keys, and
+        // they are gone a few lines below.
+        if tellServer { await tellServerToForgetThisDevice() }
+        // The connection is ended next: after the keys are gone there is
         // nothing left to send, and an inbox that keeps connecting would be
         // writing an auth signature with no account behind it.
         await driver?.end()
@@ -205,6 +245,22 @@ extension AppModel {
         state.forgotten = true
         state.createdMs = nil
         state.backedUpAtMs = nil
+    }
+
+    /// The `unlink` frame for THIS device: the statement, signed by the
+    /// account key, that says this device is forgotten (the web's
+    /// `unlinkDevice`).
+    ///
+    /// The inbox keeps the statement and hands it to the device it names,
+    /// which wipes itself only if the signature checks out — the server's
+    /// word alone proves nothing.
+    private func tellServerToForgetThisDevice() async {
+        guard let driver, let identity, let store, !myPub.isEmpty else { return }
+        let device = await Self.loadDeviceId(store)
+        let ts = Int64(Date().millisSinceEpoch)
+        let sig = Base64URL.encode(identity.signature(
+            for: Unlink.signingBytes(inbox: myPub, device: device, ts: ts)))
+        await driver.send(.unlink(id: device, ts: ts, sig: sig))
     }
 }
 

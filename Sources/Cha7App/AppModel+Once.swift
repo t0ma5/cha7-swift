@@ -144,12 +144,13 @@ extension AppModel {
         for row in rows { await expireOnce(row) }
     }
 
-    /// The sweep, over and over: an hour is often enough, and the web's own
-    /// rule is a day. The sleep is a Task that can be cut when the app goes
-    /// away, and the check after it is the generation's way of saying nothing.
-    func sweepOnceEveryHour() async {
+    /// The sweep, over and over: a day is the web's own rule (the app does it
+    /// at most once a day), and the app does it again when it comes back to
+    /// the front. The sleep is a Task that can be cut when the app goes away,
+    /// and the check after it is the generation's way of saying nothing.
+    func sweepOnceEveryDay() async {
         while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 60 * 60 * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: 24 * 60 * 60 * 1_000_000_000)
             if Task.isCancelled { return }
             await sweepOnce()
         }

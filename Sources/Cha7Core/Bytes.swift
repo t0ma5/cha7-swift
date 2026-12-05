@@ -128,9 +128,14 @@ public enum Canonical {
 public enum Ctx {
     public static let auth = "cha7-auth-v1"
     public static let msg = "cha7-msg-v1"
-    public static let aead = "cha7-aead-v3"
-    public static let kdf = "cha7-msgkey-v3"
-    public static let rkey = "cha7-rkey-v1"
+    public static let aead = "cha7-aead-v4"
+    public static let kdf = "cha7-msgkey-v4"
+    public static let rkey = "cha7-rkey-v2"
+    /// Protocol v3's two contexts. Only for OPENING what was sealed before
+    /// hybrid sealing, and only while the legacy window is open: nothing is
+    /// ever sealed with them again. REMOVE AFTER 2026-12-17.
+    public static let aeadV3 = "cha7-aead-v3"
+    public static let kdfV3 = "cha7-msgkey-v3"
     public static let rkeyGet = "cha7-rkey-get-v1"
     public static let cert = "cha7-cert-v1"
     public static let join = "cha7-join-v1"
@@ -153,6 +158,9 @@ public enum Ctx {
     /// hierarchy, so changing one is a protocol change.
     public static let chainStep = "cha7-fs-chain-v1"
     public static let chainKey = "cha7-fs-key-v1"
+    /// The seed of the epoch's ML-KEM-768 key pair: a different label from the
+    /// X25519 secret, so knowing one gives neither the other nor the chain key.
+    public static let chainKem = "cha7-fs-mlkem-v1"
 }
 
 /// The numbers a client must not invent its own version of.

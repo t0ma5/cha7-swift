@@ -21,23 +21,23 @@ struct BackupSection: View {
         !confirm.isEmpty && passphrase != confirm
     }
 
+    /// The backup card's own rows: the passphrase twice, the two buttons, and
+    /// the notes. The card and its name are the settings screen's job.
     var body: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 16) {
             Text("Your account exists only on this device. If cha7 data is cleared — or the Mac is lost — the backup file is the only way back. Nobody, including the admin, can read it.")
                 .font(Cha7Type.small)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
             SecureField("Passphrase (12+ characters)", text: $passphrase)
-                .textFieldStyle(.roundedBorder)
-                .frame(height: Cha7Metrics.fieldHeight)
+                .cha7Field()
                 .disabled(busy)
                 .onChange(of: passphrase) { _, _ in errorText = nil; outcome = nil }
             if let problem {
                 Text(problem).font(Cha7Type.note).foregroundStyle(Cha7Palette.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             SecureField("Repeat passphrase", text: $confirm)
-                .textFieldStyle(.roundedBorder)
-                .frame(height: Cha7Metrics.fieldHeight)
+                .cha7Field()
                 .disabled(busy)
                 .onChange(of: confirm) { _, _ in errorText = nil; outcome = nil }
             if confirmMismatch {
@@ -71,9 +71,6 @@ struct BackupSection: View {
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
                 .multilineTextAlignment(.leading)
-        } header: {
-            Text("Backup").font(Cha7Type.heading).foregroundStyle(Cha7Palette.text)
-        } footer: {
             Text("Store the file elsewhere — a cloud drive, a USB stick, email to yourself — and the passphrase in a password manager. Forgetting it makes the file useless.")
                 .font(Cha7Type.note)
                 .lineSpacing(3)

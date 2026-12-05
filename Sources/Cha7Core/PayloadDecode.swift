@@ -479,8 +479,10 @@ extension Payload {
 
     private static func keysPayload(_ o: JSONValue) -> Payload? {
         if o["op"]?.stringValue == "ask" {
-            guard let hx = o["hx"]?.stringValue, FieldPattern.isPubkey(hx) else { return nil }
-            return .keys(.ask(hx: hx))
+            // A one-time X25519 key and a one-time ML-KEM-768 key, made for this by the asking device.
+            guard let hx = o["hx"]?.stringValue, FieldPattern.isPubkey(hx),
+                  let hm = o["hm"]?.stringValue, FieldPattern.isMKey(hm) else { return nil }
+            return .keys(.ask(hx: hx, hm: hm))
         }
         guard o["op"]?.stringValue == "give" else { return nil }
         guard let e = o["e"]?.intValue, e > Int64(Cha7Protocol.handoffEpoch) else { return nil }

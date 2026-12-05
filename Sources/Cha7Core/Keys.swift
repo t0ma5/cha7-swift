@@ -86,6 +86,42 @@ extension Date {
     public var millisSinceEpoch: Double { timeIntervalSince1970 * 1000 }
 }
 
+/// The public half of a pair of rotating keys: what a message is sealed to,
+/// and what an envelope announces (`PubKeys` in the web client).
+public struct PubKeys: Sendable, Equatable {
+    public var x: String
+    public var m: String
+
+    public init(x: String, m: String) {
+        self.x = x
+        self.m = m
+    }
+}
+
+/// A pair of rotating keys with its secrets (`KeyPair` in the web client).
+public struct KeyPair: Sendable {
+    /// The X25519 secret, 32 bytes.
+    public let x: Data
+    /// The ML-KEM-768 key pair: its seed is what the chain derived.
+    public let kem: MLKEM.KeyPair
+    /// Both public keys, base64url.
+    public let pub: PubKeys
+}
+
+/// Public rotating keys and their epoch: what an envelope is sealed to, or
+/// announces (`EpochKeys` in the web client).
+public struct EpochKeys: Sendable, Equatable {
+    public var e: Int
+    public var x: String
+    public var m: String
+
+    public init(e: Int, x: String, m: String) {
+        self.e = e
+        self.x = x
+        self.m = m
+    }
+}
+
 public enum RotatingKeys {
     /// A chain is never walked further than this in one go (27 years of days).
     public static let maxSteps = 10_000
@@ -116,20 +152,43 @@ public enum RotatingKeys {
         return Base64URL.encode(pub)
     }
 
-    /// The bytes an rkey record signs: the account, the epoch, the key.
-    public static func signingBytes(pub: String, epoch e: Int, x: String) -> Data {
-        Canonical.bytes(context: Ctx.rkey, fields: [pub, String(e), x])
+    /// The seed the ML-KEM-768 key pair of epoch `e` is made from (64 bytes),
+    /// or nil if the chain is already past it. A different label from the
+    /// X25519 secret: knowing one gives neither the other nor the chain key.
+    public static func kemSeed(_ c: Chain, _ e: Int) -> Data? {
+        guard e >= c.epoch, let at = chain(c, at: e) else { return nil }
+        return Kdf.hkdfSha256(ikm: at.chainKey, info: Data(Ctx.chainKem.utf8), length: MLKEM.seedBytes)
     }
 
-    /// The record to publish for epoch `e`: the public key, signed by the account.
-    public static func signRkey(_ id: Identity, chain c: Chain, epoch e: Int) -> (e: Int, x: String, sig: String)? {
-        guard let x = publicKey(c, e) else { return nil }
-        let sig = id.signature(for: signingBytes(pub: id.publicKeyB64, epoch: e, x: x))
-        return (e, x, Base64URL.encode(sig))
+    /// A pair from an X25519 secret and the seed of an ML-KEM key pair (the
+    /// handoff between my own devices).
+    public static func keyPair(x: Data, kemSeed: Data) -> KeyPair? {
+        guard let kem = try? MLKEM.keyPair(seed: kemSeed),
+              let xPub = Montgomery.publicKey(secret: x) else { return nil }
+        return KeyPair(x: x, kem: kem, pub: PubKeys(x: Base64URL.encode(xPub), m: Base64URL.encode(kem.publicKey)))
     }
 
-    public static func verifyRkey(pub: String, e: Int, x: String, sig: String) -> Bool {
+    /// Both rotating keys of epoch `e`, or nil if the chain is already past it.
+    public static func keyPair(_ c: Chain, _ e: Int) -> KeyPair? {
+        guard let x = secret(c, e), let seed = kemSeed(c, e) else { return nil }
+        return keyPair(x: x, kemSeed: seed)
+    }
+
+    /// The bytes an rkey record signs: the account, the epoch, and BOTH keys.
+    public static func signingBytes(pub: String, epoch e: Int, x: String, m: String) -> Data {
+        Canonical.bytes(context: Ctx.rkey, fields: [pub, String(e), x, m])
+    }
+
+    /// The record to publish for epoch `e`: both public keys, signed together
+    /// by the account.
+    public static func signRkey(_ id: Identity, chain c: Chain, epoch e: Int) -> Rkey? {
+        guard let k = keyPair(c, e)?.pub else { return nil }
+        let sig = id.signature(for: signingBytes(pub: id.publicKeyB64, epoch: e, x: k.x, m: k.m))
+        return Rkey(epoch: e, x: k.x, m: k.m, sig: Base64URL.encode(sig))
+    }
+
+    public static func verifyRkey(pub: String, e: Int, x: String, m: String, sig: String) -> Bool {
         guard let sigBytes = Base64URL.decode(sig), let pubBytes = Base64URL.decode(pub), pubBytes.count == 32 else { return false }
-        return Identity.verify(signature: sigBytes, message: signingBytes(pub: pub, epoch: e, x: x), publicKey: pubBytes)
+        return Identity.verify(signature: sigBytes, message: signingBytes(pub: pub, epoch: e, x: x, m: m), publicKey: pubBytes)
     }
 }

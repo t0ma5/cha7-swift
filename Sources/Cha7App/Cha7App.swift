@@ -17,13 +17,11 @@ struct Cha7App: App {
         // the app shows asks `Cha7Type` for its size, and that asks whether
         // the font is there.
         Cha7Font.register()
-        // The appearance the picture is asked for (`--appearance=light`), set
-        // BEFORE the window exists: a window that was born dark keeps its
-        // title bar dark.
-        if let want = CommandLine.arguments.first(where: { $0.hasPrefix("--appearance=") }) {
-            let name = String(want.dropFirst("--appearance=".count))
-            NSApplication.shared.appearance = NSAppearance(named: name == "light" ? .aqua : .darkAqua)
-        }
+        // The web client is dark only (`app.css:2 color-scheme: dark`), and
+        // the app follows the web: the appearance is set BEFORE the window
+        // exists, because a window that was born light keeps its light title
+        // bar and its light materials.
+        NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
     }
 
     var body: some Scene {
@@ -50,6 +48,8 @@ struct Cha7App: App {
                 .cha7Lifecycle()
                 .cha7Settings()
                 .environmentObject(model)
+                // Dark, always: the web has no light appearance to fall back to.
+                .preferredColorScheme(.dark)
                 .task { await model.start() }
                 .sheet(isPresented: $addingContact) {
                     AddContactView()
@@ -78,6 +78,14 @@ struct RootView: View {
     @State private var addingContact = false
 
     var body: some View {
+        GeometryReader { geo in
+            split
+                .environment(\.cha7WindowWidth, geo.size.width)
+        }
+    }
+
+    /// The window's own two panes.
+    private var split: some View {
         NavigationSplitView {
             ChatListView()
                 .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 420)
@@ -104,9 +112,6 @@ struct RootView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .status) {
-                StatusLine()
-            }
             ToolbarItem(placement: .primaryAction) {
                 SettingsToolbarButton()
             }
@@ -123,6 +128,7 @@ struct EmptyChat: View {
                 .foregroundStyle(Cha7Palette.muted.opacity(0.6))
             Text("Pick a chat")
                 .font(Cha7Type.heading)
+                .tracking(-0.16)
                 .foregroundStyle(Cha7Palette.muted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -130,19 +136,3 @@ struct EmptyChat: View {
     }
 }
 
-/// The connection, in one line, where macOS puts such things.
-struct StatusLine: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(model.online ? Cha7Palette.accent : Cha7Palette.muted)
-                .frame(width: 7, height: 7)
-            Text(model.statusText)
-                .font(Cha7Type.note)
-                .foregroundStyle(Cha7Palette.muted)
-        }
-        .help(model.origin)
-    }
-}

@@ -1,9 +1,10 @@
 // The chat list: the sidebar.
 //
-// The order is the store's (`chatList`: pinned first, then by what arrived
-// last), the badge is the store's (`unreadTotal`), and the preview of each
-// chat is the plain text the planner wrote — the same one the web client
-// shows, marker for marker.
+// The web client's sidebar (ChatList.svelte) is a column: the brand, the
+// search field, the tabs (All / Unread / Groups), and then the rows — the
+// requests first, the chats under them. A row is the avatar, the name and the
+// preview in the middle, and on the right the marks and the time over the
+// unread badge.
 //
 // What a row says is ChatList.svelte's, in its order of precedence: an avatar
 // that is the same person's colour on both clients, the name, then the preview
@@ -22,6 +23,20 @@
 import SwiftUI
 import Cha7Core
 
+/// The tabs above the list: the web's `chatTab`, minus the one the model
+/// cannot answer yet (Groups: there are no group chats in this port).
+enum ChatTab: String, CaseIterable {
+    case all
+    case unread
+
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .unread: return "Unread"
+        }
+    }
+}
+
 struct ChatListView: View {
     @EnvironmentObject var model: AppModel
 
@@ -31,6 +46,22 @@ struct ChatListView: View {
     /// delete chat" and "Keep". Inline is not an option in a menu, so on this
     /// platform the question is a dialog.
     @State private var pendingDelete: Contact?
+    /// The chat being renamed: the rename row of the web's chat panel is a
+    /// field with a Save beside it, and a menu has no field in it.
+    @State private var renaming: Contact?
+    /// The words typed in that field.
+    @State private var renameText: String = ""
+    /// The chat whose history is about to be cleared: the menu asks first
+    /// ("Yes, clear history" and "Keep").
+    @State private var clearing: Contact?
+
+    /// The tab in use (the web's `pickTab`): this device's own choice, and it
+    /// is remembered for the session.
+    @State private var tab: ChatTab = .all
+    /// The row the pointer is on, so it can be drawn the way the web draws it.
+    @State private var hovering: String?
+    /// The search field has the focus: the web's field grows a green edge.
+    @FocusState private var filtering: Bool
 
     /// The place of a chat among my contacts, the oldest first: the web's
     /// order for the avatar's colour (`ChatList.svelte`'s `tints`).
@@ -42,48 +73,13 @@ struct ChatListView: View {
     }
 
     var body: some View {
-        List(selection: $model.openPeer) {
-            if !model.filteredRequests.isEmpty {
-                // The chats waiting for an answer: not in the list below (that
-                // is the web client's rule too), and they count towards the
-                // badge.
-                Section {
-                    ForEach(model.filteredRequests) { chat in
-                        ChatRow(chat: chat, tintIndex: tintIndex(of: chat))
-                            .tag(chat.pub)
-                            .contextMenu { actions(chat) }
-                    }
-                } header: {
-                    Text("Requests")
-                        .font(Cha7Type.heading)
-                        .foregroundStyle(Cha7Palette.muted)
-                }
-            }
-            if !model.filteredChats.isEmpty {
-                Section {
-                    ForEach(model.filteredChats) { chat in
-                        ChatRow(chat: chat, tintIndex: tintIndex(of: chat))
-                            .tag(chat.pub)
-                            .contextMenu { actions(chat) }
-                    }
-                } header: {
-                    // The web only names the second list when there is a first
-                    // one: a heading called "Chats" over an unheaded list is
-                    // noise, and "Requests" over "Chats" is the pair.
-                    if !model.filteredRequests.isEmpty {
-                        Text("Chats")
-                            .font(Cha7Type.heading)
-                            .foregroundStyle(Cha7Palette.muted)
-                    }
-                }
-            }
-            if model.filteredChats.isEmpty && model.filteredRequests.isEmpty {
-                EmptyChatList(query: model.searchText)
-            }
+        VStack(spacing: 0) {
+            brand
+            filter
+            if tabsShown { tabPills }
+            rows
         }
-        .listStyle(.sidebar)
-        .navigationTitle("cha7")
-        .searchable(text: $model.searchText, placement: .sidebar, prompt: "Search chats")
+        .background(Cha7Palette.bg)
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Menu {
@@ -105,11 +101,313 @@ struct ChatListView: View {
         } message: {
             Text("The messages go, and so does the contact: they are a stranger to your inbox again.")
         }
+        // The rename row: a field with a Save beside it, the web's way.
+        .sheet(item: $renaming) { chat in
+            RenameSheet(chat: chat, text: $renameText) { name in
+                model.rename(peer: chat.pub, alias: name)
+            }
+        }
+    }
+
+    // ---------- the brand ----------
+
+    /// The web's brand line (Home.svelte:671): the logo disc and the name,
+    /// and beside it the status (Home.svelte:672).
+    private var brand: some View {
+        HStack(spacing: 8) {
+            Cha7Logo(size: 22)
+            Text("cha7")
+                .font(Cha7Type.brand)
+                .tracking(-0.58)
+                .foregroundStyle(Cha7Palette.text)
+            Spacer(minLength: 0)
+            status
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+    }
+
+    /// The connection, in the sidebar's own header (the web's `.status`): a
+    /// dot and the status word — green with a ring when online, red when
+    /// offline, grey while it is connecting.
+    private var status: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(model.online ? Cha7Palette.accent
+                      : (model.statusWord == "offline" ? Cha7Palette.danger : Cha7Palette.muted))
+                .frame(width: 8, height: 8)
+                .shadow(color: model.online ? Cha7Palette.accent.opacity(0.25) : .clear, radius: 3)
+            Text(model.statusWord)
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Connection: \(model.statusWord)")
+    }
+
+    // ---------- the search field ----------
+
+    /// The web's `.filter`: a raised surface with a magnifier in it, and a
+    /// green edge while it has the focus.
+    private var filter: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.muted)
+            TextField("Search chats", text: $model.searchText)
+                .textFieldStyle(.plain)
+                .font(Cha7Type.body)
+                .foregroundStyle(Cha7Palette.text)
+                .focused($filtering)
+            if !model.searchText.isEmpty {
+                Button { model.searchText = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            .fill(Cha7Palette.panel2))
+        .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            .strokeBorder(filtering ? Cha7Palette.accent : .clear, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
+    }
+
+    // ---------- the tabs ----------
+
+    /// The tabs show from this many chats on (the web's `TAB_MIN_CHATS`):
+    /// below it there is nothing worth filtering.
+    private var tabsShown: Bool {
+        model.chats.count + model.requests.count >= 6
+    }
+
+    /// All and Unread, as the web's pills: a raised grey, and the chosen one
+    /// in green over it.
+    private var tabPills: some View {
+        HStack(spacing: 6) {
+            ForEach(ChatTab.allCases, id: \.rawValue) { pill in
+                Button {
+                    tab = pill
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(pill.label)
+                        if pill == .unread, unreadCount > 0 {
+                            Text(String(unreadCount))
+                                .font(Cha7Type.count)
+                                .foregroundStyle(Cha7Palette.yellow)
+                        }
+                    }
+                    .font(Cha7Type.smallMedium)
+                    .foregroundStyle(tab == pill ? Cha7Palette.text : Cha7Palette.muted)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(pillBackground(pill)))
+                }
+                .buttonStyle(.plain)
+                .help(tab == pill ? "\(pill.label) chats" : "Show \(pill.label) chats")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
+    }
+
+    /// The chosen pill is green over the raised grey; the others are the grey.
+    private func pillBackground(_ pill: ChatTab) -> Color {
+        tab == pill ? Cha7Palette.accent.opacity(0.22) : Cha7Palette.panel2
+    }
+
+    /// The chats with something unread in them (the web's `unreadChats`).
+    private var unreadCount: Int {
+        model.chats.filter { $0.unread > 0 && $0.status != .blocked }.count
+    }
+
+    // ---------- the rows ----------
+
+    /// The list itself: the requests first, the chats under them, and only the
+    /// chats scroll.
+    private var rows: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !model.filteredRequests.isEmpty {
+                    sectionTitle("Requests")
+                    ForEach(model.filteredRequests) { chat in
+                        chatRow(chat)
+                    }
+                }
+                if !chatsShown.isEmpty {
+                    // The web only names the second list when there is a first
+                    // one: a heading called "Chats" over an unheaded list is
+                    // noise, and "Requests" over "Chats" is the pair.
+                    if !model.filteredRequests.isEmpty {
+                        sectionTitle("Chats")
+                    }
+                    ForEach(chatsShown) { chat in
+                        chatRow(chat)
+                    }
+                }
+                if chatsShown.isEmpty && model.filteredRequests.isEmpty {
+                    EmptyChatList(query: model.searchText)
+                }
+            }
+            .padding(.bottom, 8)
+        }
+    }
+
+    /// The chats the tab leaves standing. Unread is the web's rule: a chat
+    /// with something unread in it, or the one that is open (reading it must
+    /// not make it jump away).
+    private var chatsShown: [Contact] {
+        switch tab {
+        case .all:
+            return model.filteredChats
+        case .unread:
+            // The web's rule: a blocked contact is never in the tab, and the
+            // open chat stays in it (reading it must not make it jump away).
+            return model.filteredChats.filter {
+                ($0.unread > 0 && $0.status != .blocked) || $0.pub == model.openPeer
+            }
+        }
+    }
+
+    /// A section's name: the web's `.section` — small, quiet, in capitals.
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(Cha7Type.section)
+            .tracking(0.46)
+            .foregroundStyle(Cha7Palette.muted)
+            .textCase(.uppercase)
+            .padding(.horizontal, 8)
+            .padding(.top, 10)
+            .padding(.bottom, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// One chat: the avatar, the name and the preview, and on the right the
+    /// marks and the time over the badge.
+    private func chatRow(_ chat: Contact) -> some View {
+        let active = model.openPeer == chat.pub
+        return HStack(alignment: .center, spacing: 12) {
+            ChatAvatar(chat: chat, index: tintIndex(of: chat))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(chat.displayName)
+                    .font(Cha7Type.body.weight(.semibold))
+                    .tracking(-0.08)
+                    .foregroundStyle(Cha7Palette.text)
+                    .lineLimit(1)
+                Text(preview(of: chat))
+                    .font(Cha7Type.last)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 4) {
+                    // The Requests section draws neither mark: a chat that is
+                    // not mine yet has nothing to pin or mute.
+                    if chat.status != .request {
+                        if chat.pinned {
+                            Image(systemName: "pin.fill")
+                                .font(Cha7Type.time)
+                                .foregroundStyle(Cha7Palette.muted)
+                                .help("Pinned")
+                        }
+                        if chat.muted {
+                            Image(systemName: "bell.slash")
+                                .font(Cha7Type.time)
+                                .foregroundStyle(Cha7Palette.muted)
+                                .help("Muted")
+                        }
+                    }
+                    if chat.lastTs > 0 {
+                        Text(ChatRow.when(chat.lastTs))
+                            .font(Cha7Type.time)
+                            .foregroundStyle(Cha7Palette.muted)
+                    }
+                }
+                if chat.unread > 0 && chat.status != .blocked {
+                    // A muted chat keeps its own count — it just does not nag
+                    // from outside, and so it is drawn quietly instead of in
+                    // the colour that asks for attention.
+                    Text(chat.unread > 99 ? "99+" : String(chat.unread))
+                        .font(Cha7Type.badge)
+                        .foregroundStyle(chat.muted ? Cha7Palette.muted : Cha7Palette.attentionInk)
+                        .padding(.horizontal, 7)
+                        .frame(minWidth: 20)
+                        .background(Capsule().fill(chat.muted ? Cha7Palette.panel2 : Cha7Palette.yellow))
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 9)
+        .background(rowBackground(active: active, hovered: hovering == chat.pub))
+        // The open chat says so with a green bar on its left edge, the way the
+        // web's active row does (an inset shadow).
+        .overlay(alignment: .leading) {
+            if active {
+                Rectangle()
+                    .fill(Cha7Palette.accent)
+                    .frame(width: 3)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+        // The whole row is the target, not just the pixels of its text: a
+        // sidebar row you have to hit exactly is a row you right-click twice.
+        .contentShape(Rectangle())
+        .onTapGesture { Task { await model.openChat(chat.pub) } }
+        .onHover { hovering = $0 ? chat.pub : (hovering == chat.pub ? nil : hovering) }
+        .contextMenu { actions(chat) }
+    }
+
+    /// The row's own background: the open chat is the raised grey with the
+    /// green edge, a row under the pointer is the panel.
+    private func rowBackground(active: Bool, hovered: Bool) -> Color {
+        if active { return Cha7Palette.panel2 }
+        if hovered { return Cha7Palette.panel }
+        return .clear
+    }
+
+    /// What goes under the name.
+    ///
+    /// A request is its raw last line and nothing else (ChatList.svelte:65): no
+    /// "You:" — you have not replied to a chat you have not answered — and no
+    /// wording standing in for an empty one.
+    ///
+    /// A chat that is mine follows the web's order of precedence: a block
+    /// outranks the last message, `You: ` only goes in front of a preview that
+    /// exists, and a chat with nothing in it says so.
+    private func preview(of chat: Contact) -> String {
+        if chat.status == .blocked { return "Blocked" }
+        // With the previews hidden the line says what is waiting and never
+        // what was said: a request reads "Message request", a chat "New
+        // message" (the model's own wording).
+        if model.hidePreviews { return model.previewText(for: chat) }
+        if chat.status == .request { return chat.lastText }
+        if chat.lastText.isEmpty { return "No messages yet" }
+        return chat.lastOut ? "You: \(chat.lastText)" : chat.lastText
     }
 
     /// The menu of one chat, built once for both places it appears.
     private func actions(_ chat: Contact) -> some View {
-        ChatActions(model: model, chat: chat) { pendingDelete = chat }
+        ChatActions(model: model, chat: chat,
+                    clearing: clearing?.pub == chat.pub,
+                    askClear: { clearing = chat },
+                    keepClear: { clearing = nil },
+                    askRename: {
+                        renaming = chat
+                        renameText = chat.alias
+                    },
+                    askDelete: { pendingDelete = chat })
     }
 
     /// The dialog's own question, with the name in it: two chats can be called
@@ -124,115 +422,6 @@ struct ChatListView: View {
         Binding(get: { pendingDelete != nil },
                 set: { showing in if !showing { pendingDelete = nil } })
     }
-}
-
-/// One chat in the list: the name, the preview, when it was, and how many are
-/// waiting.
-struct ChatRow: View {
-    let chat: Contact
-    /// The order the chats were added (the oldest first): the avatar's colour
-    /// comes from it, as in the web.
-    let tintIndex: Int?
-
-    var body: some View {
-        HStack(alignment: .center, spacing: Cha7Metrics.gap) {
-            ChatAvatar(chat: chat, index: tintIndex)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(chat.displayName)
-                        .font(Cha7Type.bodyMedium)
-                        .foregroundStyle(Cha7Palette.text)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    // The Requests section draws neither mark: a chat that is
-                    // not mine yet has nothing to pin or mute.
-                    if chat.status != .request {
-                        if chat.pinned {
-                            Image(systemName: "pin.fill")
-                                .font(Cha7Type.small)
-                                .foregroundStyle(Cha7Palette.muted)
-                                .help("Pinned")
-                        }
-                        if chat.muted {
-                            Image(systemName: "bell.slash")
-                                .font(Cha7Type.small)
-                                .foregroundStyle(Cha7Palette.muted)
-                                .help("Muted")
-                        }
-                    }
-                    if chat.lastTs > 0 {
-                        Text(ChatRow.when(chat.lastTs))
-                            .font(Cha7Type.digits(13.6))
-                            .foregroundStyle(Cha7Palette.muted)
-                    }
-                }
-                HStack(spacing: 6) {
-                    Text(preview)
-                        .font(Cha7Type.small)
-                        .foregroundStyle(Cha7Palette.muted)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: 0)
-                    if chat.unread > 0 && chat.status != .blocked {
-                        // A muted chat keeps its own count — it just does not
-                        // nag from outside, and so it is drawn quietly instead
-                        // of in the colour that asks for attention.
-                        Text(chat.unread > 99 ? "99+" : String(chat.unread))
-                            .font(Cha7Type.digits(13.6, .bold))
-                            .foregroundStyle(chat.muted ? Cha7Palette.muted : Cha7Palette.accentInk)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(chat.muted ? Cha7Palette.muted.opacity(0.25)
-                                                                   : Cha7Palette.accent))
-                    }
-                }
-            }
-        }
-        .padding(.vertical, 2)
-        // The whole row is the target, not just the pixels of its text: a
-        // sidebar row you have to hit exactly is a row you right-click twice.
-        .contentShape(Rectangle())
-    }
-
-    /// What goes under the name.
-    ///
-    /// A request is its raw last line and nothing else (ChatList.svelte:65): no
-    /// "You:" — you have not replied to a chat you have not answered — and no
-    /// wording standing in for an empty one.
-    ///
-    /// A chat that is mine follows the web's order of precedence: a block
-    /// outranks the last message, `You: ` only goes in front of a preview that
-    /// exists, and a chat with nothing in it says so.
-    private var preview: String {
-        if chat.status == .request { return chat.lastText }
-        if chat.status == .blocked { return "Blocked" }
-        if chat.lastText.isEmpty { return "No messages yet" }
-        return chat.lastOut ? "You: \(chat.lastText)" : chat.lastText
-    }
-
-    /// When the chat was: the time for today, the date for anything older — the
-    /// web's `when` (ChatList.svelte:21), and the rule the UI spec names as one
-    /// not to get wrong. macOS's own relative forms are not it: "Mon" is a day
-    /// of an unstated week, and the two clients are meant to say the same thing
-    /// about the same row.
-    static func when(_ ms: Double) -> String {
-        guard ms > 0 else { return "" }
-        let date = Date(timeIntervalSince1970: ms / 1000)
-        if Calendar.current.isDateInToday(date) {
-            // The web asks for `hourCycle: 'h23'`, so this is a 24-hour clock on
-            // every Mac, whatever the locale's habit with AM and PM is.
-            return Self.clock.string(from: date)
-        }
-        return date.formatted(.dateTime.day().month(.abbreviated))
-    }
-
-    private static let clock: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.dateFormat = "HH:mm"
-        return f
-    }()
 }
 
 /// The circle the web draws: the first letter of the name on one of the eight
@@ -265,10 +454,10 @@ private struct ChatAvatar: View {
         ZStack {
             Circle().fill(background)
             Text(letter)
-                .font(Cha7Type.small.bold())
+                .font(Cha7Type.avatar)
                 .foregroundStyle(ink)
         }
-        .frame(width: 32, height: 32)
+        .frame(width: 44, height: 44)
         .accessibilityHidden(true)
     }
 
@@ -281,8 +470,9 @@ private struct ChatAvatar: View {
 
     private var background: Color {
         // Neutral for a request (they are not in my list yet) and for someone
-        // I blocked (the colour is theirs, and that channel is closed).
-        if chat.status == .request || chat.status == .blocked { return Cha7Palette.muted.opacity(0.2) }
+        // I blocked (the colour is theirs, and that channel is closed): the
+        // web's `.avatar.req` and `.avatar.blocked` are both panel-2.
+        if chat.status == .request || chat.status == .blocked { return Cha7Palette.panel2 }
         return tint.fill
     }
 
@@ -299,17 +489,78 @@ private struct ChatAvatar: View {
     }
 }
 
+/// When the chat was: the time for today, the date for anything older — the
+/// web's `when` (ChatList.svelte:21), and the rule the UI spec names as one
+/// not to get wrong. macOS's own relative forms are not it: "Mon" is a day
+/// of an unstated week, and the two clients are meant to say the same thing
+/// about the same row.
+enum ChatRow {
+    static func when(_ ms: Double) -> String {
+        guard ms > 0 else { return "" }
+        let date = Date(timeIntervalSince1970: ms / 1000)
+        if Calendar.current.isDateInToday(date) {
+            // The web asks for `hourCycle: 'h23'`, so this is a 24-hour clock on
+            // every Mac, whatever the locale's habit with AM and PM is.
+            return Self.clock.string(from: date)
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+}
+
 /// The menu of one chat — the decisions the web's chat panel offers. Accept
 /// only exists while the chat waits for an answer; block and unblock are one
 /// item read backwards, because a block is a state and not an act.
 private struct ChatActions: View {
     let model: AppModel
     let chat: Contact
+    /// Whether this chat's history is waiting for the second answer.
+    let clearing: Bool
+    /// The first tap: the menu asks.
+    let askClear: () -> Void
+    /// The second answer: keep the history.
+    let keepClear: () -> Void
+    /// The rename row opens.
+    let askRename: () -> Void
     let askDelete: () -> Void
 
     var body: some View {
         if chat.status == .request {
             Button("Accept") { Task { await model.acceptRequest(pub: chat.pub) } }
+        }
+        // 1. Rename: the web's label, with the name of the chat in it.
+        Button("Rename \u{201C}\(chat.displayName)\u{201D} on this device") { askRename() }
+        // 2. Mute and pin: this device's own, and the menu says which way it
+        // is now.
+        Button(chat.muted ? "Unmute" : "Mute") {
+            model.setMuted(pub: chat.pub, muted: !chat.muted)
+        }
+        Button(chat.pinned ? "Unpin" : "Pin to top") {
+            model.setPinned(pub: chat.pub, pinned: !chat.pinned)
+        }
+        // Mark as unread: a dot in the chat list until the chat is opened.
+        if model.isMarkedUnread(chat.pub) {
+            Button("Mark as read") { model.markRead(peer: chat.pub) }
+        } else {
+            Button("Mark as unread") { model.markUnread(peer: chat.pub) }
+        }
+        Divider()
+        // 5. Clear history: two steps, the web's way.
+        if clearing {
+            Button("Yes, clear history", role: .destructive) {
+                keepClear()
+                model.clearHistory(peer: chat.pub)
+            }
+            Button("Keep") { keepClear() }
+        } else {
+            Button("Clear history") { askClear() }
         }
         Button(chat.status == .blocked ? "Unblock" : "Block") {
             if chat.status == .blocked {
@@ -318,17 +569,53 @@ private struct ChatActions: View {
                 Task { await model.blockContact(pub: chat.pub) }
             }
         }
-        Divider()
-        // Pin and mute are this device's: the menu says which way it is now,
-        // and nothing about them goes to the server.
-        Button(chat.pinned ? "Unpin" : "Pin to top") {
-            model.setPinned(pub: chat.pub, pinned: !chat.pinned)
-        }
-        Button(chat.muted ? "Unmute" : "Mute") {
-            model.setMuted(pub: chat.pub, muted: !chat.muted)
-        }
-        Divider()
         Button("Delete chat", role: .destructive) { askDelete() }
+    }
+}
+
+/// The web's rename row: a field with a Save beside it, and the name of the
+/// chat in the label. It is a sheet because a menu has no field in it.
+private struct RenameSheet: View {
+    let chat: Contact
+    @Binding var text: String
+    /// The new name for this chat, on this device only.
+    let save: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Rename \u{201C}\(chat.displayName)\u{201D} on this device")
+                .font(Cha7Type.heading)
+                .foregroundStyle(Cha7Palette.text)
+            TextField("Name", text: $text)
+                .cha7Field()
+                .onSubmit { commit() }
+                .onChange(of: text) { _, value in
+                    // The web's field: 64 characters, no more.
+                    if value.count > 64 { text = String(value.prefix(64)) }
+                }
+            HStack(spacing: 8) {
+                Button(action: commit) {
+                    Text("Save").cha7Button(.primary)
+                }
+                .buttonStyle(.plain)
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Cancel").cha7Button(.ghost)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .frame(width: 380)
+        .background(Cha7Palette.bg)
+    }
+
+    private func commit() {
+        save(text)
+        dismiss()
     }
 }
 
@@ -343,14 +630,14 @@ private struct EmptyChatList: View {
             .foregroundStyle(Cha7Palette.muted)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.vertical, 14)
+            .padding(.horizontal, 8)
     }
 
     private var message: String {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !q.isEmpty { return "No chats match “\(q)”." }
-        // The web's sentence, with the two controls named the way they are
-        // named here: the sidebar's `Add` and the app's `Settings`.
-        return "No chats yet. Press Add and paste a friend's contact link, "
+        // The web's sentence, word for word (ChatList.svelte:198).
+        return "No chats yet. Tap Add and paste a friend's contact link, "
             + "or share yours from Settings."
     }
 }

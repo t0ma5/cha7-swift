@@ -53,6 +53,8 @@ struct ComposerView: View {
     /// Whether the view-once hint is on screen. It is shown once, the first
     /// time the toggle is switched on.
     @State private var showHint = false
+    /// The width of the window: the composer's own margin reads it.
+    @Environment(\.cha7WindowWidth) private var windowWidth
 
     init(peer: String, text: Binding<String>? = nil, placeholder: String? = nil) {
         self.peer = peer
@@ -61,8 +63,19 @@ struct ComposerView: View {
     }
 
     /// The draft, whoever's it is.
+    ///
+    /// The words belong to the chat, not to this box: the model keeps one
+    /// draft per chat (the web's `draft:<pub>` rows), so switching chats
+    /// and coming back keeps what was being written.
     private var draft: Binding<String> {
-        held ?? Binding(get: { ownDraft }, set: { ownDraft = $0 })
+        held ?? Binding(get: { ownDraft },
+                       set: { newValue in
+                           ownDraft = newValue
+                           // While a message is being rewritten the words
+                           // belong to that message, not to the chat's draft.
+                           guard model.draft.editing == nil else { return }
+                           model.setDraft(newValue, for: peer)
+                       })
     }
 
     var body: some View {
@@ -74,21 +87,34 @@ struct ComposerView: View {
             } else if attachment.media != nil {
                 pendingPanel
             } else {
-                HStack(alignment: .bottom, spacing: Cha7Metrics.gap) {
-                    attachButton
-                    onceButton
+                HStack(alignment: .bottom, spacing: 6) {
+                    // While a message is being rewritten, the attach and the
+                    // view-once buttons go away: only the field and the check
+                    // are left (the web's rule).
+                    if !words.editing {
+                        attachButton
+                        if canOnce {
+                            onceButton
+                        }
+                    }
                     field
                     sendButton
                 }
             }
         }
-        .padding(.horizontal, Cha7Metrics.inset)
+        .padding(.horizontal, windowWidth >= 880 ? 24 : Cha7Metrics.inset)
         .padding(.vertical, Cha7Metrics.gap)
         .onAppear {
             focused = true
             watchReturn()
             // The rows that were already waiting when this run started.
             Task { await model.resumeOutbox() }
+        }
+        // The draft of this chat (the web reads its row when the chat opens),
+        // so switching chats and coming back keeps the words.
+        .task {
+            await model.loadDraft(for: peer)
+            ownDraft = model.draft(for: peer)
         }
         .onDisappear { stopWatchingReturn() }
         // Picking Edit puts that message's own words in the box, the way the web
@@ -97,6 +123,8 @@ struct ComposerView: View {
             guard let id, let message = model.messages.first(where: { $0.id == id }) else { return }
             draft.wrappedValue = message.text
             focused = true
+            // The caret lands at the end of the words (the web's rule).
+            moveCaretToEnd()
         }
         // A reply (from the menu, or from the double click on the bubble) takes
         // the keyboard: the web client puts the caret in the box, and a reply
@@ -132,13 +160,18 @@ struct ComposerView: View {
             .onSubmit(sendNow)
             .tint(Cha7Palette.accent)
             .font(Cha7Type.body)
-            .padding(.horizontal, Cha7Metrics.gap)
-            .padding(.vertical, Cha7Metrics.gap)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .frame(minHeight: Cha7Metrics.fieldHeight)
             .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                 .fill(Cha7Palette.panel2))
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                 .strokeBorder(focused ? Cha7Palette.accent : Cha7Palette.fieldBorder, lineWidth: 1))
+            // The web's focus ring (app.css:124): a clear 1 px green ring
+            // around the field.
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .strokeBorder(focused ? Cha7Palette.accent : .clear, lineWidth: 1)
+                .padding(-1))
             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
             .accessibilityLabel("Message")   // the web's aria-label, whatever the placeholder says
     }
@@ -153,9 +186,9 @@ struct ComposerView: View {
                     .font(Cha7Type.smallMedium)
                     .foregroundStyle(Cha7Palette.muted)
             } else {
-                Image(systemName: "plus.square")
-                    .font(.custom(Cha7Font.family, size: 18))
-                    .foregroundStyle(Cha7Palette.muted)
+                Image(systemName: "paperclip")
+                    .font(.custom(Cha7Font.family, size: 16.8))
+                    .foregroundStyle(Cha7Palette.text)
             }
         }
         .buttonStyle(.plain)
@@ -178,9 +211,22 @@ struct ComposerView: View {
                 Task { if await model.showOnceHint() { showHint = true } }
             }
         } label: {
-            Image(systemName: model.draft.onceArmed ? "eye.circle.fill" : "eye")
-                .font(.custom(Cha7Font.family, size: 18))
-                .foregroundStyle(model.draft.onceArmed ? Cha7Palette.accent : Cha7Palette.muted)
+            ZStack(alignment: .bottomTrailing) {
+                Image(systemName: model.draft.onceArmed ? "eye.fill" : "eye")
+                    .font(.custom(Cha7Font.family, size: 18))
+                    .foregroundStyle(model.draft.onceArmed ? Cha7Palette.accentInk : Cha7Palette.muted)
+                    .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+                    .background(Circle().fill(model.draft.onceArmed ? Cha7Palette.accent : .clear))
+                if model.draft.onceArmed {
+                    // The web's `.oncebtn .one`: the mark that says "once".
+                    Text("1")
+                        .font(Cha7Type.digits(9.92).bold())
+                        .foregroundStyle(Cha7Palette.accent)
+                        .frame(width: 14, height: 14)
+                        .background(Circle().fill(Cha7Palette.accentInk))
+                        .offset(x: 5, y: 5)
+                }
+            }
         }
         .buttonStyle(.plain)
         .disabled(words.blocked)
@@ -232,7 +278,7 @@ struct ComposerView: View {
                 .contentShape(Circle())
                 .help("Cancel")
                 Button(action: sendPending) {
-                    Image(systemName: "arrow.up.circle.fill")
+                    Image(systemName: "paperplane.fill")
                         .font(.custom(Cha7Font.family, size: 18))
                         .foregroundStyle(Cha7Palette.accentInk)
                 }
@@ -347,8 +393,8 @@ struct ComposerView: View {
                                 Image(nsImage: image)
                                     .resizable()
                                     .scaledToFit()
-                                    .frame(width: 64, height: 64)
-                                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius))
+                                    .frame(width: 56, height: 56)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
                             }
                         }
                     }
@@ -376,7 +422,7 @@ struct ComposerView: View {
                 .contentShape(Circle())
                 .help("Cancel")
                 Button(action: sendPending) {
-                    Image(systemName: "arrow.up.circle.fill")
+                    Image(systemName: "paperplane.fill")
                         .font(.custom(Cha7Font.family, size: 18))
                         .foregroundStyle(Cha7Palette.accentInk)
                 }
@@ -398,21 +444,23 @@ struct ComposerView: View {
     /// The caption box, shared by the pending and album panels: the same
     /// field as the composer's, in the same size.
     private func captionField() -> some View {
-        TextField("Add a caption", text: $attachment.caption)
-            .textFieldStyle(.plain)
-            .onSubmit(sendPending)
-            .focused($focused)
-            .tint(Cha7Palette.accent)
-            .font(Cha7Type.body)
-            .padding(.horizontal, Cha7Metrics.gap)
-            .padding(.vertical, Cha7Metrics.gap)
-            .frame(minHeight: Cha7Metrics.fieldHeight)
-            .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .fill(Cha7Palette.panel2))
-            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .strokeBorder(Cha7Palette.fieldBorder, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
-            .accessibilityLabel("Caption")
+        HStack(spacing: 4) {
+            TextField("Add a caption", text: $attachment.caption)
+                .textFieldStyle(.plain)
+                .onSubmit(sendPending)
+                .focused($focused)
+                .tint(Cha7Palette.accent)
+                .font(Cha7Type.body)
+                .foregroundStyle(Cha7Palette.text)
+                .padding(.vertical, 8)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 3)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Cha7Palette.bg))
+        .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+        .clipShape(Capsule())
+        .accessibilityLabel("Caption")
     }
 
     /// "4 photos · 1.3 MB" — the total size of the album, the way the web's
@@ -444,17 +492,10 @@ struct ComposerView: View {
         }
     }
 
-    /// The name of the pending file: the file's own name, and the web's two
-    /// names for the ones that have none.
-    private var pendingName: String {
-        switch attachment.media?.kind {
-        case .image: return "Photo"
-        case .audio: return attachment.media?.name ?? "Voice message"
-        case .video: return attachment.media?.name ?? "Video"
-        case .file: return attachment.media?.name ?? "File"
-        case nil: return ""
-        }
-    }
+    /// The name of the pending file: what the web's preview panel says it
+    /// is - "Photo to send", "Audio to send", "File to send" - and the
+    /// words are on the screen, not only in the accessibility label.
+    private var pendingName: String { pendingTitle }
 
     /// What the pending panel says it is: the web's three names.
     private var pendingTitle: String {
@@ -499,7 +540,9 @@ struct ComposerView: View {
             let length = pending.dur.map { ComposerView.fmtDur($0) } ?? ""
             return ["Video", pixels, length, size].filter { !$0.isEmpty }.joined(separator: " · ")
         case .file:
-            return "File · \(size)"
+            // The web's line, with the file's own name in it when it has one.
+            let name = attachment.media?.name ?? ""
+            return name.isEmpty ? "File · \(size)" : "File · \(name) · \(size)"
         }
     }
 
@@ -597,7 +640,7 @@ struct ComposerView: View {
         // The web's edit button is a plain check; a Mac expects the same round
         // button it already has, so the check comes in the same circle.
         return Words(placeholder: said, send: editing ? "Save edit" : "Send",
-                     icon: editing ? "checkmark.circle.fill" : "arrow.up.circle.fill",
+                     icon: editing ? "checkmark" : "paperplane.fill",
                      blocked: blocked, editing: editing)
     }
 
@@ -607,6 +650,13 @@ struct ComposerView: View {
         var icon: String
         var blocked: Bool
         var editing: Bool
+    }
+
+    /// Whether the view-once toggle may be shown at all (the web's `canOnce`):
+    /// the chat is not frozen and my account is not gone. There is no Saved
+    /// Messages chat in this port yet, so that third rule cannot bite.
+    private var canOnce: Bool {
+        !model.isFrozen(peer) && !AppModel.settingsState.forgotten
     }
 
     // ---------- the keys ----------
@@ -641,12 +691,47 @@ struct ComposerView: View {
         }
     }
 
-    /// Escape puts the pending file away: the web's `Esc cancels`, and it is
-    /// the only layer Escape unwinds here.
+    /// Escape unwinds exactly ONE layer, in the web's order (the layers this
+    /// app has): search, selection, media preview, edit, reply - and the
+    /// pending file, which the web's own panel cancels.
     private func handleEscape() -> Bool {
-        guard attachment.media != nil || !attachment.album.isEmpty else { return false }
-        cancelPending()
-        return true
+        if model.chatSearchVisible {
+            model.closeSearch()
+            return true
+        }
+        if model.selecting {
+            model.endSelect()
+            return true
+        }
+        if Cha7Layers.shared.mediaPreviewOpen {
+            Cha7Layers.shared.mediaPreviewOpen = false
+            return true
+        }
+        if model.draft.editing != nil {
+            model.draft.clear()
+            return true
+        }
+        if model.draft.reply != nil {
+            model.draft.clear()
+            return true
+        }
+        if attachment.media != nil || !attachment.album.isEmpty {
+            cancelPending()
+            return true
+        }
+        return false
+    }
+
+    /// The caret at the end of the field: the words that are being rewritten
+    /// are shown from the start, and the cursor waits after the last one.
+    private func moveCaretToEnd() {
+        Task { @MainActor in
+            // The field's editor is only the first responder once the field
+            // has the focus, and that is a turn of the run loop away.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+            editor.selectedRange = NSRange(location: editor.string.utf16.count, length: 0)
+        }
     }
 
     /// Return: send, unless Shift asks for a line.

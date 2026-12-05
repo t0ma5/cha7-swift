@@ -705,6 +705,9 @@ public final class BatchPlanner {
         if let c = try contact(peer), c.unread > 0 {
             try w.run("UPDATE contacts SET unread = 0 WHERE pub = ?", [.text(peer)])
         }
+        // The dot of a chat marked as unread goes with it (the web's `read`
+        // sync clears the mark too).
+        try chatState(peer: peer, set: [("marked", .bool(false))])
         // One statement for the whole chat, where the web client walks every
         // row of it and rewrites each one.
         try w.run("UPDATE messages SET status = 'seen' WHERE peer = ? AND out = 0 AND status = 'received'",
@@ -789,15 +792,15 @@ public func messagePreview(_ m: Message) -> String {
     if m.once != nil { return BatchPlanner.oncePreview }
     switch m.kind {
     case .image:
-        return m.text.isEmpty ? "Photo" : "Photo: " + MessageText.plain(m.text)
+        return m.text.isEmpty ? "Photo" : "Photo: " + plainText(m.text)
     case .audio:
         return m.media?.fname.map { "Audio: \($0)" } ?? "Voice message"
     case .video:
-        return m.text.isEmpty ? "Video" : "Video: " + MessageText.plain(m.text)
+        return m.text.isEmpty ? "Video" : "Video: " + plainText(m.text)
     case .file:
         return m.media?.fname.map { "File: \($0)" } ?? "File"
     case .text:
-        return MessageText.plain(m.text)
+        return plainText(m.text)
     case nil:
         return ""
     }

@@ -53,6 +53,10 @@ public struct SendError: Error, Sendable, Equatable {
     /// outbox and goes out by itself once they do.
     public static let noKey = SendError("They haven't opened the updated cha7 yet. It goes out by itself once they do.", retry: true, status: 404)
 
+    /// Their published keys have no ML-KEM key: their app is from before
+    /// hybrid sealing. The message waits; it is never sealed the old way.
+    public static let needsUpdate = SendError("They need to update cha7. It goes out by itself once they do.", retry: true, status: 404)
+
     /// The web client's `outcome`: 202 is an accepted send (nil), anything
     /// else is its SendError.
     public static func outcome(_ status: Int) -> SendError? {
@@ -60,21 +64,25 @@ public struct SendError: Error, Sendable, Equatable {
     }
 
     /// What an HTTP status means as an answer to anything. The web client's
-    /// statusError, with the statuses this client can actually see.
+    /// `statusError` (inbox.ts), word for word: 403, 413, 400, 429, 410, 507
+    /// and 503 have their own sentences, and everything else is
+    /// `Send failed (n).` — which is worth retrying only from 500 up.
+    ///
+    /// The retry half is the rule that matters: a 401 (the clock is wrong) or
+    /// a 429 that is not a rate limit does not go away by itself, and a queue
+    /// that keeps trying it never empties. The web's default is
+    /// `status >= 500`, and 401 is not one of them.
     public static func statusError(_ status: Int) -> SendError {
         switch status {
         case 0: return SendError("No connection.", retry: true)
-        case 400: return SendError("The server did not accept that.", retry: false, status: status)
-        case 401: return SendError("Your device clock looks wrong. Fix the time and try again.", retry: true, status: status)
-        case 403: return SendError("This account is not a member anymore.", retry: false, status: status)
-        case 404: return SendError("Not found.", retry: false, status: status)
-        case 409: return SendError("Not allowed.", retry: false, status: status)
-        case 410: return SendError("Their encryption key moved on; it asks for a new one.", retry: true, status: status)
-        case 413: return SendError("That file is too big for this server.", retry: false, status: status)
-        case 426: return SendError("The server did not upgrade the connection.", retry: true, status: status)
-        case 429: return SendError("Too many, too fast. Try again in a moment.", retry: true, status: status)
-        case 507: return SendError("Their inbox is full for now; will retry.", retry: true, status: status)
-        default: return SendError("Server error (\(status)). Try again.", retry: status >= 500, status: status)
+        case 403: return SendError("Your membership was not accepted. Restore your backup or ask for a new invite.", retry: false, status: status)
+        case 413: return SendError("Too big for the server. Send a smaller photo or a shorter recording.", retry: false, status: status)
+        case 400: return SendError("The server refused this message. Check that this device's date and time are right, then send it again.", retry: false, status: status)
+        case 429: return SendError("Sending too fast. It goes out by itself in a moment.", retry: true, status: status)
+        case 410: return SendError("Their key changed. It goes out by itself in a moment.", retry: true, status: status)
+        case 507: return SendError("Their inbox is full: 1,000 of your messages are waiting for them to open cha7. It goes out by itself once they do.", retry: true, status: status)
+        case 503: return SendError("The server is busy or reached its daily limit. It goes out by itself later.", retry: true, status: status)
+        default: return SendError("Send failed (\(status)).", retry: status >= 500, status: status)
         }
     }
 
@@ -102,18 +110,6 @@ public enum BinaryResponse: Sendable, Equatable {
 // strict half of the contract: an answer that is not exactly what the worker
 // writes is an error, never a guess. A vector cannot pin these (they are not
 // on the crypto path), so the tests pin the shapes with hand-written JSON.
-
-/// `GET /inbox/<pub>/key` answered 200: their published rotating key.
-public struct KeyAnswer: Sendable, Equatable {
-    public var key: Rkey
-    public init(key: Rkey) { self.key = key }
-
-    /// The record as the inbox writes it: `currentRkey`'s output, `{e,x,sig}`.
-    public static func parse(_ v: JSONValue?) -> KeyAnswer? {
-        guard let r = Rkey.parse(v) else { return nil }
-        return KeyAnswer(key: r)
-    }
-}
 
 /// `POST /inbox/<to>/send` with a batch: one status per envelope, in order.
 public struct BatchAnswer: Sendable, Equatable {

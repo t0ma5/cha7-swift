@@ -59,11 +59,30 @@ extension AppModel {
     /// The web's `hit` (ChatList.svelte:11): the name or the preview,
     /// case-insensitive, and nothing else. The web also reads a group invite's
     /// name here, and hides a pending invite's preview; both wait for groups.
+    ///
+    /// Nor does any last line while the previews are hidden: a search must
+    /// not tell what they say.
     func matchesSearch(_ chat: Contact) -> Bool {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if q.isEmpty { return true }
         if chat.displayName.lowercased().contains(q) { return true }
+        if hidePreviews { return false }
         return chat.lastText.lowercased().contains(q)
+    }
+
+    /// The chat list's one line (the web's own wording, with the previews
+    /// hidden): a request reads "Message request", and a chat reads "New
+    /// message" (or "New {n} messages") when something is unread, and
+    /// nothing at all when nothing is.
+    func previewText(for chat: Contact) -> String {
+        if chat.status == .request {
+            return hidePreviews ? "Message request" : chat.lastText
+        }
+        guard hidePreviews else { return chat.lastText }
+        if chat.unread > 0 {
+            return chat.unread == 1 ? "New message" : "New \(chat.unread) messages"
+        }
+        return ""
     }
 
     /// The selected chat, as the sidebar sees it. The toolbar's menu needs it;
@@ -145,6 +164,9 @@ extension AppModel {
         let chat = storedContact(pub)
         _ = try? store?.deleteChat(peer: pub)
         if openPeer == pub { openPeer = nil }
+        // The draft goes with the chat (the web's `kvDel('draft:' + pub)`).
+        drafts[pub] = ""
+        Task { await store?.del("draft:" + pub) }
         // A blocked contact stays blocked (the web keeps the row for exactly
         // this reason): deleting the history is not the same decision as
         // letting someone write to me, and dropping the row here would quietly

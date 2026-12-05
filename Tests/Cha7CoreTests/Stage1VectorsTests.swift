@@ -69,18 +69,35 @@ final class Stage1VectorsTests: XCTestCase {
 
     func testEnvelopeRejects() throws {
         // The vectors' `envelope_rejects` is a table of names and answers:
-        // "version 2" must not parse, "k 0 (a device handoff)" must. The rows
+        // "version 3" must not parse, "k 0 (a device handoff)" must. The rows
         // were built by breaking one field of the sealed envelope at a time,
         // and the mutation is spelled out here — the file pins the answer,
         // the code pins how the question was made.
         let sealed = v.dict("sealed")
-        let issued = try XCTUnwrap(JSONValue.tryParse(v.string(sealed, "envelope_json")))
-        var mutations: [(name: String, json: String)] = [
+        // The mutations start from the row that carries `rm` (thirteen
+        // fields); the other row is the same message without it.
+        let sealedRows = sealed["rows"] as? [[String: Any]] ?? []
+        let withRm = sealedRows.first { ($0["env"] as? [String: Any])?["rm"] != nil } ?? sealedRows[0]
+        let issued = try XCTUnwrap(JSONValue.tryParse(v.string(withRm, "envelope_json")))
+        let sig = issued["sig"]!.stringValue!
+        let rm = issued["rm"]!.stringValue!
+        let kc = issued["kc"]!.stringValue!
+        let mutations: [(name: String, json: String)] = [
             ("as issued", JSONValue.stringify(issued)),
+            ("without rm (12 keys)", dropped(issued, key: "rm")),
+            ("version 3", mutate(issued, [("v", .number(3))])),
             ("version 2", mutate(issued, [("v", .number(2))])),
-            ("version 4", mutate(issued, [("v", .number(4))])),
+            ("version 5", mutate(issued, [("v", .number(5))])),
+            // The shape of the version before hybrid sealing: eleven fields.
+            ("11 keys (a v3 envelope)", mutate(droppedAll(issued, keys: ["kc", "rm"]), [("v", .number(3))])),
             ("extra key", appended(issued, key: "extra", value: .number(1))),
             ("missing sig", dropped(issued, key: "sig")),
+            ("missing kc", dropped(issued, key: "kc")),
+            ("kc of the wrong length", mutate(issued, [("kc", .string(String(kc.prefix(Cha7Protocol.mctChars - 1))))])),
+            ("kc not base64url", mutate(issued, [("kc", .string("AAAA="))])),
+            ("rm of the wrong length", mutate(issued, [("rm", .string(String(rm.prefix(Cha7Protocol.mkeyChars - 1))))])),
+            ("rm null", mutate(issued, [("rm", .null)])),
+            ("rm empty", mutate(issued, [("rm", .string(""))])),
             ("short id", mutate(issued, [("id", .string("abc"))])),
             ("id with +", mutate(issued, [("id", .string("ab+defghijklmnopqrstuv"))])),
             ("bad pub", mutate(issued, [("from", .string("nope"))])),
@@ -95,12 +112,11 @@ final class Stage1VectorsTests: XCTestCase {
             ("ct empty", mutate(issued, [("ct", .string(""))])),
             ("ct too long", mutate(issued, [("ct", .string(String(repeating: "A", count: Cha7Protocol.maxCtChars + 1)))])),
             ("ct not base64url", mutate(issued, [("ct", .string("AAAA="))])),
+            ("sig 85 chars", mutate(issued, [("sig", .string(String(sig.prefix(85))))])),
+            ("sig with +", mutate(issued, [("sig", .string(String(sig.prefix(85)) + "+"))])),
+            ("null", "null"),
+            ("an array", "[" + JSONValue.stringify(issued) + "]"),
         ]
-        let sig = issued["sig"]!.stringValue!
-        mutations.append(("sig 85 chars", mutate(issued, [("sig", .string(String(sig.prefix(85))))])))
-        mutations.append(("sig with +", mutate(issued, [("sig", .string(String(sig.prefix(85)) + "+"))])))
-        mutations.append(("null", "null"))
-        mutations.append(("an array", "[" + JSONValue.stringify(issued) + "]"))
 
         let rows = v.rows("envelope_rejects")
         XCTAssertEqual(rows.count, mutations.count, "one vector row per mutation")
@@ -215,8 +231,14 @@ private func appended(_ root: JSONValue, key: String, value: JSONValue) -> Strin
     return JSONValue.stringify(.object(kv))
 }
 
-/// `delete signed.sig` — one field short of the eleven.
+/// `delete signed.sig` — one field short of the envelope.
 private func dropped(_ root: JSONValue, key: String) -> String {
     guard case .object(let kv) = root else { return "{}" }
     return JSONValue.stringify(.object(kv.filter { $0.key != key }))
+}
+
+/// `delete signed.kc; delete signed.rm` — the eleven fields of v3.
+private func droppedAll(_ root: JSONValue, keys: [String]) -> JSONValue {
+    guard case .object(let kv) = root else { return root }
+    return .object(kv.filter { !keys.contains($0.key) })
 }

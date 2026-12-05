@@ -189,6 +189,13 @@ public actor InboxDriver {
     /// file to fetch, a pop-up to show. The app says what to do with each.
     public func setOnEffects(_ hook: @escaping @Sendable ([BatchEffect]) -> Void) { onEffects = hook }
 
+    /// The per-contact "they have no usable rotating key" cooldown
+    /// (inbox.ts's `noKey`): someone who has not opened the updated app must
+    /// not cost one key lookup per outbox retry.
+    private var noKey = NoKeyWait()
+    /// Rotating-key lookups under way, one per person (inbox.ts's `lookups`):
+    /// two messages to someone new cost one request, not two.
+    private var lookups: [String: Task<EpochKeys, Error>] = [:]
     /// The app is told when a batch landed, so it can redraw the list and the
     /// open chat. Without it the window would only change when something else
     /// happened to poke it.
@@ -666,7 +673,7 @@ public actor InboxDriver {
         // the app caps it.
         let keep = (h.keep ?? 0) > 0 ? min(Double(Cha7Protocol.retentionMs), Double(h.keep!)) : Double(Cha7Protocol.retentionMs)
         await keyRing.prune(now: now, keepMs: keep)
-        let next = await keyRing.sync(raw: h.rk?.json, alone: isAlone, now: now)
+        let next = await keyRing.sync(raw: h.rk, alone: isAlone, now: now)
         await keysNext(next)
     }
 
@@ -675,7 +682,7 @@ public actor InboxDriver {
     private func keysNext(_ next: KeyNext) async {
         let was = keyStateValue
         if let publish = next.publish { socket.send(publish) }
-        if let ask = next.ask { await askForChain(hx: ask) }
+        if let ask = next.ask { await askForChain(once: ask) }
         await tellKeys()
         if keyState != .ready || was == .ready { return }
         // The messages that arrived before the chain was confirmed were left
@@ -691,10 +698,10 @@ public actor InboxDriver {
     /// with this device's (the TypeScript's `onFrame` for 'rkeys').
     ///
     /// It is an ANSWER, so nothing is published again on it (`reply: true`).
-    private func keysAnswered(_ rk: RkeyState?) async {
+    private func keysAnswered(_ rk: JSONValue?) async {
         guard let keyRing else { return }
         let now = clock.wallNowMs
-        let next = await keyRing.sync(raw: rk?.json, alone: alone, now: now, reply: true)
+        let next = await keyRing.sync(raw: rk, alone: alone, now: now, reply: true)
         await keysNext(next)
     }
 
@@ -709,24 +716,39 @@ public actor InboxDriver {
         onKeys?(state)
     }
 
-    /// Asks my other devices for the chain: an envelope to myself, sealed
-    /// to my rotating key of the current epoch (the device that HAS the
-    /// chain is the one that can open it).
-    private func askForChain(hx: String) async {
+    /// An envelope from me to me that is not one of the app's messages (a key
+    /// handoff): the socket first, HTTP when there is no answer on it (the
+    /// TypeScript's `sendOwn`). Both tries are counted, as there.
+    private func sendOwn(_ env: Envelope) async -> Bool {
+        let me = socket.me.publicKeyB64
+        let s = await sendSelf(env, retry: retried(to: me, env: env))
+        if s != 0 { return s == 202 }
+        return await post(to: me, envs: [env], push: false, retry: retried(to: me, env: env))[0] == nil
+    }
+
+    /// Asks my other devices for the chain: an envelope to myself, sealed to
+    /// my rotating keys of the current epoch (the device that HAS the chain is
+    /// the one that can open it). `once` is the pair of one-time keys the
+    /// answer will be sealed to.
+    private func askForChain(once: PubKeys) async {
         guard let keyRing else { return }
         let now = clock.wallNowMs
-        guard let mine = await keyRing.mine(now: now) else { return }
+        let mine = await keyRing.mine(now: now)
         let id = Base64URL.encode(cha7RandomBytes(16))
-        let payload = Payload.keys(.ask(hx: hx))
-        guard let env = Envelope.seal(payload: Data(payload.jsonString().utf8), sender: socket.me,
+        let payload = Payload.keys(.ask(hx: once.x, hm: once.m))
+        guard let mine,
+              let env = Envelope.seal(payload: Data(payload.jsonString().utf8), sender: socket.me,
                                       to: socket.me.publicKeyB64, id: id, ts: Int(now),
-                                      epoch: mine.e, rotating: mine.x,
+                                      epoch: mine.e, toKeys: PubKeys(x: mine.x, m: mine.m),
                                       senderEpoch: mine.e, senderRotating: mine.x,
                                       oneTimeSecret: cha7RandomBytes(32))
-        else { return }
-        // Sent over the socket: the status says whether it went.
-        let sent = await sendSelf(env)
-        if sent == 0 { await keyRing.askFailed() }
+        else {
+            // Could not seal: counts as not sent.
+            await keyRing.askFailed()
+            return
+        }
+        let ok = await sendOwn(env)
+        if !ok { await keyRing.askFailed() }
     }
 
     // ---------- sending ----------
@@ -763,16 +785,19 @@ public actor InboxDriver {
         var envs: [(i: Int, env: Envelope, push: Bool)] = []
         // Sealed now, to the newest key known for them: nothing sealed
         // earlier waits in the outbox.
-        let keys: (their: (e: Int, x: String), mine: (e: Int, x: String))
+        let keys: (their: EpochKeys, mine: EpochKeys)
         do {
             keys = try await sealKeys(to: to)
         } catch {
             let err = (error as? SendError) ?? SendError("Could not send.", retry: true)
             return items.map { _ in err }
         }
+        // My ML-KEM key of this epoch goes with the first envelope, if they
+        // haven't had it from this device yet.
+        let tell = await keyRing?.untold(to: to, e: keys.mine.e) ?? false
         for (i, o) in items.enumerated() {
             do {
-                envs.append((i, try seal(to: to, o: o, keys: keys), o.push))
+                envs.append((i, try seal(to: to, o: o, keys: keys, tell: tell && envs.isEmpty), o.push))
             } catch {
                 out[i] = (error as? SendError) ?? SendError("Could not send.", retry: false)
             }
@@ -799,6 +824,11 @@ public actor InboxDriver {
             let res = await post(to: to, envs: rest.map { $0.env }, push: rest.contains { $0.push }, retry: retry)
             for (k, e) in rest.enumerated() { out[e.i] = res[k] }
         }
+        // Their inbox took the envelope with my ML-KEM key: the next ones go
+        // without it.
+        if tell, let first = envs.first, out[first.i] == nil {
+            await keyRing?.told(to: to, e: keys.mine.e)
+        }
         // 410: their inbox says that key is too old to seal to. Ask for the
         // current one next time.
         if out.contains(where: { $0?.status == 410 }) {
@@ -809,7 +839,7 @@ public actor InboxDriver {
 
     /// The keys an envelope is sealed to: theirs (the newest known) and
     /// mine (what the envelope announces).
-    private func sealKeys(to: String) async throws -> (their: (e: Int, x: String), mine: (e: Int, x: String)) {
+    private func sealKeys(to: String) async throws -> (their: EpochKeys, mine: EpochKeys) {
         guard FieldPattern.isPubkey(to) else {
             throw SendError("That is not a valid contact key.", retry: false)
         }
@@ -829,34 +859,59 @@ public actor InboxDriver {
         return (try await lookup(to: to, now: now), mine)
     }
 
-    /// One envelope, sealed (the TypeScript's `seal`).
-    private func seal(to: String, o: Outgoing, keys: (their: (e: Int, x: String), mine: (e: Int, x: String))) throws -> Envelope {
+    /// One envelope, sealed (the TypeScript's `seal`). `tell`: it carries my
+    /// ML-KEM key too (`rm`) — once per contact and epoch, not every time.
+    private func seal(to: String, o: Outgoing, keys: (their: EpochKeys, mine: EpochKeys), tell: Bool = false) throws -> Envelope {
         if case let .text(p) = o.payload {
             let n = p.text.utf8.count
             if n == 0 { throw SendError("Message is empty.", retry: false) }
             if n > Cha7Protocol.maxTextBytes { throw SendError("Message is over 10 KB.", retry: false) }
         }
         guard let env = Envelope.seal(payload: Data(o.payload.jsonString().utf8), sender: socket.me, to: to,
-                                      id: o.id, ts: Int(o.ts), epoch: keys.their.e, rotating: keys.their.x,
+                                      id: o.id, ts: Int(o.ts), epoch: keys.their.e,
+                                      toKeys: PubKeys(x: keys.their.x, m: keys.their.m),
                                       senderEpoch: keys.mine.e, senderRotating: keys.mine.x,
+                                      senderRotatingKem: tell ? keys.mine.m : nil,
                                       oneTimeSecret: cha7RandomBytes(32))
         else { throw SendError("Could not send.", retry: false) }
         return env
     }
 
     /// Asks `to`'s inbox for their current rotating key (the TypeScript's
-    /// `lookup`): one request per person, and the answer is remembered.
-    private func lookup(to: String, now: Double) async throws -> (e: Int, x: String) {
-        guard let net else { throw SendError("No connection.", retry: true) }
+    /// `lookup`): one request at a time per person, and someone who has none
+    /// is asked again on a doubling cooldown, not on every outbox retry.
+    private func lookup(to: String, now: Double) async throws -> EpochKeys {
+        if let cooling = noKey.pendingError(to, nowMs: now) { throw cooling }
+        if let flying = lookups[to] { return try await flying.value }
+        let task = Task { try await self.fetchKey(to: to, now: now) }
+        lookups[to] = task
+        do {
+            let k = try await task.value
+            lookups[to] = nil
+            return k
+        } catch {
+            lookups[to] = nil
+            throw error
+        }
+    }
+
+    /// One lookup: the record they published, taken only if they signed it
+    /// (both keys are under the signature) and it is usable now — or the error
+    /// the cooldown now holds for them.
+    private func fetchKey(to: String, now: Double) async throws -> EpochKeys {
+        guard let net, let keyRing else { throw SendError("No connection.", retry: true) }
         switch await net.keyLookup(to: to, me: socket.me, cert: cert) {
-        case .record(let r):
-            // Taken only if the contact signed it and it is usable now.
-            guard await keyRing?.learnRecord(pub: to, raw: r.json, now: now) == true else {
-                throw SendError.noKey
+        case .answer(let raw):
+            if await keyRing.learnRecord(pub: to, raw: raw, now: now) == true,
+               let k = await keyRing.peer(to, now: now) {
+                noKey.resolve(to)
+                return k
             }
-            return (r.epoch, r.x)
+            // Keys from before hybrid sealing (no ML-KEM key): nothing is ever
+            // sealed to X25519 alone, and the sender is told why it waits.
+            throw noKey.noteMiss(to, nowMs: now, old: Rkey.withoutPq(raw))
         case .none:
-            throw SendError.noKey
+            throw noKey.noteMiss(to, nowMs: now)
         case .error(let e):
             throw e
         }
@@ -893,31 +948,43 @@ public actor InboxDriver {
         var slots: [(n: Int, key: AckKey)] = []
         for (n, raw) in envs.enumerated() {
             let k = (n < (keys?.count ?? 0)) ? keys![n] : nil
-            guard let env = Envelope.parse(raw) else {
+            let env = Envelope.parse(raw)
+            // REMOVE AFTER 2026-12-17 (see LegacyEnvelope.swift; `old` is then
+            // always nil): an envelope of the format before hybrid sealing
+            // that was already waiting here.
+            let old = env == nil ? await openOld(raw, keyRing: keyRing, now: now) : nil
+            let head: (id: String, from: String, ts: Int)?
+            if let env { head = (env.id, env.from, env.ts) } else { head = old.map { ($0.head.id, $0.head.from, $0.head.ts) } }
+            guard let head else {
                 // Not an envelope of this protocol version (one that waited
                 // on the server since before an update): nothing can read
                 // it, so it goes — acked by the from/id it carried.
                 if let junk = Self.junkKey(raw, k) { acks.append(junk) }
                 continue
             }
-            let key = Self.ackKey(from: env.from, id: env.id, k: k)
-            if env.to == socket.me.publicKeyB64, Self.verify(env) {
-                // Signed by them: the rotating key it announces is theirs.
-                // Replies need no lookup.
-                await keyRing.learn(pub: env.from, e: env.re, x: env.rk, at: Double(env.ts), now: now)
-                let opened = await openEnvelope(env, keyRing: keyRing, now: now)
+            let key = Self.ackKey(from: head.from, id: head.id, k: k)
+            var opened: (payload: Payload?, unknown: Bool)? = old?.opened
+            if let env, env.to == socket.me.publicKeyB64, Self.verify(env) {
+                // Signed by them: the rotating keys it announces are theirs
+                // (`rm` rides along once per epoch; without it the keys held
+                // stay in use). Replies need no lookup.
+                await keyRing.learn(pub: env.from, e: env.re, x: env.rk, m: env.rm, at: Double(env.ts), now: now)
+                opened = await openEnvelope(env, keyRing: keyRing, now: now)
+            }
+            if let opened {
                 if let payload = opened.payload, case .keys(let p) = payload {
                     // A device of mine without the chain asks for it:
                     // answered here, never stored.
-                    if env.from == socket.me.publicKeyB64, case .ask(let hx) = p, env.k != Cha7Protocol.handoffEpoch {
-                        await giveChain(hx: hx)
+                    if let env, env.from == socket.me.publicKeyB64, case .ask(let hx, let hm) = p,
+                       env.k != Cha7Protocol.handoffEpoch {
+                        await giveChain(once: PubKeys(x: hx, m: hm))
                     }
                     acks.append(key)
                     continue
                 }
                 if opened.payload != nil || opened.unknown {
-                    items.append(Incoming(id: env.id, from: env.from, ts: Double(env.ts),
-                                          at: (k != nil && k! > 0) ? Double(k!) / 1000 : now,
+                    items.append(Incoming(id: head.id, from: head.from, ts: Double(head.ts),
+                                          at: (k != nil && k! > 0) ? Double(k! / 1000) : now,
                                           payload: opened.payload))
                     slots.append((n: acks.count, key: key))
                     acks.append(nil)
@@ -951,16 +1018,30 @@ public actor InboxDriver {
     /// The envelope opened: the payload, and whether it is a type this app
     /// does not know (it decrypted fine, but it is from a newer app).
     private func openEnvelope(_ env: Envelope, keyRing: KeyRing, now: Double) async -> (payload: Payload?, unknown: Bool) {
-        // The secret of the epoch the envelope names: the keyring holds it,
-        // or the chain has moved past it and the message is unreadable (by
-        // design).
-        guard let secret = await keyRing.secretFor(env.k, now: now) else { return (nil, false) }
-        switch env.open(recipient: socket.me, recipientPub: socket.me.publicKeyB64, secretFor: { _ in secret }) {
+        // My keys of the epoch the envelope names: the keyring holds them, or
+        // the chain has moved past it and the message is unreadable (by
+        // design). NEVER what the envelope says they are (`rk`/`rm`): a
+        // swapped key breaks the decryption.
+        guard let pair = await keyRing.secretFor(env.k, now: now) else { return (nil, false) }
+        switch env.open(recipient: socket.me, recipientPub: socket.me.publicKeyB64, keysFor: { _ in pair }) {
         case .failure: return (nil, false)
         case .success(let plain):
             let decoded = Payload.decode(bytes: [UInt8](plain))
             return (decoded.payload, decoded.unknownType)
         }
+    }
+
+    /// REMOVE AFTER 2026-12-17 (see LegacyEnvelope.swift): a v3 envelope
+    /// addressed to me, opened while the window is. nil: it is not one, the
+    /// window is over, it is not signed by its sender, or it does not decrypt.
+    private func openOld(_ raw: JSONValue, keyRing: KeyRing, now: Double) async -> (head: LegacyEnvelope, opened: (payload: Payload?, unknown: Bool))? {
+        guard LegacyEnvelope.isOpen(now: now), let old = LegacyEnvelope.parse(raw),
+              old.to == socket.me.publicKeyB64, old.signatureIsValid,
+              let pair = await keyRing.secretFor(old.k, now: now),
+              let plain = old.open(recipient: socket.me, keys: pair)
+        else { return nil }
+        let decoded = Payload.decode(bytes: [UInt8](plain))
+        return (old, (decoded.payload, decoded.unknownType))
     }
 
     /// The envelope's signature: signed by the sender it claims.
@@ -1003,6 +1084,7 @@ public actor InboxDriver {
             guard await keyRing.install(p) else { continue }
             let k = (n < (keys?.count ?? 0)) ? keys![n] : nil
             socket.send(.ack(keys: [Self.ackKey(from: env.from, id: env.id, k: k)]))
+            await tellKeys()
             // The messages that were left on the server come again on the
             // next connection.
             replace(now: true)
@@ -1014,22 +1096,24 @@ public actor InboxDriver {
     }
 
     /// Another device of mine asked for the chain: answer it, sealed to the
-    /// one-time key it brought.
-    private func giveChain(hx: String) async {
+    /// pair of one-time keys it brought (epoch 0), so only it can open this.
+    private func giveChain(once: PubKeys) async {
         guard let keyRing else { return }
         let now = clock.wallNowMs
-        guard let mine = await keyRing.mine(now: now) else { return }
-        guard let keys = await keyRing.give(hx) else { return }
+        let mine = await keyRing.mine(now: now)
+        let payload = await keyRing.give(once.x)
+        guard let mine, let payload else { return }
         let id = Base64URL.encode(cha7RandomBytes(16))
-        let bytes = Data(Payload.keys(keys).jsonString().utf8)
+        let bytes = Data(Payload.keys(payload).jsonString().utf8)
         guard let env = Envelope.seal(payload: bytes, sender: socket.me, to: socket.me.publicKeyB64,
                                       id: id, ts: Int(now), epoch: Cha7Protocol.handoffEpoch,
-                                      rotating: hx, senderEpoch: mine.e, senderRotating: mine.x,
+                                      toKeys: PubKeys(x: once.x, m: once.m),
+                                      senderEpoch: mine.e, senderRotating: mine.x,
                                       oneTimeSecret: cha7RandomBytes(32))
         else { return }
-        // The answer goes over the socket when there is one; the status is
-        // what tells the asking device it worked.
-        _ = await sendSelf(env)
+        // The answer goes over the socket when there is one, else by HTTP; the
+        // status is what tells the asking device it worked.
+        _ = await sendOwn(env)
     }
 
     // ---------- the timers ----------

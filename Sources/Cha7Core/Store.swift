@@ -396,21 +396,143 @@ public final class Store: Sendable {
     /// at once (`unreadTotal`, chats.svelte.ts:304). A chat I silenced is not
     /// nagging me, so it does not count; one I blocked never did. A chat I have
     /// not answered does.
+    ///
+    /// A chat marked as unread with no unread messages of its own counts as
+    /// one (the web's `c.marked && !c.unread ? 1 : 0`): the dot in the chat
+    /// list and the badge are the same thing.
     /// (A group adds two things — its `mentions`, and a pending invite counting
     /// as one — and gets them when the group port lands.)
     public func unreadTotal() throws -> Int {
-        Int(try db.scalar("""
+        let messages = Int(try db.scalar("""
             SELECT COALESCE(SUM(CASE WHEN status = 'blocked' THEN 0
                                      WHEN muted <> 0 THEN 0
                                      ELSE unread END), 0)
             FROM contacts
             """)?.integerValue ?? 0)
+        let marked = Int(try db.scalar("""
+            SELECT COUNT(*) FROM contacts c
+            JOIN kv k ON k.k = 'chat:' || c.pub
+            WHERE c.status <> 'blocked' AND c.muted = 0 AND c.unread = 0
+              AND json_extract(k.v, '$.marked') = 1
+            """)?.integerValue ?? 0)
+        return messages + marked
     }
 
     public func contact(pub: String) throws -> Contact? {
         var out: Contact?
         try db.query("SELECT \(Self.contactColumns) FROM contacts WHERE pub = ?", [.text(pub)]) { out = Self.contact($0) }
         return out
+    }
+
+    // ---------- the state of a chat that is not a message ----------
+
+    /// What a chat carries besides its messages: the pinned message, the
+    /// "marked as unread" dot, the disappearing timer, the verified mark.
+    ///
+    /// It lives in the `kv` table under the chat's own key (`chat:<peer>`),
+    /// which is where the planner writes it too (`Batch.swift`'s
+    /// `chatState`): one row per chat, and a reader never sees half of a
+    /// change.
+    public func chatState(_ peer: String) -> [String: JSONValue] {
+        guard let text = try? db.scalar("SELECT v FROM kv WHERE k = ?", [.text("chat:" + peer)])?.textValue,
+              let json = JSONValue.tryParse(text), case .object(let pairs) = json
+        else { return [:] }
+        var out: [String: JSONValue] = [:]
+        for (key, value) in pairs { out[key] = value }
+        return out
+    }
+
+    /// Writes into that row, keeping the fields it does not name.
+    public func setChatState(_ peer: String, _ values: [(String, JSONValue)]) throws {
+        try db.transaction { w in
+            var pairs: [(key: String, value: JSONValue)] = []
+            if let stored = try w.scalar("SELECT v FROM kv WHERE k = ?", [.text("chat:" + peer)]),
+               let text = stored.textValue, let json = JSONValue.tryParse(text) {
+                pairs = json.object ?? []
+            }
+            for (name, value) in values {
+                pairs.removeAll { $0.key == name }
+                pairs.append((name, value))
+            }
+            try w.run("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
+                      [.text("chat:" + peer), .text(JSONValue.stringify(.object(pairs)))])
+        }
+    }
+
+    /// The message this chat has pinned, if any (the web's `pinMsg`).
+    public func pinnedMessageId(peer: String) -> String? {
+        chatState(peer)["pinMsg"]?.stringValue
+    }
+
+    /// When the pinned message was last changed (the web's `pinMsgAt`): a
+    /// change older than the one the other side knows is ignored.
+    public func pinnedMessageAt(peer: String) -> Double {
+        chatState(peer)["pinMsgAt"]?.numberValue ?? 0
+    }
+
+    /// Whether this chat was marked as unread (the web's `marked`).
+    public func isMarkedUnread(peer: String) -> Bool {
+        chatState(peer)["marked"]?.boolValue == true
+    }
+
+    // ---------- deleting one message ----------
+
+    /// One message of one chat, gone from this device (the web's
+    /// `deleteMessage`). The file it names is the app's business: the row
+    /// goes, the bytes on disk are the media store's.
+    @discardableResult
+    public func deleteMessage(peer: String, id: String) throws -> Int {
+        try db.run("DELETE FROM messages WHERE peer = ? AND id = ?", [.text(peer), .text(id)])
+    }
+
+    // ---------- the search over a whole chat ----------
+
+    /// The ids of the messages of one chat that hold the words, oldest first,
+    /// over the WHOLE stored history and not just the loaded page (the web's
+    /// `searchMessages`, db.ts:672).
+    ///
+    /// The newest hits are the useful ones, so the walk goes backwards (the
+    /// index's order) and stops at `limit` hits; the list is then turned
+    /// around, so the oldest is first.
+    public func searchMessages(peer: String, query: String, limit: Int = 5000) throws -> [String] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return [] }
+        var hits: [String] = []
+        var cursor: ChatCursor? = nil
+        while hits.count < limit {
+            let page: [Message]
+            if let cursor {
+                page = try listMessagesBefore(peer: peer, cursor: cursor, limit: 500)
+            } else {
+                page = try listMessages(peer: peer, limit: 500)
+            }
+            guard !page.isEmpty else { break }
+            for row in page.reversed() {
+                guard Self.isSearchHit(row, q) else { continue }
+                hits.append(row.id)
+                if hits.count >= limit { break }
+            }
+            if hits.count >= limit { break }
+            guard let oldest = page.first else { break }
+            cursor = ChatCursor(ts: oldest.ts, id: oldest.id)
+        }
+        return hits.reversed()
+    }
+
+    /// Does this message match a (lower-case) search? Its text or caption, or
+    /// a file's name (the web's `searchHit`, db.ts:655).
+    ///
+    /// A deleted message and a view-once one are never found: not their text,
+    /// not their file's name.
+    public static func isSearchHit(_ m: Message, _ q: String) -> Bool {
+        if m.deleted || m.once != nil { return false }
+        if m.text.lowercased().contains(q) { return true }
+        // Words with formatting between them ("**big** deal"): found in the
+        // text as it is read.
+        if m.text.contains(where: { "*_~`[\\|#>]".contains($0) }),
+           plainText(m.text).lowercased().contains(q) { return true }
+        if m.kind == .file, let fname = m.media?.fname, fname.lowercased().contains(q) { return true }
+        return false
     }
 
     // ---------- seen ----------

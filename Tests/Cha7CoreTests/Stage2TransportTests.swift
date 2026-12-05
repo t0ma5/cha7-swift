@@ -31,15 +31,30 @@ final class Stage2TransportTests: XCTestCase {
     // ---------- the JSON answers ----------
 
     func testKeyAnswer() throws {
-        let x = String(repeating: "x", count: 43)
-        let sig = String(repeating: "s", count: 86)
-        let good = #"{"e":20002,"x":"\#(x)","sig":"\#(sig)"}"#
-        let parsed = try XCTUnwrap(KeyAnswer.parse(JSONValue.tryParse(good)))
-        XCTAssertEqual(parsed.key.epoch, 20_002)
+        // Canonical spellings, so the parse is about the shape and not about
+        // the spare bits of the last character.
+        let x = Base64URL.encode(Data(repeating: 7, count: 32))
+        let m = Base64URL.encode(Data(repeating: 7, count: MLKEM.publicKeyBytes))
+        let sig = Base64URL.encode(Data(repeating: 7, count: 64))
+        let good = #"{"e":20002,"x":"\#(x)","m":"\#(m)","sig":"\#(sig)"}"#
+        // The lookup hands the record over as it came — raw, so a record from
+        // before hybrid sealing still reaches the key ring, which is what tells
+        // the sender the other side has to update.
+        guard case .answer(let raw) = Net.KeyLookup.read(body: Data(good.utf8), status: 200) else {
+            return XCTFail("a 200 with a JSON body is the record as the inbox wrote it")
+        }
+        let parsed = try XCTUnwrap(Rkey.parse(raw))
+        XCTAssertEqual(parsed.epoch, 20_002)
         // The answer the inbox writes re-prints as itself, key order included.
-        XCTAssertEqual(JSONValue.stringify(parsed.key.json), good)
-        XCTAssertNil(KeyAnswer.parse(JSONValue.tryParse(#"{"e":20002,"x":"\#(x)"}"#)), "half a record")
-        XCTAssertNil(KeyAnswer.parse(.null))
+        XCTAssertEqual(JSONValue.stringify(parsed.json), good)
+        XCTAssertNil(Rkey.parse(JSONValue.tryParse(#"{"e":20002,"x":"\#(x)","sig":"\#(sig)"}"#)), "half a record")
+        XCTAssertNil(Rkey.parse(.null))
+        // Nothing published is a 404, and a body that is not JSON is nothing
+        // either; any other status is the reason.
+        if case .none = Net.KeyLookup.read(body: Data(), status: 404) {} else { XCTFail("404: nothing published") }
+        if case .none = Net.KeyLookup.read(body: Data("nope".utf8), status: 200) {} else { XCTFail("a 200 that is not JSON is nothing") }
+        guard case .error(let e) = Net.KeyLookup.read(body: Data(), status: 500) else { return XCTFail("500 is an error") }
+        XCTAssertEqual(e.status, 500)
     }
 
     func testBatchAnswer() throws {
@@ -137,8 +152,8 @@ final class Stage2TransportTests: XCTestCase {
     // ---------- building requests ----------
 
     func testSendRequest() throws {
-        let env = Envelope(v: 3, id: msgId, from: pubA, to: pubB, ts: 1_700_000_000_000, k: 20_001,
-                           ek: String(repeating: "e", count: 43), re: 20_000,
+        let env = Envelope(v: 4, id: msgId, from: pubA, to: pubB, ts: 1_700_000_000_000, k: 20_001,
+                           ek: String(repeating: "e", count: 43), kc: String(repeating: "k", count: 1451), re: 20_000,
                            rk: String(repeating: "r", count: 43), ct: "AAAA", sig: String(repeating: "s", count: 86))
         let one = ApiRequest.send(to: pubB, envs: [env], push: true, cert: "cert")
         XCTAssertEqual(one.path, "/inbox/\(pubB)/send")
@@ -149,9 +164,9 @@ final class Stage2TransportTests: XCTestCase {
         // decides whether the answer is a status or a JSON body.
         let body = try XCTUnwrap(one.body)
         let text = String(decoding: body, as: UTF8.self)
-        XCTAssertTrue(text.hasPrefix("{\"v\":3,"), "a lone envelope prints as the envelope itself")
+        XCTAssertTrue(text.hasPrefix("{\"v\":4,"), "a lone envelope prints as the envelope itself")
         let two = ApiRequest.send(to: pubB, envs: [env, env], push: false, cert: "cert")
-        XCTAssertTrue(String(decoding: two.body!, as: UTF8.self).hasPrefix("[{\"v\":3,"))
+        XCTAssertTrue(String(decoding: two.body!, as: UTF8.self).hasPrefix("[{\"v\":4,"))
         XCTAssertEqual(two.header(Cha7Header.push), "0")
     }
 

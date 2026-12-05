@@ -20,7 +20,11 @@ public enum Names {
     /// whitespace, at most 32 characters. Names come from a stranger's keyboard,
     /// so this is a filter and not a courtesy: a `\n` or a U+202E in a name has
     /// to be gone before it reaches the UI.
-    public static func cleanName(_ raw: String) -> String {
+    ///
+    /// `max` is the cap: 32 for a name that travels inside a payload, and 64
+    /// for the local name of a contact (the web's alias, whose field is 64
+    /// characters long).
+    public static func cleanName(_ raw: String, max: Int = maxNameChars) -> String {
         // NFC first: two spellings of one name should clean to one string.
         let normalized = Array(raw.precomposedStringWithCanonicalMapping.unicodeScalars)
 
@@ -47,7 +51,7 @@ public enum Names {
         while head < out.count && isJSWhitespace(out[head]) { head += 1 }
         var tail = out.count
         while tail > head && isJSWhitespace(out[tail - 1]) { tail -= 1 }
-        return String(String.UnicodeScalarView(out[head..<tail].prefix(maxNameChars)))
+        return String(String.UnicodeScalarView(out[head..<tail].prefix(max)))
     }
 
     /// A file name safe to show and to save under: no folders, no invisible

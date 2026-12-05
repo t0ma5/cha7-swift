@@ -46,14 +46,17 @@ struct OnceViewer: View {
             body_
             Text(foot)
                 .font(Cha7Type.note)
-                .foregroundStyle(Cha7Palette.muted)
+                .foregroundStyle(Color.white.opacity(0.7))
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
             replyRow
         }
         .padding(24)
         .frame(minWidth: 360, idealWidth: 560, minHeight: 280)
-        .background(Cha7Palette.panel)
+        // The web's overlay (OnceView.svelte:224): black, nearly opaque, and
+        // white words on it.
+        .background(Color.black.opacity(0.96))
+        .foregroundStyle(.white)
         .onExitCommand { dismiss() }
         .onAppear { stageMedia() }
         .onDisappear { teardown() }
@@ -73,8 +76,9 @@ struct OnceViewer: View {
                 .font(Cha7Type.bodyMedium)
                 .foregroundStyle(Cha7Palette.accent)
             Text(title)
-                .font(Cha7Type.heading)
-                .foregroundStyle(Cha7Palette.text)
+                .font(Cha7Type.smallTitle)
+                .tracking(-0.14)
+                .foregroundStyle(.white)
             Spacer(minLength: 16)
             Button(action: { dismiss() }) {
                 Image(systemName: "xmark")
@@ -263,20 +267,20 @@ struct OnceViewer: View {
                     .lineLimit(1...6)
                     .onSubmit(submitReply)
                     .accessibilityLabel("Reply sent as view once")
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(minHeight: Cha7Metrics.fieldHeight)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
                     .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                                .fill(Cha7Palette.panel2))
+                                .fill(Color.white.opacity(0.12)))
                     .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                             .strokeBorder(Cha7Palette.fieldBorder, lineWidth: 1))
+                             .strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
                 Button(action: submitReply) {
                     Image(systemName: "paperplane.fill")
                         .font(Cha7Type.bodyMedium)
                         .foregroundStyle(Cha7Palette.accentInk)
                         .frame(width: Cha7Metrics.fieldHeight, height: Cha7Metrics.fieldHeight)
                         .background(Cha7Palette.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                        .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Send reply as view once")

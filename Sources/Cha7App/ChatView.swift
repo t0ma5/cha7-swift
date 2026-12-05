@@ -9,8 +9,34 @@
 // `ComposerView`) and the body itself stays short — a `body` that SwiftUI
 // cannot type-check in one piece is a build error, not a style preference.
 
+import AppKit
 import SwiftUI
 import Cha7Core
+
+/// The layers the Escape key unwinds that are not the model's own state: the
+/// media preview (the open video player) is the only one.
+@MainActor
+final class Cha7Layers: ObservableObject {
+    static let shared = Cha7Layers()
+    /// A media preview is on screen.
+    @Published var mediaPreviewOpen = false
+}
+
+/// Where a day separator is on screen, so the chat window can float the day
+/// that is at the top of the log (the web's `floatday`).
+struct DaySeparatorMark: Equatable {
+    var ts: Double
+    /// The separator's top edge, in the log's own coordinate space: below
+    /// zero means it is scrolled past.
+    var y: CGFloat
+}
+
+struct DaySeparatorMarkKey: PreferenceKey {
+    static var defaultValue: [DaySeparatorMark] { [] }
+    static func reduce(value: inout [DaySeparatorMark], nextValue: () -> [DaySeparatorMark]) {
+        value.append(contentsOf: nextValue())
+    }
+}
 
 struct ChatView: View {
     @EnvironmentObject var model: AppModel
@@ -19,6 +45,31 @@ struct ChatView: View {
     /// Whether a file is being dragged over the chat (the web's
     /// `Drop a file to send`).
     @State private var dropping = false
+    /// The width of the log: the web caps a row at 85% of it.
+    @State private var logWidth: CGFloat = 0
+    /// The width of the window: the log's own inset reads it.
+    @Environment(\.cha7WindowWidth) private var windowWidth
+
+    /// Whether the log is at its bottom: a new message only pulls the view
+    /// down when the reader is already there (the web's `stick`).
+    @State private var atBottom = true
+    /// How many messages arrived while the reader was scrolled up.
+    @State private var unseen = 0
+    /// How many messages the log had the last time it changed.
+    @State private var seen = 0
+    /// An older page is being fetched.
+    @State private var loadingOlder = false
+    /// A newer page is being fetched.
+    @State private var loadingNewer = false
+    /// The loaded window leaves newer messages behind (the web's `hasNewer`).
+    @State private var hasNewer = false
+    /// The window is being changed by a page, not by a new message.
+    @State private var paging = false
+    /// The day of the separator at the top of the log.
+    @State private var floatDay: Double?
+    /// Bumped when the log must show its newest message: the chat opens
+    /// there, and the jump button goes there.
+    @State private var bottomTick = 0
 
     /// The contact of this chat (for the title, and for what may be said here).
     private var contact: Contact? {
@@ -29,12 +80,18 @@ struct ChatView: View {
         VStack(spacing: 0) {
             hairline
             notice
+            // The chat's pinned message, in a bar under the header.
+            pinnedBar
             // The search over this chat (the web's Ctrl/Cmd+F). It is over the
             // log, as in the web, and it takes the keyboard when it appears.
             if model.chatSearchVisible {
                 ChatSearchBar()
             }
             log
+            // The bar that says what was deleted here, and offers the way back.
+            if let ids = model.deletedForYou {
+                undoBar(ids)
+            }
             hairline
             // The banner the web client puts over the field while the box is
             // answering one message or rewriting one of mine, with the cross
@@ -49,18 +106,219 @@ struct ChatView: View {
         // The whole column is painted: what the log does not cover must not
         // show the window's own background (which is not the theme's).
         .background(Cha7Palette.bg)
-        .navigationTitle(contact?.displayName ?? peer)
-        .navigationSubtitle(contact.map { $0.pub } ?? "")
+        .navigationTitle(title)
+        .navigationSubtitle(subtitle)
+        // The selection mode's own buttons, in the window's toolbar.
+        .toolbar { selectionTools }
         .onAppear {
             // A quote picked in another chat belongs to that chat.
             model.draft.clear()
-            Task { await model.openChat(peer) }
+            seen = model.messages.count
+            Task {
+                await model.openChat(peer)
+                // The chat opens at its newest message.
+                bottomTick += 1
+            }
         }
         // The content of a view-once message that was just opened. It is in
         // memory and nowhere else, so it is a sheet of its own: closing it is
         // what makes it go.
         .sheet(item: $model.onceContent) { content in
             OnceViewer(content: content)
+        }
+    }
+
+    // ---------- the header ----------
+
+    /// The header's title. In selection mode it says what is picked (the
+    /// web's `selhead`).
+    private var title: String {
+        if model.selecting { return "\(model.selected.count) selected" }
+        return contact?.displayName ?? peer
+    }
+
+    /// The header's sub-line: the same, in the web's words (ChatView.svelte:
+    /// 2568-2572) — `only on your devices` for my own notes chat, `encrypted`
+    /// for a 1:1 contact.
+    private var subtitle: String {
+        if model.selecting { return "tap messages to pick more" }
+        return peer == model.myPub ? "only on your devices" : "encrypted"
+    }
+
+    /// The selection mode's three buttons: forward, copy, delete.
+    @ToolbarContentBuilder
+    private var selectionTools: some ToolbarContent {
+        if model.selecting {
+            ToolbarItemGroup(placement: .primaryAction) {
+                forwardPicked
+                copyPicked
+                deletePicked
+            }
+        }
+    }
+
+    /// Forward: the button opens the list of chats a copy could go to.
+    private var forwardPicked: some View {
+        Menu {
+            ForEach(forwardTargets) { chat in
+                Button(chat.displayName + (chat.status == .request ? " (request)" : "")) {
+                    let peer = chat.pub
+                    let rows = pickedMessages
+                    Task {
+                        for row in rows {
+                            await model.forward(row, to: peer)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "arrowshape.turn.up.right")
+        }
+        .help("Forward selected messages")
+        .disabled(model.selected.isEmpty)
+    }
+
+    /// Copy: the picked messages' text, on the pasteboard (the web's
+    /// `copyPicked`).
+    private var copyPicked: some View {
+        Button {
+            copyPickedText()
+        } label: {
+            Image(systemName: "doc.on.doc")
+        }
+        .help("Copy selected messages")
+        .disabled(model.selected.isEmpty)
+    }
+
+    /// Delete: the picked messages go from this device only, and the undo bar
+    /// says so (the web's `deletePicked`).
+    private var deletePicked: some View {
+        Button {
+            let ids = Array(model.selected)
+            model.endSelect()
+            model.deleteForMe(ids: ids)
+        } label: {
+            Image(systemName: "trash")
+        }
+        .help("Delete selected messages")
+        .disabled(model.selected.isEmpty)
+    }
+
+    /// The picked messages, in the order they are in the log.
+    private var pickedMessages: [Message] {
+        model.messages.filter { model.selected.contains($0.id) }
+    }
+
+    /// The chats a copy could go to. The open chat is not offered (it already
+    /// has the message), and the chats waiting for an answer are last.
+    private var forwardTargets: [Contact] {
+        let others = (model.chats + model.requests).filter { $0.pub != peer }
+        return others.filter { $0.status != .request } + others.filter { $0.status == .request }
+    }
+
+    /// The text of the picked messages, on the pasteboard.
+    private func copyPickedText() {
+        let text = pickedMessages
+            .filter { !$0.deleted && $0.once == nil && !$0.text.isEmpty }
+            .map(\.text)
+            .joined(separator: "\n\n")
+        guard !text.isEmpty else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(text, forType: .string)
+    }
+
+    // ---------- the pinned bar ----------
+
+    /// The chat's pinned message: a tap goes to it, the cross unpins it for
+    /// everyone in the chat (the web's `pinbar`).
+    @ViewBuilder
+    private var pinnedBar: some View {
+        if let pinned = model.pinnedMessage {
+            HStack(spacing: 8) {
+                Image(systemName: "pin.fill")
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+                Button {
+                    model.scroll(to: pinned.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Pinned message")
+                            .font(Cha7Type.note.weight(.semibold))
+                            .foregroundStyle(Cha7Palette.text)
+                        Text(pinnedText(pinned))
+                            .font(Cha7Type.note)
+                            .foregroundStyle(Cha7Palette.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Go to the pinned message")
+                Button {
+                    model.unpinMessage()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+                .buttonStyle(.plain)
+                .help("Unpin")
+                .accessibilityLabel("Unpin")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Cha7Palette.panel)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Cha7Palette.border).frame(height: 1)
+            }
+        }
+    }
+
+    /// The pinned message's one line (the web's `pinText`): its own preview,
+    /// and "Message" when it has none.
+    private func pinnedText(_ message: Message) -> String {
+        let text = Cha7Core.messagePreview(message)
+        return text.isEmpty ? "Message" : text
+    }
+
+    // ---------- the undo bar ----------
+
+    /// The bar under the log (the web's `undo`): what was deleted here, and
+    /// the way back.
+    private func undoBar(_ ids: [String]) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "trash")
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
+            Text(ids.count == 1 ? "Deleted for you" : "\(ids.count) messages deleted")
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.text)
+            Spacer(minLength: 0)
+            Button {
+                model.undoDeleteForMe()
+            } label: {
+                Text("Undo").cha7Button(.ghost)
+            }
+            .buttonStyle(.plain)
+            Button {
+                model.dismissDeletedForYou()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Cha7Palette.panel)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Cha7Palette.border).frame(height: 1)
         }
     }
 
@@ -77,9 +335,15 @@ struct ChatView: View {
     private var log: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: Cha7Metrics.gap) {
+                // The web's gap between the rows: 6 px (ChatView.svelte:4136).
+                LazyVStack(spacing: 6) {
                     // The older page, when the window is scrolled to the top.
-                    Color.clear.frame(height: 1).onAppear { model.loadOlder() }
+                    if hasOlder {
+                        pagingRow(title: "Earlier messages", loading: loadingOlder) {
+                            loadOlder()
+                        }
+                        .onAppear { loadOlder() }
+                    }
                     if model.messages.isEmpty {
                         EmptyLog(name: contact?.displayName)
                     }
@@ -87,30 +351,17 @@ struct ChatView: View {
                                          albumId: { model.albumId(for: $0) },
                                          breakAt: model.unreadFrom)
                     ForEach(rows, id: \.i) { row in
-                        let messages = Array(model.messages[row.i..<(row.i + row.n)])
-                        let first = messages[0]
-                        // A day separator always starts a new row; an album
-                        // never crosses one (the same-day rule in the grouping).
-                        if row.i > 0, !ChatView.sameDay(model.messages[row.i - 1].ts, first.ts) {
-                            DaySeparator(ts: first.ts)
-                        }
-                        if first.id == model.unreadFrom {
-                            UnreadSeparator()
-                        }
-                        if row.n > 1 {
-                            // An album: the photos of one pick, as one grid.
-                            AlbumGrid(messages: messages, mineName: model.myName,
-                                      mediaFolder: model.mediaFolder)
-                                .id(messages.last!.id)
-                        } else {
-                            MessageBubble(message: first, mineName: model.myName,
-                                          mediaFolder: model.mediaFolder)
-                                .id(first.id)
+                        logRow(row)
+                    }
+                    // The newer page, when the window is not at the newest.
+                    if hasNewer {
+                        pagingRow(title: "Later messages", loading: loadingNewer) {
+                            loadNewer()
                         }
                     }
                 }
-                .padding(.horizontal, Cha7Metrics.inset)
-                .padding(.vertical, Cha7Metrics.gap)
+                .padding(.horizontal, logInset)
+                .padding(.vertical, 4)
                 // While a file is over the chat, the web says what will happen.
                 .overlay {
                     if dropping {
@@ -126,7 +377,59 @@ struct ChatView: View {
                     }
                 }
             }
-            .onChange(of: model.messages.count) { _, _ in
+            // The one floating day label: the day of the separator at the top.
+            .overlay(alignment: .top) {
+                if let day = floatDay {
+                    Text(Cha7Day.label(day))
+                        .font(Cha7Type.time.weight(.medium))
+                        .foregroundStyle(Cha7Palette.muted)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Cha7Palette.panel))
+                        .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+                        .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
+                        .padding(.top, 6)
+                        .accessibilityHidden(true)
+                }
+            }
+            // The jump button: what arrived while the reader was scrolled up.
+            .overlay(alignment: .bottomTrailing) {
+                if !atBottom && !model.messages.isEmpty {
+                    jumpButton(proxy)
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 12)
+                }
+            }
+            .onChange(of: model.messages.count) { _, count in
+                let added = count - seen
+                seen = count
+                if paging {
+                    // A page is not new news.
+                    paging = false
+                    refreshNewer()
+                    return
+                }
+                guard added > 0 else { return }
+                if atBottom {
+                    if let last = model.messages.last {
+                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    }
+                } else {
+                    // The reader is scrolled up: the log stays where it is and
+                    // the button says how much arrived.
+                    unseen += added
+                }
+                refreshNewer()
+            }
+            // Where the log is: near the bottom, or not.
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.containerSize.height
+                    >= geometry.contentSize.height - 80
+            } action: { _, near in
+                atBottom = near
+            }
+            // The chat opens at its newest message.
+            .onChange(of: bottomTick) { _, _ in
                 if let last = model.messages.last {
                     withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
@@ -149,12 +452,153 @@ struct ChatView: View {
             // stares at. Without it the messages sit on whatever the split view
             // left showing — the same failure the app's own picture caught.
             .background(Cha7Palette.bg)
+            // The log's own width: a bubble is at most 85% of it (the web's
+            // `max-width: min(85%, 620px)`).
+            .background(GeometryReader { geo in
+                Color.clear
+                    .onAppear { logWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, width in logWidth = width }
+            })
+            // The day separators say where they are, so the floating label can
+            // mirror the one at the top.
+            .coordinateSpace(name: "log")
+            .onPreferenceChange(DaySeparatorMarkKey.self) { marks in
+                floatDay = marks.filter { $0.y <= 0 }.max(by: { $0.y < $1.y })?.ts
+            }
             // A file dragged over the chat is taken, exactly as if it had been
             // picked (the web's `Drop a file to send`).
             .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
                 loadDropped(providers)
             }
         }
+    }
+
+    /// One paging row (the web's `older`): the name of the page, and
+    /// `Loading…` while it is being fetched.
+    private func pagingRow(title: String, loading: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+        } label: {
+            Text(loading ? "Loading…" : title)
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.muted)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Cha7Palette.panel))
+                .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(title)
+    }
+
+    /// Whether there are older messages to fetch: the page that opened the
+    /// chat holds 200 rows, and a full page may have more behind it.
+    private var hasOlder: Bool {
+        model.messages.count >= 200
+    }
+
+    /// The older page.
+    private func loadOlder() {
+        guard !loadingOlder else { return }
+        loadingOlder = true
+        paging = true
+        Task { @MainActor in
+            // A turn of the run loop, so the row says "Loading…" before the
+            // page lands.
+            try? await Task.sleep(for: .milliseconds(40))
+            model.loadOlder()
+            loadingOlder = false
+        }
+    }
+
+    /// The newer page: what the loaded window leaves behind.
+    private func loadNewer() {
+        guard !loadingNewer, let store = model.store, let open = model.openPeer,
+              let last = model.messages.last else { return }
+        loadingNewer = true
+        paging = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(40))
+            let cursor = ChatCursor(ts: last.ts, id: last.id)
+            if let page = try? store.listMessagesNewerThan(peer: open, cursor: cursor, limit: 100),
+               !page.isEmpty {
+                model.messages = model.messages + page
+            }
+            loadingNewer = false
+            refreshNewer()
+        }
+    }
+
+    /// Whether the loaded window reaches the newest message (the web's
+    /// `hasNewer`, read from the store).
+    private func refreshNewer() {
+        guard let store = model.store, let open = model.openPeer else {
+            hasNewer = false
+            return
+        }
+        let newest = (try? store.listMessages(peer: open, limit: 1))?.first
+        hasNewer = newest.map { $0.id != model.messages.last?.id } ?? false
+    }
+
+    /// The jump button (the web's `jump`): how much arrived while the reader
+    /// was scrolled up, and the way to the bottom.
+    private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            unseen = 0
+            if let last = model.messages.last {
+                withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down")
+                Text(unseen > 0 ? "\(unseen) new" : "Latest")
+            }
+            .font(Cha7Type.smallMedium)
+            .foregroundStyle(unseen > 0 ? Cha7Palette.accentInk : Cha7Palette.text)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Capsule().fill(unseen > 0 ? Cha7Palette.accent : Cha7Palette.panel))
+            .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// One row of the log: the lines that go above it, and the message (or
+    /// the album) itself.
+    @ViewBuilder
+    private func logRow(_ row: AlbumRow) -> some View {
+        let messages = Array(model.messages[row.i..<(row.i + row.n)])
+        let first = messages[0]
+        // A day separator always starts a new row; an album never crosses one
+        // (the same-day rule in the grouping).
+        if row.i > 0, !ChatView.sameDay(model.messages[row.i - 1].ts, first.ts) {
+            DaySeparator(ts: first.ts)
+        }
+        if first.id == model.unreadFrom {
+            UnreadSeparator()
+        }
+        let spot = place(in: row)
+        // The time line belongs to the last bubble of a run.
+        let last = spot.run == .last || spot.run == .alone
+        Group {
+            if row.n > 1 {
+                // An album: the photos of one pick, as one grid.
+                AlbumGrid(messages: messages, mineName: model.myName,
+                          mediaFolder: model.mediaFolder,
+                          logWidth: logWidth, run: spot.run, isLastOfRun: last)
+                    .id(messages.last!.id)
+            } else {
+                MessageBubble(message: first, mineName: model.myName,
+                              mediaFolder: model.mediaFolder,
+                              logWidth: logWidth, run: spot.run, isLastOfRun: last)
+                    .id(first.id)
+            }
+        }
+        // A row that continues the run above it sits closer: the web's
+        // `li.msg.g-cont { margin-top: -4px }`.
+        .padding(.top, spot.continued ? -4 : 0)
     }
 
     // ---------- the note over the log ----------
@@ -189,7 +633,7 @@ struct ChatView: View {
                 // A blocked chat still shows its messages; the composer is the
                 // part that goes quiet (its box says why).
                 HStack(spacing: Cha7Metrics.gap) {
-                    Text("Blocked.")
+                    Text("Blocked. Their messages are dropped.")
                     Spacer()
                     Button { Task { await model.unblockContact(pub: peer) } } label: {
                         Text("Unblock").cha7Button(.ghost)
@@ -198,16 +642,8 @@ struct ChatView: View {
                 }
                 .cha7Note()
             }
-            if !model.online {
-                // The web's status line: a quiet line, not a card.
-                Text("Waiting for connection")
-                    .font(Cha7Type.note)
-                    .foregroundStyle(Cha7Palette.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-            }
         }
-        .padding(.horizontal, Cha7Metrics.inset)
+        .padding(.horizontal, logInset)
         .padding(.vertical, Cha7Metrics.gap)
     }
 
@@ -226,6 +662,40 @@ struct ChatView: View {
         return true
     }
 
+    /// The web's `--pane-x`: 12 px, and 24 px once the window is 880 pt
+    /// wide (Home.svelte:1366, a media query on the viewport).
+    private var logInset: CGFloat {
+        windowWidth >= 880 ? 24 : 12
+    }
+
+    /// Where a row sits in its run of messages from one side (the web's
+    /// `startsRun` / `endsRun`, in lib/group.ts).
+    private func place(in row: AlbumRow) -> RunSpot {
+        let list = model.messages
+        let first = row.i == 0 || !ChatView.sameRun(list[row.i - 1], list[row.i])
+        let lastIndex = row.i + row.n - 1
+        let last = lastIndex == list.count - 1 || !ChatView.sameRun(list[lastIndex], list[lastIndex + 1])
+        let run: BubbleRun
+        if first && last { run = .alone }
+        else if first { run = .first }
+        else if last { run = .last }
+        else { run = .middle }
+        return RunSpot(run: run, continued: !first)
+    }
+
+    /// Does the second message continue the run the first one started? The
+    /// web's rule (lib/group.ts): the same side, none of them deleted, within
+    /// three minutes, on the same day, and the same author in a group.
+    static func sameRun(_ a: Message, _ b: Message) -> Bool {
+        guard a.out == b.out, !a.deleted, !b.deleted else { return false }
+        // A line about the group is not part of a run.
+        guard a.isBubble, b.isBubble else { return false }
+        if (a.sender ?? "") != (b.sender ?? "") { return false }
+        let gap = b.ts - a.ts
+        guard gap >= 0, gap <= 3 * 60_000 else { return false }
+        return sameDay(a.ts, b.ts)
+    }
+
     /// Whether two messages are of the same day (the calendar's day, not the
     /// clock's: a message at 23:50 and one at 00:10 are of different days).
     static func sameDay(_ a: Double, _ b: Double) -> Bool {
@@ -233,6 +703,13 @@ struct ChatView: View {
         return calendar.isDate(calendar.startOfDay(for: Date(timeIntervalSince1970: a / 1000)),
                               inSameDayAs: Date(timeIntervalSince1970: b / 1000))
     }
+}
+
+/// Where a row sits in its run: the bubble's corners, and whether it sits
+/// closer to the row above it.
+struct RunSpot {
+    var run: BubbleRun
+    var continued: Bool
 }
 
 /// A chat with nothing in it: the web client's words, which say what to do.
@@ -254,12 +731,23 @@ struct DaySeparator: View {
     let ts: Double
 
     var body: some View {
-        Text(Date(timeIntervalSince1970: ts / 1000).formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
-            .font(Cha7Type.note)
+        Text(Cha7Day.label(ts))
+            .font(Cha7Type.time.weight(.medium))
             .foregroundStyle(Cha7Palette.muted)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Cha7Palette.panel))
+            .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            // Where the separator is, so the chat window can float the day
+            // that is at the top of the log.
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: DaySeparatorMarkKey.self,
+                                       value: [DaySeparatorMark(ts: ts,
+                                                                y: geo.frame(in: .named("log")).minY)])
+            })
     }
 }
 
@@ -269,14 +757,12 @@ struct UnreadSeparator: View {
         HStack {
             Spacer()
             Text("Unread messages")
-                .font(Cha7Type.note)
+                .font(Cha7Type.section)
                 .foregroundStyle(Cha7Palette.accent)
-                .padding(.horizontal, Cha7Metrics.gap)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 2)
-                .background(Cha7Palette.panel)
-                .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
-                    .strokeBorder(Cha7Palette.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous))
+                .background(Capsule().fill(Cha7Palette.panel))
+                .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
             Spacer()
         }
         .frame(maxWidth: .infinity)

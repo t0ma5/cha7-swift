@@ -302,7 +302,7 @@ public struct NoKeyWait: Sendable {
     public static let maxMs: Double = 6 * 3_600_000
     static let tableCap = 2000
 
-    struct Entry { var untilMs: Double; var waitMs: Double }
+    struct Entry { var untilMs: Double; var waitMs: Double; var old: Bool }
     var entries: [String: Entry] = [:]
 
     public init() {}
@@ -313,15 +313,25 @@ public struct NoKeyWait: Sendable {
         return e.untilMs > nowMs
     }
 
+    /// The error to hand a caller whose lookup is still cooling, or nil when
+    /// it is not (the lookup goes out). `old`: the record they published is
+    /// from before hybrid sealing, so the sender is told to wait for their
+    /// update and not merely for a key.
+    public func pendingError(_ to: String, nowMs: Double) -> SendError? {
+        guard let e = entries[to], e.untilMs > nowMs else { return nil }
+        return e.old ? .needsUpdate : .noKey
+    }
+
     /// A lookup just failed for `to` at wall-clock `nowMs`: start (or
     /// double) its cooldown, and return the error to hand the caller — which
-    /// is always the retryable no-key one: the message belongs to the outbox.
+    /// is always a retryable one (the message belongs to the outbox): no key
+    /// yet, or `old` — keys from before hybrid sealing.
     @discardableResult
-    public mutating func noteMiss(_ to: String, nowMs: Double) -> SendError {
+    public mutating func noteMiss(_ to: String, nowMs: Double, old: Bool = false) -> SendError {
         let wait = min(Self.maxMs, (entries[to]?.waitMs ?? Self.firstWaitMs / 2) * 2)
         if entries.count > Self.tableCap { entries.removeAll() }
-        entries[to] = Entry(untilMs: nowMs + wait, waitMs: wait)
-        return .noKey
+        entries[to] = Entry(untilMs: nowMs + wait, waitMs: wait, old: old)
+        return old ? .needsUpdate : .noKey
     }
 
     /// The current wait for `to` (0 when never missed): the doubling ladder,

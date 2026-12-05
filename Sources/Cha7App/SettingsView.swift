@@ -1,10 +1,13 @@
 // Settings: the account, the server, and the app's life.
 //
-// The web client's Settings is a pane with six tabs, and most of them are about
-// things the browser owns — push, storage, the PWA install, the admin's server
-// knobs. What a person actually needs on a Mac is the short version of two of
-// them: which account is this (my name, my key, when it was made, how to stop
-// being it) and which server does it live on. Those are the two sections here.
+// The web client's Settings is a pane of cards (Home.svelte:1460): each group
+// is a name in capitals over a bordered card, and the card holds the rows.
+// This is the same thing, drawn with SwiftUI: the macOS grouped `Form` is not
+// it, and a card is the web's own shape.
+//
+// What a Mac person actually needs is the short version of two of the web's
+// tabs: which account is this (my name, my key, when it was made, how to stop
+// being it) and which server does it live on. Those are the two groups here.
 //
 // The rest of the file is the wiring the window cannot do by itself. The batch
 // planner decides read-vs-unread from two facts the browser reads off the page —
@@ -19,6 +22,7 @@
 
 import AppKit
 import SwiftUI
+import UserNotifications
 import Cha7Core
 
 struct SettingsView: View {
@@ -48,34 +52,76 @@ struct SettingsView: View {
     @State private var lockBusy = false
     @State private var lockError = ""
     @State private var lockDone = ""
+    /// What the system said about the notifications, when it refused them.
+    @State private var notifyNote: String?
 
     var body: some View {
-        Form {
-            accountSection
-            backupSection
-            lockSection
-            storageSection
-            usageSection
-            serverSection
-            deviceSection
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                group("Account") { accountSection }
+                group("Backup") { BackupSection() }
+                group("Notifications") { notificationsSection }
+                group("Privacy") { privacySection }
+                group("App lock") { lockSection }
+                group("Storage") { StorageView() }
+                group("Usage") { UsageView() }
+                group("Server") { serverSection }
+                group("This device") { deviceSection }
+            }
+            .padding(16)
         }
-        .formStyle(.grouped)
         .background(Cha7Palette.bg)
         // The sheet is the size of its content, up to a window that fits the
-        // screen: the Form scrolls when there is more than that.
+        // screen: the cards scroll when there is more than that.
         .frame(minWidth: 460, idealWidth: 520, minHeight: 520, maxHeight: 900)
         .task { await load() }
+    }
+
+    // ---------- the cards ----------
+
+    /// One group: the web's `.group` (Home.svelte:1460) — a name in capitals
+    /// over a bordered card, with the card's own rows 16 px apart.
+    private func group<C: View>(_ title: String,
+                                @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title)
+                .font(Cha7Type.cardTitle)
+                .tracking(0.69)
+                .textCase(.uppercase)
+                .foregroundStyle(Cha7Palette.muted)
+                .padding(.horizontal, 6)
+            VStack(alignment: .leading, spacing: 16) {
+                content()
+            }
+            .padding(.top, 12)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 14)
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .strokeBorder(Cha7Palette.border, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+        }
+    }
+
+    /// A row of a card: the name on the left, the value on the right.
+    private func row<C: View>(_ title: String,
+                              @ViewBuilder _ content: () -> C) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(title)
+                .font(Cha7Type.body)
+                .foregroundStyle(Cha7Palette.text)
+            Spacer(minLength: 8)
+            content()
+        }
     }
 
     // ---------- the account ----------
 
     private var accountSection: some View {
-        Section {
-            LabeledContent("Name") {
+        VStack(alignment: .leading, spacing: 16) {
+            row("Name") {
                 HStack(spacing: 8) {
                     TextField(name.isEmpty ? "Your name" : "", text: $name)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(height: Cha7Metrics.fieldHeight)
+                        .cha7Field()
                         .frame(maxWidth: 220, alignment: .leading)
                         .disabled(account.forgotten)
                         .onSubmit { saveName() }
@@ -87,25 +133,21 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .disabled(account.forgotten)
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             copyRow("This device's key", model.myPub, mono: true)
             copyRow("My contact link", contactLink, mono: true)
-            LabeledContent("Made") {
+            row("Made") {
                 Text(when(account.createdMs))
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.muted)
             }
             if let backup = account.backedUpAtMs {
-                LabeledContent("Last backup") {
+                row("Last backup") {
                     Text(when(backup))
                         .font(Cha7Type.small)
                         .foregroundStyle(Cha7Palette.muted)
                 }
             }
-        } header: {
-            Text("Account").font(Cha7Type.heading).foregroundStyle(Cha7Palette.text)
-        } footer: {
             notes("The name is what other people see, on their screen. It is kept to \(Names.maxNameChars) characters with no line breaks and it travels inside every message, so a name the protocol cannot say is refused here rather than in someone's chat.",
                   nameNote)
         }
@@ -118,32 +160,99 @@ struct SettingsView: View {
         return "\(model.origin)/#\(ContactLink.contactFragment(pub: model.myPub, name: model.myName))"
     }
 
-    // ---------- backup ----------
+    // ---------- the notifications ----------
 
-    private var backupSection: some View {
-        BackupSection()
+    /// The web's Notifications card: the two switches, and what they say.
+    ///
+    /// Turning the first one on asks the system for the permission first: a
+    /// pop-up cha7 is not allowed to show is no pop-up at all, so the switch
+    /// goes back where it was and the card says why.
+    private var notificationsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            row("Pop-ups while the app is open in the background") {
+                Cha7Switch(isOn: notifyOn)
+            }
+            row("Show message text in notifications") {
+                Cha7Switch(isOn: $model.notifyPreview)
+                    .disabled(!model.notifyEnabled)
+            }
+            notes("Works while cha7 is open (also minimized). When the app is fully closed, nothing arrives until you open it. Text preview is off by default because notifications show on the lock screen.",
+                  notifyNote)
+        }
     }
 
-    // ---------- usage today ----------
+    /// The notifications switch: turning it on asks the system, and a refusal
+    /// puts it back where it was.
+    private var notifyOn: Binding<Bool> {
+        Binding(get: { model.notifyEnabled },
+                set: { want in
+                    notifyNote = nil
+                    guard want else {
+                        model.notifyEnabled = false
+                        return
+                    }
+                    Task {
+                        if await askForNotifications() {
+                            model.notifyEnabled = true
+                        } else {
+                            model.notifyEnabled = false
+                            notifyNote = "Notifications are blocked for cha7 in System Settings. Allow them there, then try again."
+                        }
+                    }
+                })
+    }
 
-    /// This server's own usage numbers: this account's use against the
-    /// Free plan's limits, and this instance's own numbers. It fetches when
-    /// the window opens, and the Refresh button asks again.
-    private var usageSection: some View {
-        Section {
-            UsageView()
+    /// The system's answer: may cha7 show a pop-up?
+    private func askForNotifications() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return true
+        case .denied:
+            return false
+        case .notDetermined:
+            do {
+                return try await center.requestAuthorization(options: [.alert, .sound, .badge])
+            } catch {
+                return false
+            }
+        @unknown default:
+            return false
+        }
+    }
+
+    // ---------- the privacy ----------
+
+    /// The web's Privacy card: the three switches that are this device's own.
+    private var privacySection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            row("Blur photos") {
+                Cha7Switch(isOn: $model.blurPhotos)
+            }
+            notes("On: photos in chats stay blurred until you tap one, so nobody sees them over your shoulder. Kept on this device.",
+                  nil)
+            row("Send read receipts") {
+                Cha7Switch(isOn: $model.readReceipts)
+            }
+            notes("Off: contacts see your messages as delivered, never as read, and you don't see when they read yours either. Kept on this device.",
+                  nil)
+            row("Hide message previews in the chat list") {
+                Cha7Switch(isOn: $model.hidePreviews)
+            }
+            notes("On: the chat list shows names, \u{201C}New message\u{201D} and unread counts only: no text, no \u{201C}Photo\u{201D}, no file names. Kept on this device.",
+                  nil)
         }
     }
 
     // ---------- the server ----------
 
     private var serverSection: some View {
-        Section {
-            LabeledContent("Address") {
+        VStack(alignment: .leading, spacing: 16) {
+            row("Address") {
                 HStack(spacing: 8) {
                     TextField(server.isEmpty ? "https://…" : "", text: $server)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(height: Cha7Metrics.fieldHeight)
+                        .cha7Field()
                         .frame(maxWidth: 220, alignment: .leading)
                         .onSubmit { saveServer() }
                     Button(action: saveServer) {
@@ -153,21 +262,19 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            LabeledContent("Status") {
+            row("Status") {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(model.online ? Cha7Palette.accent : Cha7Palette.muted)
-                        .frame(width: 7, height: 7)
+                        .fill(model.online ? Cha7Palette.accent : Cha7Palette.danger)
+                        .frame(width: 8, height: 8)
+                        .shadow(color: model.online ? Cha7Palette.accent.opacity(0.25) : .clear,
+                                radius: 3)
                     Text(model.statusText)
                         .font(Cha7Type.small)
                         .foregroundStyle(Cha7Palette.muted)
                 }
             }
-        } header: {
-            Text("Server").font(Cha7Type.heading).foregroundStyle(Cha7Palette.text)
-        } footer: {
             notes("The web client never asks for this: a page is served from the server it talks to. cha7 starts again before a new address is used — the connection signs its proof over the address, so a new one is another server and not a redirect.",
                   serverNote)
         }
@@ -176,11 +283,12 @@ struct SettingsView: View {
     // ---------- this device ----------
 
     private var deviceSection: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 16) {
             copyRow("Device id", account.deviceId, mono: true)
             HStack(spacing: 8) {
                 Text("Forget this device")
-                    .font(Cha7Type.bodyMedium)
+                    .font(Cha7Type.body)
+                    .foregroundStyle(Cha7Palette.text)
                 Spacer(minLength: 0)
                 if confirmForget {
                     Text("Keys and chats, gone from this Mac.")
@@ -208,10 +316,7 @@ struct SettingsView: View {
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.muted)
             }
-        } header: {
-            Text("This device").font(Cha7Type.heading).foregroundStyle(Cha7Palette.text)
-        } footer: {
-            notes("The chats go with the keys: every message on disk was sealed to this device, so without its key the chat can never be opened again. What is missing is the server's half — the web tells it (the `unlink` frame) and the server stops keeping messages for a forgotten device. That is not wired here yet, so until it is, the server keeps this device on the account and stores what arrives for it.",
+            notes("The chats go with the keys: every message on disk was sealed to this device, so without its key the chat can never be opened again. The server is told too (the `unlink` frame), and from then on it stops keeping messages for a forgotten device.",
                   nil)
         }
     }
@@ -219,10 +324,10 @@ struct SettingsView: View {
     // ---------- the lock ----------
 
     /// The web's LockSettings: turn the lock on with a PIN, lock now, the
-    /// auto-lock choice, change or remove the PIN. No biometric unlock,
-    /// no panic PIN: those are not wired in this port yet.
+    /// auto-lock choice, change or remove the PIN, and the panic PIN. No
+    /// biometric unlock: that one is not wired in this port yet.
     private var lockSection: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 16) {
             if let rec = model.lockRecord {
                 lockOnView(rec)
             } else {
@@ -234,10 +339,8 @@ struct SettingsView: View {
             if !lockDone.isEmpty {
                 Text(lockDone).font(Cha7Type.small).foregroundStyle(Cha7Palette.muted)
             }
-        } header: {
-            Text("App lock").font(Cha7Type.heading).foregroundStyle(Cha7Palette.text)
-        } footer: {
-            notes("With the lock on, cha7 asks for a PIN when it is opened — and when it is in the background for as long as you choose. The PIN is not stored: only its proof, derived the same way the web client derives it.", nil)
+            notes("With the lock on, cha7 asks for a PIN when it is opened — and when it is in the background for as long as you choose. The PIN is not stored: only its proof, derived the same way the web client derives it.",
+                  nil)
         }
     }
 
@@ -248,7 +351,7 @@ struct SettingsView: View {
                 .font(Cha7Type.small)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
-            pinFields
+            pinFields()
             HStack(spacing: 8) {
                 Button(action: turnOn) {
                     Text(lockBusy ? "Turning on…" : "Turn on the lock")
@@ -293,13 +396,41 @@ struct SettingsView: View {
             }
             switch lockForm {
             case "pin":
-                pinFields
+                pinFields()
                 HStack(spacing: 8) {
                     Button(action: changePin) {
                         Text(lockBusy ? "Changing…" : "Change PIN").cha7Button(.ghost)
                     }
                     .buttonStyle(.plain)
                     .disabled(lockBusy || lockPin1.isEmpty || lockPin2.isEmpty)
+                    Button(action: { lockForm = nil }) {
+                        Text("Cancel").cha7Button(.ghost)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(lockBusy)
+                }
+            case "panic":
+                // The web's panic PIN: a second PIN for an emergency, typed on
+                // the lock screen, that wipes this device at once.
+                Text("A second PIN for an emergency. Typed on the lock screen, it deletes everything cha7 keeps on this device, at once and without asking, and the server forgets this device. The screen then looks like a new install. It must differ from your PIN. Other devices of yours and a backup file are not touched.")
+                    .font(Cha7Type.small)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.muted)
+                pinFields(first: "Panic PIN", second: "Panic PIN confirmation")
+                HStack(spacing: 8) {
+                    Button(action: setPanic) {
+                        Text(lockBusy ? "Saving…" : (model.hasPanicPin ? "Change panic PIN" : "Set panic PIN"))
+                            .cha7Button(.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(lockBusy || lockPin1.isEmpty || lockPin2.isEmpty)
+                    if model.hasPanicPin {
+                        Button(role: .destructive, action: removePanic) {
+                            Text(lockBusy ? "Removing…" : "Remove panic PIN").cha7Button(.danger)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(lockBusy)
+                    }
                     Button(action: { lockForm = nil }) {
                         Text("Cancel").cha7Button(.ghost)
                     }
@@ -335,30 +466,34 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(lockBusy)
+                    Button(action: { lockForm = "panic"; resetLockForm() }) {
+                        Text(model.hasPanicPin ? "Change Panic PIN" : "Add Panic PIN").cha7Button(.ghost)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(lockBusy)
                 }
             }
         }
     }
 
-    private var pinFields: some View {
+    private func pinFields(first: String = "PIN",
+                             second: String = "PIN confirmation") -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("PIN")
+                Text(first)
                     .font(Cha7Type.note)
                     .foregroundStyle(Cha7Palette.muted)
                 SecureField("Required", text: $lockPin1)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(height: Cha7Metrics.fieldHeight)
+                    .cha7Field(monospaced: true)
                     .disabled(lockBusy)
                     .onSubmit { changePin() }
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("PIN confirmation")
+                Text(second)
                     .font(Cha7Type.note)
                     .foregroundStyle(Cha7Palette.muted)
                 SecureField("Required", text: $lockPin2)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(height: Cha7Metrics.fieldHeight)
+                    .cha7Field(monospaced: true)
                     .disabled(lockBusy)
                     .onSubmit { changePin() }
             }
@@ -397,6 +532,47 @@ struct SettingsView: View {
         runLockAction({ await model.removeLock(); return nil }, success: "The lock is off.")
     }
 
+    /// The panic PIN is set or changed. The model answers with the reason it
+    /// was refused for, or with nothing when it was taken.
+    private func setPanic() {
+        guard lockPin1 == lockPin2 else {
+            lockError = "The two PINs don't match."
+            return
+        }
+        lockBusy = true
+        lockError = ""
+        lockDone = ""
+        Task {
+            let refusal = await model.setPanicPin(lockPin1)
+            lockBusy = false
+            if let refusal {
+                lockError = refusal
+                return
+            }
+            lockDone = "The panic PIN is set."
+            lockForm = nil
+            resetLockForm()
+        }
+    }
+
+    /// The panic PIN is taken away.
+    private func removePanic() {
+        lockBusy = true
+        lockError = ""
+        lockDone = ""
+        Task {
+            let refusal = await model.removePanicPin()
+            lockBusy = false
+            if let refusal {
+                lockError = refusal
+                return
+            }
+            lockDone = "The panic PIN is removed."
+            lockForm = nil
+            resetLockForm()
+        }
+    }
+
     private func lockNow() {
         model.lockNow()
     }
@@ -429,23 +605,13 @@ struct SettingsView: View {
         }
     }
 
-    // ---------- storage ----------
-
-    private var storageSection: some View {
-        Section {
-            StorageView()
-        } header: {
-            Text("Storage").font(Cha7Type.heading).foregroundStyle(Cha7Palette.text)
-        }
-    }
-
     // ---------- the parts ----------
 
     /// A machine's string, with a Copy: the key, the link, the device id. A
     /// person needs to be able to select them (they are the things support
     /// asks for), so they are selectable text, not a label.
     private func copyRow(_ title: String, _ value: String, mono: Bool = false) -> some View {
-        LabeledContent(title) {
+        row(title) {
             HStack(spacing: 8) {
                 Text(value.isEmpty ? "—" : value)
                     .font(mono ? Cha7Type.small.monospaced() : Cha7Type.small)
@@ -462,16 +628,11 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
                 .disabled(value.isEmpty)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
-    /// The footer of a section: the line that explains the rule, then whatever
-    /// the last Save said when it refused.
-    ///
-    /// Leading, across the whole width: a `Form` hands a trailing edge to
-    /// whatever is not a row, and three lines of right-aligned prose are three
-    /// lines whose left edges do not line up — the one thing a paragraph needs.
+    /// The note under a card's rows: the line that explains the rule, then
+    /// whatever the last Save said when it refused.
     @ViewBuilder private func notes(_ text: String, _ refused: String?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(text)
@@ -593,11 +754,11 @@ private struct Cha7LifecycleModifier: ViewModifier {
     }
 }
 
-/// The settings, and ⌘, to reach them.
+/// The settings, and ⌘,, to reach them.
 ///
 /// A sheet, because the app's scenes are not this file's to edit: a
 /// `Settings { SettingsView() }` scene in `Cha7App.swift` does the same job with
-/// macOS's own window and its own ⌘,, and then this modifier is only the
+/// macOS's own window and its own ⌘,,, and then this modifier is only the
 /// button's target.
 private struct Cha7SettingsModifier: ViewModifier {
     @EnvironmentObject private var model: AppModel

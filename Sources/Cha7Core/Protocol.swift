@@ -106,9 +106,35 @@ public enum Cha7Protocol {
 
     /// Envelopes dated further in the future than this are rejected.
     public static let maxFutureMs: Double = 10 * 60 * 1000
-    /// v3: sealed with a one-time key of the sender to a rotating key of the
-    /// recipient. v2 (one static key per pair) and v1 (plaintext) are rejected.
-    public static let protocolVersion = 3
+    /// v4: hybrid. Sealed with a one-time X25519 key of the sender and an
+    /// ML-KEM-768 encapsulation, both to the recipient's rotating keys of the
+    /// epoch: an envelope recorded today stays shut for a quantum computer too.
+    /// v3 (X25519 only) is still OPENED while the legacy window is open and is
+    /// never sent; v2 (one static key per pair) and v1 (plaintext) are rejected.
+    public static let protocolVersion = 4
+
+    /// An ML-KEM-768 public key, base64url characters (1184 bytes).
+    public static let mkeyChars = 1579
+    /// An ML-KEM-768 ciphertext, base64url characters (1088 bytes).
+    public static let mctChars = 1451
+
+    /// The day the v4 update went out (UTC): 2026-12-10.
+    public static let legacyCutoffMs: Double = {
+        var parts = DateComponents()
+        parts.year = 2026
+        parts.month = 12
+        parts.day = 10
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar.date(from: parts)!.timeIntervalSince1970 * 1000
+    }()
+    /// How long after it a v3 envelope that was already waiting is still opened.
+    public static let legacyWindowMs: Double = 7 * 24 * 60 * 60 * 1000
+    /// After this, a v3 envelope is junk like any other old version.
+    public static var legacyEndMs: Double { legacyCutoffMs + legacyWindowMs }
+    /// The biggest frame an app sends: an `rkeys` frame of up to 64 records of
+    /// 1.75 KB, the ML-KEM key being most of it (the worker's cap).
+    public static let maxWsFrameChars = 128 * 1024
 
     /// Allowed clock skew for auth tokens.
     public static let authSkewMs: Double = 2 * 60 * 1000
@@ -247,6 +273,10 @@ enum FieldPattern {
     static func isPubkey(_ s: String) -> Bool { matches(s, base64Len: 43) }
     /// An X25519 public key: the same 43 characters, a different key.
     static func isXKey(_ s: String) -> Bool { matches(s, base64Len: 43) }
+    /// An ML-KEM-768 public key: 1184 bytes as base64url (1579 chars).
+    static func isMKey(_ s: String) -> Bool { matches(s, base64Len: Cha7Protocol.mkeyChars) }
+    /// An ML-KEM-768 ciphertext: 1088 bytes as base64url (1451 chars).
+    static func isMCt(_ s: String) -> Bool { matches(s, base64Len: Cha7Protocol.mctChars) }
     /// The message id / group id / blob id / nonce / device id form: 22 chars.
     static func isMsgId(_ s: String) -> Bool { matches(s, base64Len: 22) }
     /// An Ed25519 signature: 86 chars.

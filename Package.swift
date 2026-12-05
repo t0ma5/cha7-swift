@@ -1,4 +1,4 @@
-// swift-tools-version:6.0
+// swift-tools-version:6.2
 // Cha7Core: the protocol and the crypto of cha7, native and dependency-free.
 //
 // Everything that has to be byte-exact with the web client is here, and nothing
@@ -8,13 +8,16 @@
 // instead of a message that silently fails to decrypt.
 //
 // CryptoKit gives us Ed25519, X25519, ChaCha20-Poly1305 (12-byte nonce),
-// HKDF/HMAC/SHA. It does NOT give us XChaCha20-Poly1305 (cha7's only AEAD),
+// HKDF/HMAC/SHA and, since macOS 26, ML-KEM-768 (the post-quantum half of
+// every envelope). It does NOT give us XChaCha20-Poly1305 (cha7's only AEAD),
 // the Edwards-to-Montgomery conversion, or scrypt: those three are in here.
 import PackageDescription
 
 let package = Package(
     name: "Cha7Core",
-    platforms: [.macOS(.v14)],
+    // macOS 26: CryptoKit's ML-KEM-768 is what protocol v4 seals with, and
+    // there is no fallback to an older system for it.
+    platforms: [.macOS(.v26)],
     products: [
         .library(name: "Cha7Core", targets: ["Cha7Core"])
     ],

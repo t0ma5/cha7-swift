@@ -70,6 +70,13 @@ struct AlbumGrid: View {
     let messages: [Message]
     let mineName: String
     let mediaFolder: URL?
+    /// The width of the log: the web caps a row at 85% of it.
+    var logWidth: CGFloat = 0
+    /// Where the album sits in a run of messages from one side.
+    var run: BubbleRun = .alone
+    /// Whether the album is the LAST of its run: the time line is drawn only
+    /// there, unless a status has to be visible at all times.
+    var isLastOfRun: Bool = true
 
     @EnvironmentObject private var model: AppModel
 
@@ -80,9 +87,10 @@ struct AlbumGrid: View {
     /// The web's `width: min(264px, 62vw)` — a Mac window has no viewport
     /// width to measure, so the fixed 264 is the same rule read once.
     static let gridWidth: CGFloat = 264
-    /// The web's `gap: 3px` — here the theme's `gap`, the same rhythm the
-    /// rest of the UI uses.
-    static let gridSpacing: CGFloat = Cha7Metrics.gap
+    /// The web's `gap: 3px` (ChatView.svelte:4521).
+    static let gridSpacing: CGFloat = 3
+    /// The web's `.tile { border-radius: 4px }`.
+    static let tileRadius: CGFloat = 4
 
     private var lead: Message { messages[0] }
     private var tail: Message { messages[messages.count - 1] }
@@ -102,8 +110,9 @@ struct AlbumGrid: View {
                 Spacer(minLength: Cha7Metrics.tapTarget)
             }
         }
-        // A bubble on a wide window is still a bubble, and so is an album.
-        .frame(maxWidth: 620)
+        // A bubble on a wide window is still a bubble, and so is an album: the
+        // web's `max-width: min(85%, 620px)`.
+        .frame(maxWidth: bubbleMaxWidth, alignment: lead.out ? .trailing : .leading)
         .frame(maxWidth: .infinity)
         // The pointer is on the row: the options appear (the web's rule).
         .onHover { hovering = $0 }
@@ -120,12 +129,28 @@ struct AlbumGrid: View {
         }
     }
 
+    /// The widest the album may be: the web's `min(85%, 620px)`.
+    private var bubbleMaxWidth: CGFloat {
+        guard logWidth > 0 else { return 620 }
+        return min(logWidth * 0.85, 620)
+    }
+
     private var column: some View {
         VStack(alignment: lead.out ? .trailing : .leading, spacing: 2) {
             bubble
             reactionPill
-            footer
+            if showsFooter {
+                footer
+            }
         }
+    }
+
+    /// Whether the time line is drawn under the grid: on the last row of a
+    /// run, or when a status has to be visible at all times.
+    private var showsFooter: Bool {
+        if isLastOfRun { return true }
+        guard lead.out else { return false }
+        return albumStatus == .sending || albumStatus == .failed
     }
 
     private var bubble: some View {
@@ -133,10 +158,13 @@ struct AlbumGrid: View {
         // double-tap that starts a reply lands on it, so a double-click on
         // a word stays a word selection.
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            let corners = run.corners(mine: lead.out)
+            UnevenRoundedRectangle(topLeadingRadius: corners.topLeading,
+                                   bottomLeadingRadius: corners.bottomLeading,
+                                   bottomTrailingRadius: corners.bottomTrailing,
+                                   topTrailingRadius: corners.topTrailing,
+                                   style: .continuous)
                 .fill(palette.background)
-                .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                    .strokeBorder(palette.stroke, lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
                 .onTapGesture(count: 2) { doubleTapReply() }
             VStack(alignment: .leading, spacing: 4) {
@@ -158,8 +186,8 @@ struct AlbumGrid: View {
                 grid
                 caption
             }
-            .padding(.horizontal, Cha7Metrics.bubblePadding)
-            .padding(.vertical, Cha7Metrics.bubblePadding)
+            .padding(.horizontal, Cha7Metrics.bubblePaddingH)
+            .padding(.vertical, Cha7Metrics.bubblePaddingV)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -190,16 +218,13 @@ struct AlbumGrid: View {
         VStack(alignment: .leading, spacing: Self.gridSpacing) {
             // The odd one out stands first, as wide as both columns.
             if odd {
-                tile(lead)
-                    .frame(width: Self.gridWidth)
+                tile(lead, width: Self.gridWidth)
             }
             ForEach(Array(pairRows(odd: odd).enumerated()), id: \.offset) { _, rows in
                 HStack(spacing: Self.gridSpacing) {
-                    tile(rows[0])
-                        .frame(width: cell)
+                    tile(rows[0], width: cell)
                     if rows.count > 1 {
-                        tile(rows[1])
-                            .frame(width: cell)
+                        tile(rows[1], width: cell)
                     }
                 }
             }
@@ -219,9 +244,12 @@ struct AlbumGrid: View {
         return pairs
     }
 
-    private func tile(_ row: Message) -> some View {
+    private func tile(_ row: Message, width: CGFloat) -> some View {
         MediaView(message: row, palette: palette, folder: mediaFolder,
+                  cornerRadius: Self.tileRadius, tile: true,
                   load: { Task { await model.fetchMedia(row) } })
+            // A square of the web's grid (`.img.tile`: `aspect-ratio: 1 / 1`).
+            .frame(width: width, height: width)
     }
 
     /// The caption: the lead's text, once, under the grid — the same rules the
@@ -297,7 +325,11 @@ struct AlbumGrid: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Not sent. Retry sending the photos of this album.")
                     } else {
-                        BubbleTicks(status: shown)
+                        // The ticks know two things the model holds: whether the
+                        // line is up, and whether my read receipts are on.
+                        BubbleTicks(status: shown,
+                                    online: model.online,
+                                    readReceipts: model.readReceipts)
                     }
                 }
             }
@@ -431,6 +463,6 @@ struct AlbumGrid: View {
 
     /// Half past ten, the way the web's `time` does it: 24 hours, no date.
     private func clock(_ ms: Double) -> String {
-        Date(timeIntervalSince1970: ms / 1000).formatted(date: .omitted, time: .shortened)
+        Cha7Clock.time(ms)
     }
 }

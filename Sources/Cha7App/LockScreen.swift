@@ -131,11 +131,12 @@ struct LockScreen: View {
 
     var body: some View {
         VStack(spacing: Cha7Metrics.gap * 2) {
-            Image(systemName: "lock.fill")
-                .font(.custom(Cha7Font.family, size: 40))
-                .foregroundStyle(Cha7Palette.muted)
+            // The web's lock screen shows the logo disc, not a padlock
+            // (LockScreen.svelte:170).
+            Cha7Logo(size: 22)
             Text("cha7 is locked")
-                .font(Cha7Type.heading)
+                .font(Cha7Type.brand)
+                .tracking(-0.38)
                 .foregroundStyle(Cha7Palette.text)
             if gone { goneView } else { pinView }
             if let error = model.errorText {
@@ -161,11 +162,13 @@ struct LockScreen: View {
     private var pinView: some View {
         VStack(spacing: Cha7Metrics.inset) {
             TextField("PIN", text: $pin)
-                .textFieldStyle(.roundedBorder)
+                .cha7Field(monospaced: true)
                 .font(.custom(Cha7Font.family, size: 22).monospacedDigit())
                 .multilineTextAlignment(.center)
+                // The web's PIN field: centred, with the letters spread out.
+                .tracking(6.6)
                 .foregroundStyle(Cha7Palette.text)
-                .frame(maxWidth: 240).frame(height: Cha7Metrics.fieldHeight)
+                .frame(maxWidth: 240)
                 .onSubmit(unlock)
             Button(action: unlock) {
                 Text(busy ? "Checking…" : "Unlock")
@@ -194,7 +197,7 @@ struct LockScreen: View {
                         .font(Cha7Type.small)
                         .foregroundStyle(Cha7Palette.muted)
                     TextField("Type DELETE to confirm", text: $wipeText)
-                        .textFieldStyle(.roundedBorder)
+                        .cha7Field()
                         .frame(maxWidth: 260)
                     HStack(spacing: 10) {
                         Button(wiping ? "Deleting…" : "Delete data on this device", role: .destructive) { wipe() }
@@ -210,9 +213,14 @@ struct LockScreen: View {
                     }
                 }
             } else {
-                Button("Forgot the PIN?") { wipeOpen = true }
-                    .cha7Button(.link)
-                    .buttonStyle(.plain)
+                // The web's link is centred under the form.
+                HStack {
+                    Spacer(minLength: 0)
+                    Button("Forgot the PIN?") { wipeOpen = true }
+                        .cha7Button(.link)
+                        .buttonStyle(.plain)
+                    Spacer(minLength: 0)
+                }
             }
         }
     }

@@ -45,6 +45,9 @@ final class AppModel: ObservableObject {
     @Published var messages: [Message] = []
     /// What the connection is doing, in words.
     @Published var statusText: String = "Starting…"
+    /// The same, as the web's own status word (`chats.status`): the one the
+    /// sidebar's status line shows.
+    @Published var statusWord: String = "connecting"
     /// Whether the line is up.
     @Published var online: Bool = false
     /// The last thing that went wrong, if any.
@@ -86,6 +89,84 @@ final class AppModel: ObservableObject {
     /// The id of the first message that was not looked at when this chat was
     /// opened: the line the web client draws under it ("Unread messages").
     @Published var unreadFrom: String?
+
+    // ---------- the settings this device keeps ----------
+
+    /// Whether a pop-up is shown while the app is in the background (the web's
+    /// `notify.enabled`). Off by default: the web's default is
+    /// `{ enabled: false, preview: false }`, and a message that arrives
+    /// without being asked for is not worth a notification.
+    @Published var notifyEnabled: Bool = false {
+        didSet {
+            guard notifyEnabled != oldValue, !loadingSettings else { return }
+            Task { await saveNotifySettings() }
+        }
+    }
+    /// Whether a pop-up says what the message says (the web's
+    /// `notify.preview`). Off by default: the text would sit on the lock
+    /// screen in plain sight.
+    @Published var notifyPreview: Bool = false {
+        didSet {
+            guard notifyPreview != oldValue, !loadingSettings else { return }
+            Task { await saveNotifySettings() }
+        }
+    }
+    /// Whether read receipts go out — and theirs are shown (the web's
+    /// `readReceipts`). On by default, like the web's; off, the other side
+    /// sees "delivered" and never "read", and this side sees no "read"
+    /// either.
+    @Published var readReceipts: Bool = true {
+        didSet {
+            guard readReceipts != oldValue, !loadingSettings else { return }
+            Task { await saveSetting("readReceipts", .bool(readReceipts)) }
+        }
+    }
+    /// Whether the chat list hides what the last message said (the web's
+    /// `hidePreviews`). Off by default.
+    @Published var hidePreviews: Bool = false {
+        didSet {
+            guard hidePreviews != oldValue, !loadingSettings else { return }
+            Task { await saveSetting("hidePreviews", .bool(hidePreviews)) }
+        }
+    }
+    /// Whether photos stay blurred until they are tapped (the web's
+    /// `blurPhotos`). Off by default. The model keeps the flag; the view
+    /// draws it.
+    @Published var blurPhotos: Bool = false {
+        didSet {
+            guard blurPhotos != oldValue, !loadingSettings else { return }
+            Task { await saveSetting("blurPhotos", .bool(blurPhotos)) }
+        }
+    }
+    /// While the settings are being read, a change is not a change: the
+    /// values that came from the store are not written back to it.
+    var loadingSettings = false
+
+    // ---------- the chat window's own state ----------
+
+    /// Whether the window is in selection mode (the web's `selecting`).
+    @Published var selecting: Bool = false
+    /// The messages picked, by id (the web's `picked`).
+    @Published var selected: Set<String> = []
+    /// The ids of the batch the "Deleted for you" bar is about; nil when
+    /// there is no bar. The bar reads "Deleted for you" for one and
+    /// "{n} messages deleted" for more.
+    @Published var deletedForYou: [String]?
+    /// The rows the bar can bring back (the web's `undoMsgs`): the ones
+    /// that were deleted here and can be put back.
+    var deletedRows: [Message] = []
+    /// The bar's own timer (the web's six seconds).
+    var undoTimer: Task<Void, Never>?
+    /// The message the open chat has pinned, if any (the web's `pinMsg`).
+    @Published var pinnedMessageId: String?
+    /// The drafts of the chats, by chat (the web's `draft:<pub>` rows).
+    var drafts: [String: String] = [:]
+
+    /// Whether the search is scanning the whole stored history (the web's
+    /// `scanning`): the counter shows "…" while it runs.
+    @Published var searchScanning: Bool = false
+    /// How many hits the whole stored history holds (the counter's total).
+    @Published var searchTotal: Int = 0
 
     // ---------- what the app owns ----------
 
@@ -137,6 +218,13 @@ final class AppModel: ObservableObject {
         // The badge on the Dock icon: the same count, where macOS shows it.
         NSApp.dockTile.badgeLabel = badge > 0 ? String(badge) : nil
         loadMessages()
+        // The pinned message of the open chat: the bar under the header reads
+        // it, and it changes when a pin arrives or is taken away.
+        if let peer = openPeer, let id = store.pinnedMessageId(peer: peer) {
+            pinnedMessageId = id
+        } else {
+            pinnedMessageId = nil
+        }
     }
 
     /// The hello frame: the server's own limit for a file, and the cap of the
@@ -174,9 +262,13 @@ final class AppModel: ObservableObject {
             unreadPeer = peer
             unreadFrom = pending.first
         }
-        if contact.unread > 0 {
+        if contact.unread > 0 || store.isMarkedUnread(peer: peer) {
             // This device read the chat: the other devices of this account are
-            // told, so their badge goes as well.
+            // told, so their badge goes as well. The dot of a chat marked as
+            // unread goes with it (the web's `readAll`).
+            if store.isMarkedUnread(peer: peer) {
+                try? store.setChatState(peer, [("marked", .bool(false))])
+            }
             Task { await sendReadSync(peer) }
         }
         // A chat that is not answered yet is not "read": its messages wait for
@@ -186,6 +278,9 @@ final class AppModel: ObservableObject {
         guard !pending.isEmpty else { return }
         let ids = (try? store.markRead(peer: peer)) ?? []
         guard !ids.isEmpty else { return }
+        // Read receipts off: the other side already has "delivered", and the
+        // web sends nothing more (receipts.ts's `readOn`).
+        guard readReceipts else { return }
         Task { await sendReceipt(peer: peer, kind: .read, ids: ids) }
     }
 
@@ -277,6 +372,8 @@ final class AppModel: ObservableObject {
             self.store = store
             let (identity, name) = try await Self.loadIdentity(store)
             await loadOnceHint()
+            // This device's own settings (the web's kv rows).
+            await loadSettings()
             // The app's lock first: a device that has a record opens into the
             // lock screen, with nothing running behind it — the socket is
             // created only after the PIN is right (the web client reloads into
@@ -353,9 +450,10 @@ final class AppModel: ObservableObject {
             reload()
             // The sweep: a view-once message nobody opened in fourteen days
             // expires. The web does it at most once a day; here it is one
-            // query, and it runs at the start and then every hour.
+            // query, and it runs at the start and then once a day (and again
+            // when the app comes back to the front).
             await sweepOnce()
-            Task { await self.sweepOnceEveryHour() }
+            Task { await self.sweepOnceEveryDay() }
             // The old-media clean-up runs at the start (the web does it the
             // same), for the persisted choice only.
             if autoCleanDays > 0 {
@@ -380,6 +478,7 @@ final class AppModel: ObservableObject {
     /// What the connection is doing.
     private func show(_ status: SocketStatus) {
         online = status == .online
+        statusWord = webWord(for: status)
         // The connection's story, in the system log: what a Mac app is for,
         // and the only way to know what it is doing when there is no window
         // in front.
@@ -398,7 +497,21 @@ final class AppModel: ObservableObject {
         // enough, and that case is `unproven`: nothing is deleted, the
         // connection is over all the same.
         if status == .forgotten {
-            Task { await forgetThisDevice() }
+            // The server has already forgotten this device (and proved it),
+            // so the wipe is local only.
+            Task { await forgetThisDevice(tellServer: false) }
+        }
+    }
+
+    /// The web's status word for a socket state (`chats.status`).
+    private func webWord(for status: SocketStatus) -> String {
+        switch status {
+        case .online: return "online"
+        case .connecting: return "connecting"
+        case .offline: return "offline"
+        case .removed: return "removed"
+        case .forgotten: return "forgotten"
+        case .unproven: return "unproven"
         }
     }
 
@@ -444,16 +557,28 @@ final class AppModel: ObservableObject {
     /// out like one, so the other side's app moves its ticks forward.
     private func sendReceipt(peer: String, kind: MessageStatus, ids: [String]) async {
         guard let driver, !ids.isEmpty else { return }
+        // Where read receipts are off, a "read" goes out as "delivered"
+        // (receipts.ts's `receiptOut`): the other side sees the message
+        // arrive, and nothing more.
+        let kind: MessageStatus = (kind == .read && !readReceipts) ? .delivered : kind
         let payload = Payload.receipt(.init(kind: kind == .read ? .read : .delivered, ids: ids))
         let envelopeId = Base64URL.encode(cha7RandomBytes(16))
         _ = await driver.send(to: peer, id: envelopeId, ts: Date().millisSinceEpoch, payload: payload)
     }
 
     /// A pop-up: the app is in the background and something arrived.
+    ///
+    /// Off by default (the web's `{ enabled: false, preview: false }`), and
+    /// the words are the web's: a stranger's message is a "New message
+    /// request", and the text of a message is only in the pop-up when the
+    /// preview is on — `New message` otherwise.
     private func notify(title: String, body: String) {
+        guard notifyEnabled else { return }
+        let text = body.isEmpty ? "New message request"
+            : (notifyPreview ? cut(body, 140) : "New message")
         let content = UNMutableNotificationContent()
         content.title = title
-        if !body.isEmpty { content.body = body }
+        content.body = text
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString,
                                                                   content: content, trigger: nil))
     }
@@ -466,6 +591,9 @@ final class AppModel: ObservableObject {
     /// messages that were read.
     func openChat(_ peer: String) async {
         openPeer = peer
+        // The draft of this chat (the web reads its row when the chat
+        // opens), so switching chats does not lose what was being written.
+        await loadDraft(for: peer)
         // `reload` is the whole job: it reads the chat (rows, counter, receipt —
         // and the line that says where the unread began) and then reads the
         // lists with the new numbers, so a chat that was just read is not also
@@ -723,7 +851,7 @@ final class AppModel: ObservableObject {
                 && messages[0].text == "hola *there*"
                 && badge == 1
                 && mediaOk
-                && MessageText.plain(messages[0].text) == "hola there"
+                && plainText(messages[0].text) == "hola there"
             print(ok ? "selftest: ok" : "selftest: FAILED")
             return ok
         } catch {
@@ -875,6 +1003,67 @@ final class AppModel: ObservableObject {
                                         after: LockRecord.defaultAfter, tries: 0,
                                         tok: answer.tok, s: answer.s))
         NSLog("cha7: lock on")
+        return nil
+    }
+
+    // ---------- the panic PIN ----------
+
+    /// Whether a panic PIN is set on this device (the web's `lock.panic`).
+    var hasPanicPin: Bool { lockRecord?.panicHash != nil }
+
+    /// Sets or changes the panic PIN: the proof goes to the inbox (the signed
+    /// `panic`), and this device keeps its own salt and hash of it — the PIN
+    /// itself is never stored.
+    ///
+    /// Typed on the lock screen, it wipes everything cha7 keeps here and
+    /// makes the server forget this device.
+    ///
+    /// Returns nothing when it was set, or the words it was refused for.
+    @discardableResult
+    func setPanicPin(_ pin: String) async -> String? {
+        guard let rec = lockRecord else { return "The lock is not on." }
+        if let problem = Self.pinsProblem(pin) { return problem }
+        guard let salt = Base64URL.decode(rec.salt) else { return "Could not use that PIN." }
+        let proof = Self.pinProof(pin, salt: salt)
+        guard !proof.isEmpty else { return "Could not use that PIN." }
+        // The proof of the PIN itself: the inbox refuses a panic PIN that is
+        // the PIN, and so does this device.
+        if proof == rec.proof { return "The panic PIN must be different from your PIN." }
+        do {
+            try await lockPanic(id: rec.id, proof: proof)
+        } catch {
+            return (error as? LockFailure)?.message ?? "Could not set the panic PIN."
+        }
+        // This device's own half: a fresh salt and the hash of the PIN under
+        // it (the web's `panicLocalHash`).
+        let panicSalt = cha7RandomBytes(16)
+        guard let hash = Self.panicLocalHash(pin, salt: panicSalt) else { return "Could not use that PIN." }
+        var next = rec
+        next.panicSalt = Base64URL.encode(panicSalt)
+        next.panicHash = hash
+        await saveLockRecord(next)
+        NSLog("cha7: panic PIN set")
+        return nil
+    }
+
+    /// Takes the panic PIN away: the inbox is told, and this device forgets
+    /// its own hash of it.
+    ///
+    /// Returns nothing when it was taken away, or the words it was refused
+    /// for.
+    @discardableResult
+    func removePanicPin() async -> String? {
+        guard let rec = lockRecord, rec.panicHash != nil else { return "There is no panic PIN." }
+        do {
+            try await lockRemovePanic(id: rec.id)
+        } catch {
+            return (error as? LockFailure)?.message ?? "Could not remove the panic PIN."
+        }
+        var next = rec
+        next.panicSalt = nil
+        next.panicHash = nil
+        await saveLockRecord(next)
+        NSLog("cha7: panic PIN removed")
         return nil
     }
 
@@ -1049,6 +1238,11 @@ final class AppModel: ObservableObject {
     func noteBackground(_ hidden: Bool) {
         guard hidden else {
             cancelAutoLockTimer()
+            // The web sweeps when the page becomes visible again
+            // (chats.svelte.ts's `setVisible`): a view-once message that
+            // expired while the app was in the background goes now, and not
+            // hours later.
+            Task { await sweepOnce() }
             guard let at = hiddenAt else { return }
             hiddenAt = nil
             if let rec = lockRecord, Date().timeIntervalSince1970 - at >= Double(rec.after) / 1000 {

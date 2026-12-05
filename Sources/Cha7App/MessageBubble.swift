@@ -31,14 +31,27 @@ struct MessageBubble: View {
     /// that travelled inside the message until then — which is the only part of a
     /// file that can be shown before the media stage fetches it.
     var mediaFolder: URL?
+    /// The width of the log this bubble is in: the web caps a row at 85% of it
+    /// and at 620 px (ChatView.svelte:4143).
+    var logWidth: CGFloat = 0
+    /// Where the bubble sits in a run of messages from one side: the corners
+    /// that join the run are the web's smaller ones.
+    var run: BubbleRun = .alone
+    /// Whether this bubble is the LAST of its run. The time line is drawn only
+    /// there (the web's `endsRun`), unless a status has to be visible at all
+    /// times: mine still sending, or failed.
+    var isLastOfRun: Bool = true
     @EnvironmentObject private var model: AppModel
 
-    /// The `…` button, shown faintly and fully under the pointer (the web shows
-    /// it on hover and focus, and hides it on touch screens).
     /// Whether the spoilers in this bubble have been tapped open. One tap
     /// reveals every spoiler in the bubble.
     @State private var revealedSpoilers = false
     @State private var hovering = false
+    /// The menu is open: the `…` button's own panel.
+    @State private var menuOpen = false
+    /// The panel's own two-step for "delete for everyone": the first tap arms
+    /// it, the second one does it.
+    @State private var confirmingDeleteForAll = false
     /// Deleting for everyone is asked for, not assumed: their app hides a message
     /// the person may already have read.
     @State private var confirmingDelete = false
@@ -76,33 +89,35 @@ struct MessageBubble: View {
                 // itself is the first of these): quiet, centred, no bubble — the
                 // web's `.sysline`. Drawing it as a bubble would show an empty one.
                 Text(message.text)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .font(Cha7Type.time)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 2)
+                    .background(Capsule().fill(Cha7Palette.panel))
+                    .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
         }
     }
 
     private var row: some View {
-        HStack(alignment: .center, spacing: 6) {
+        HStack(alignment: .center, spacing: 0) {
             // The options are on the INSIDE edge — the side that faces the
             // middle of the window — as the web's `…` button is: beside the
             // bubble, never in it. So a row is the same three pieces, mirrored.
             if message.out {
-                Spacer(minLength: Cha7Metrics.tapTarget)
-                options
-                column
-            } else {
-                column
-                options
-                Spacer(minLength: Cha7Metrics.tapTarget)
+                Spacer(minLength: 0)
+            }
+            column
+                // A bubble on a wide window is still a bubble: the web caps a
+                // row at 85% of the log and 620 px (ChatView.svelte:4143) — a
+                // line of text that runs the width of a 27" screen is not a
+                // message.
+                .frame(maxWidth: bubbleMaxWidth, alignment: .leading)
+            if !message.out {
+                Spacer(minLength: 0)
             }
         }
-        // A bubble on a wide window is still a bubble: the web caps a row at 85%
-        // of the log and 620 px, which is the same number here — a line of text
-        // that runs the width of a 27" screen is not a message.
-        .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
         // The pointer is on the row: the options appear (the web's rule).
         .onHover { hovering = $0 }
@@ -119,14 +134,33 @@ struct MessageBubble: View {
         }
     }
 
+    /// The widest this bubble may be: the web's `max-width: min(85%, 620px)`.
+    private var bubbleMaxWidth: CGFloat {
+        guard logWidth > 0 else { return 620 }
+        return min(logWidth * 0.85, 620)
+    }
+
     /// The bubble, its reactions and its time line, stacked and pulled to the
     /// side the row belongs to.
     private var column: some View {
         VStack(alignment: message.out ? .trailing : .leading, spacing: 2) {
             bubble
             reactionPill
-            footer
+            // The time line belongs to the LAST bubble of a run (the web's
+            // `endsRun`); a status that has to be seen at once keeps it.
+            if showsFooter {
+                footer
+            }
         }
+    }
+
+    /// Whether the time line is drawn under this bubble: on the last bubble of
+    /// a run, or when a status has to be visible at all times (the web's
+    /// `needsMeta`: mine still sending, or failed).
+    private var showsFooter: Bool {
+        if isLastOfRun { return true }
+        guard message.out else { return false }
+        return message.status == .sending || message.status == .failed
     }
 
     // ---------- the bubble itself ----------
@@ -137,10 +171,16 @@ struct MessageBubble: View {
         // double-click is on the WORDS: the layer with the words is the one
         // the pointer meets, so the gesture has to be there or it never fires.
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            // The web draws no border on a bubble (ChatView.svelte:4179): the
+            // surface and the words are enough. The corners are the run's:
+            // the ones that join it are the web's 4 px.
+            let corners = run.corners(mine: message.out)
+            UnevenRoundedRectangle(topLeadingRadius: corners.topLeading,
+                                   bottomLeadingRadius: corners.bottomLeading,
+                                   bottomTrailingRadius: corners.bottomTrailing,
+                                   topTrailingRadius: corners.topTrailing,
+                                   style: .continuous)
                 .fill(palette.background)
-                .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                    .strokeBorder(palette.stroke, lineWidth: 1))
             VStack(alignment: .leading, spacing: 4) {
                 if let quote = message.reply {
                     BubbleQuote(quote: quote, author: model.quoteAuthor(quote),
@@ -150,19 +190,19 @@ struct MessageBubble: View {
                     // The one thing a forwarded message owes its reader: it was
                     // written somewhere else.
                     Label("Forwarded", systemImage: "arrowshape.turn.up.right")
-                        .font(Cha7Type.note)
+                        .font(Cha7Type.digits(11.52))
                         .italic()
                         .foregroundStyle(palette.quiet)
                 }
                 if let sender = message.sender, sender != message.peer, !message.out {
                     Text(sender == model.myPub ? mineName : sender)
-                        .font(Cha7Type.smallMedium)
+                        .font(Cha7Type.time.weight(.semibold))
                         .foregroundStyle(palette.quiet)
                 }
                 content
             }
-            .padding(.horizontal, Cha7Metrics.bubblePadding)
-            .padding(.vertical, Cha7Metrics.bubblePadding)
+            .padding(.horizontal, Cha7Metrics.bubblePaddingH)
+            .padding(.vertical, Cha7Metrics.bubblePaddingV)
             // A long word has to break: the bubble is as wide as its content, and the
             // window is not always wide enough for it (`overflow-wrap: anywhere`).
             .fixedSize(horizontal: false, vertical: true)
@@ -172,7 +212,22 @@ struct MessageBubble: View {
             // the text's own "select the word" (dragging over the text still
             // selects it).
             .contentShape(Rectangle())
+            // One tap: in selection mode it picks the message (the web's
+            // `togglePick`). The double tap has the priority, so a double
+            // click never picks twice.
+            .onTapGesture { singleTap() }
             .highPriorityGesture(TapGesture(count: 2).onEnded { doubleTapReply() })
+        }
+        // The options are drawn over the bubble's edge, not beside it in the
+        // flow: the web's `…` is absolutely positioned (ChatView.svelte:4313),
+        // so it costs the bubble no width.
+        .overlay(alignment: message.out ? .leading : .trailing) {
+            // The web hides the options while selecting: the row is picked
+            // with a tap then.
+            if !model.selecting {
+                options
+                    .offset(x: message.out ? -22 : 22)
+            }
         }
     }
 
@@ -182,8 +237,22 @@ struct MessageBubble: View {
     /// The text is not this layer, so the word stays selected.
     private func doubleTapReply() {
         cancelOnceOpen()
+        guard !model.selecting else { return }
         guard !message.deleted, !chatBlocked else { return }
         model.beginReply(message)
+    }
+
+    /// One tap on the bubble. It only means something in selection mode,
+    /// where it picks the message (the web's `togglePick`).
+    private func singleTap() {
+        guard model.selecting else { return }
+        model.toggleSelect(message.id)
+    }
+
+    /// Whether the chat is frozen: nothing can be changed in it (the web's
+    /// `frozen` - a blocked contact, or a group I am out of).
+    private var chatFrozen: Bool {
+        model.isFrozen(message.peer)
     }
 
     /// Whether the chat is dead: mirrors the composer's `words.blocked`.
@@ -300,32 +369,50 @@ struct MessageBubble: View {
     @ViewBuilder
     private var reactionPill: some View {
         let pills = reactionSummary
-        if !pills.isEmpty {
+        if !pills.isEmpty, !message.deleted {
             Button {
                 guard let mine = message.reactMe else { return }
                 let peer = message.peer, id = message.id
                 Task { await model.react(to: peer, id: id, emoji: mine, mine: true) }
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 2) {
                     ForEach(pills, id: \.emoji) { pill in
                         Text(pill.emoji)
                         if pill.count > 1 {
                             Text(String(pill.count))
-                                .font(Cha7Type.note)
+                                .font(Cha7Type.digits(11.2))
                                 .foregroundStyle(Cha7Palette.muted)
                         }
                     }
                 }
                 .font(Cha7Type.small)
-                .padding(.horizontal, 7)
+                .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(Capsule().fill(Cha7Palette.panel))
                 .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+                // The pill overlaps the bubble's edge (the web's
+                // `margin: -8px 0 0 8px`), on the side the bubble is on.
+                .padding(.top, -8)
+                .padding(.leading, message.out ? 0 : 8)
+                .padding(.trailing, message.out ? 8 : 0)
             }
             .buttonStyle(.plain)
-            .disabled(message.reactMe == nil)
+            // The row is inert when I have no reaction to take back, and in a
+            // frozen chat (the web's rule).
+            .disabled(message.reactMe == nil || chatFrozen)
             .help(message.reactMe == nil ? "Their reaction" : "Remove your reaction")
+            .accessibilityLabel(reactionName)
         }
+    }
+
+    /// The pill's accessible name (the web's): the reactions, and the words
+    /// that say the row takes mine away.
+    private var reactionName: String {
+        let list = reactionSummary.map { pill in
+            pill.count > 1 ? "\(pill.emoji) \(pill.count)" : pill.emoji
+        }.joined(separator: " ")
+        let base = "Reactions: \(list)"
+        return message.reactMe != nil ? base + ". Tap to remove yours" : base
     }
 
     /// Under the bubble: when, whether it was edited, and how far one of mine
@@ -335,13 +422,13 @@ struct MessageBubble: View {
     private var footer: some View {
         HStack(spacing: 6) {
             Text(clock(message.ts))
-                .font(Cha7Type.digits(13.6))
+                .font(Cha7Type.digits(11.2))
             // A deleted row keeps nothing else of the time line: no "edited", no
             // ticks. The placeholder is the news.
             if !message.deleted {
                 if let edited = message.edited {
                     Text("edited " + clock(edited))
-                        .font(Cha7Type.digits(13.6))
+                        .font(Cha7Type.digits(11.2))
                 }
                 if message.out {
                     // A message that did not go has no glyph: the web puts the
@@ -349,12 +436,20 @@ struct MessageBubble: View {
                     if message.status == .failed {
                         retryLink
                     } else {
-                        BubbleTicks(status: message.status)
+                        // The ticks know two things the model holds: whether the
+                        // line is up (a sending message waits for it) and
+                        // whether my read receipts are on (a read is then drawn
+                        // as a delivered).
+                        BubbleTicks(status: message.status,
+                                    online: model.online,
+                                    readReceipts: model.readReceipts)
                     }
                 }
             }
         }
         .foregroundStyle(Cha7Palette.muted)
+        // The web's `.time` has a little room at its edges.
+        .padding(.horizontal, 4)
     }
 
     /// The web's failed tail: no glyph, only the words — as a danger link,
@@ -377,21 +472,43 @@ struct MessageBubble: View {
     /// The `…`, on the bubble's inside edge and centred on it: the web's options
     /// button, which is beside the bubble and never inside it.
     private var options: some View {
-        Menu {
-            actions
+        Button {
+            menuOpen = true
         } label: {
             Image(systemName: "ellipsis")
                 .font(Cha7Type.bodyMedium)
                 .foregroundStyle(Cha7Palette.muted)
                 .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
         // The web shows them when the pointer is on the row (`.more` is
         // `opacity: 0` until then): a permanent column of dots is noise.
-        .opacity(hovering ? 1 : 0)
+        .opacity(hovering || menuOpen ? 1 : 0)
         .help("Message options")
         .accessibilityLabel("Message options")
+        // The web's menu, drawn as a panel of its own: its first item is a ROW
+        // of six emoji, and a native menu cannot lay items out side by side.
+        .popover(isPresented: $menuOpen, arrowEdge: .top) {
+            MessageMenuPanel(message: message,
+                             frozen: chatFrozen,
+                             pinned: model.pinnedMessageId == message.id,
+                             stamps: deliveryStamps,
+                             confirmingDeleteForAll: $confirmingDeleteForAll,
+                             close: { menuOpen = false })
+                .environmentObject(model)
+        }
+    }
+
+    /// The delivery stamps (the web's `stamps`): theirs only, and only once
+    /// the message has been received. Two times when the server held it less
+    /// than two seconds, three when it held it longer.
+    private var deliveryStamps: String? {
+        guard !message.out, let rcv = message.rcv else { return nil }
+        let sent = clock(message.sts ?? message.ts)
+        if rcv - message.ts < 2_000 {
+            return "Sent \(sent) · here \(clock(rcv))"
+        }
+        return "Sent \(sent) · waited on the server from \(clock(message.ts)) · here \(clock(rcv))"
     }
 
     /// Everything a message can be asked to do, in the web's order: react, then
@@ -402,7 +519,7 @@ struct MessageBubble: View {
     /// because the window was drawn at minute 2.
     @ViewBuilder
     private var actions: some View {
-        if !message.deleted {
+        if !message.deleted && !chatFrozen {
             Menu {
                 ForEach(Array(Cha7Core.reactions.enumerated()), id: \.offset) { _, emoji in
                     Button {
@@ -415,37 +532,64 @@ struct MessageBubble: View {
                             Text(emoji)
                         }
                     }
+                    .accessibilityLabel(message.reactMe == emoji ? "Remove \(emoji)" : "React \(emoji)")
                 }
             } label: {
                 Label("React", systemImage: "hand.thumbsup")
             }
-            // The web's order, by use: Reply, Copy text, Forward, Edit (the
-            // last one only when the message can still be rewritten).
             Button {
                 model.beginReply(message)
             } label: {
                 Label("Reply", systemImage: "arrowshape.turn.up.left")
             }
-            if !message.text.isEmpty && message.once == nil {
-                Button {
-                    model.copyText(of: message)
-                } label: {
-                    Label("Copy text", systemImage: "doc.on.doc")
-                }
-            }
-            if message.once == nil, message.media != nil || !message.text.isEmpty {
-                forwardMenu
-            }
-            if model.canEdit(message) {
-                Button {
-                    model.beginEdit(message)
-                } label: {
-                    Label(message.media != nil ? "Edit caption" : "Edit", systemImage: "pencil")
-                }
+        }
+        if !message.deleted && !message.text.isEmpty && message.once == nil {
+            Button {
+                model.copyText(of: message)
+            } label: {
+                Label("Copy text", systemImage: "doc.on.doc")
             }
         }
+        if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
+            forwardMenu
+        }
+        if model.canEdit(message) {
+            Button {
+                model.beginEdit(message)
+            } label: {
+                Label(message.media != nil ? "Edit caption" : "Edit", systemImage: "pencil")
+            }
+        }
+        Button {
+            // The web's startSelect: the mode starts with this message picked.
+            model.startSelect()
+            model.toggleSelect(message.id)
+        } label: {
+            Label("Select", systemImage: "checkmark")
+        }
+        if model.pinnedMessageId == message.id {
+            Button {
+                model.unpinMessage()
+            } label: {
+                Label("Unpin", systemImage: "pin")
+            }
+        } else if !message.deleted && message.once == nil && !chatFrozen {
+            Button {
+                model.pinMessage(id: message.id)
+            } label: {
+                Label("Pin", systemImage: "pin")
+            }
+        }
+        if let stamps = deliveryStamps {
+            Text(stamps)
+        }
+        Divider()
+        Button(role: .destructive) {
+            model.deleteForMe(ids: [message.id])
+        } label: {
+            Label("Delete for me", systemImage: "trash")
+        }
         if model.canDeleteForAll(message) {
-            Divider()
             Button(role: .destructive) {
                 confirmingDelete = true
             } label: {
@@ -500,7 +644,203 @@ struct MessageBubble: View {
     /// Half past ten, the way the web's `time` does it: 24 hours, no date. The
     /// day separators are the chat window's, not the bubble's.
     private func clock(_ ms: Double) -> String {
-        Date(timeIntervalSince1970: ms / 1000).formatted(date: .omitted, time: .shortened)
+        Cha7Clock.time(ms)
+    }
+}
+
+// MARK: - The per-message menu
+
+/// The web's per-message menu, drawn as a panel of its own (WEB-UI-SPEC §5).
+///
+/// The order is the web's, word for word: the reaction row, then Reply, Copy
+/// text, Forward, Edit, Select, Pin, the delivery stamps, and the two deletes
+/// at the end, apart. It is a panel and not a native menu because the first
+/// item is a ROW of six emoji, and a native menu cannot lay its items out
+/// side by side.
+struct MessageMenuPanel: View {
+    let message: Message
+    /// The chat is frozen: nothing can be changed in it.
+    let frozen: Bool
+    /// This message is the one the chat has pinned.
+    let pinned: Bool
+    /// The delivery stamps (theirs only, and only once received).
+    let stamps: String?
+    /// The two-step of "delete for everyone": the first tap arms it.
+    @Binding var confirmingDeleteForAll: Bool
+    /// Puts the panel away: a popover on a Mac does not close itself when a
+    /// button inside it is pressed.
+    let close: () -> Void
+
+    @EnvironmentObject private var model: AppModel
+    /// The forward list is open (the web's forward panel).
+    @State private var forwarding = false
+
+    var body: some View {
+        Group {
+            if forwarding {
+                forwardList
+            } else {
+                items
+            }
+        }
+        .padding(6)
+        .frame(width: 268)
+    }
+
+    // ---------- the items ----------
+
+    @ViewBuilder
+    private var items: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // 1. The reaction row: the six emoji, side by side.
+            if !message.deleted && !frozen {
+                reactionRow
+                Divider().padding(.vertical, 4)
+            }
+            // 2. Reply.
+            if !message.deleted && !frozen {
+                item("Reply", "arrowshape.turn.up.left") { model.beginReply(message) }
+            }
+            // 3. Copy text.
+            if !message.deleted && !message.text.isEmpty && message.once == nil {
+                item("Copy text", "doc.on.doc") { model.copyText(of: message) }
+            }
+            // 4. Forward.
+            if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
+                // The panel stays: the forward list is inside it.
+                item("Forward", "arrowshape.turn.up.right", closes: false) { forwarding = true }
+            }
+            // 5. Edit (or Edit caption).
+            if model.canEdit(message) {
+                item(message.media != nil ? "Edit caption" : "Edit", "pencil") {
+                    model.beginEdit(message)
+                }
+            }
+            // 6. Select.
+            item("Select", "checkmark") {
+                model.startSelect()
+                model.toggleSelect(message.id)
+            }
+            // 7. Pin (one per chat).
+            if pinned {
+                item("Unpin", "pin") { model.unpinMessage() }
+            } else if canPin {
+                item("Pin", "pin") { model.pinMessage(id: message.id) }
+            }
+            // 8. The delivery stamps: a read-only line.
+            if let stamps {
+                Text(stamps)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+            }
+            Divider().padding(.vertical, 4)
+            // 9. Delete for me.
+            item("Delete for me", "trash", destructive: true) {
+                model.deleteForMe(ids: [message.id])
+            }
+            // 10. Delete for everyone: last, and apart. The first tap arms it.
+            if model.canDeleteForAll(message) {
+                if confirmingDeleteForAll {
+                    item("Yes, delete for everyone", "trash", destructive: true) {
+                        let peer = message.peer, id = message.id
+                        Task { await model.delete(to: peer, id: id) }
+                    }
+                    Text("Their app hides it. If they already saw it or saved a copy, that can't be undone.")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 2)
+                    item("Cancel", nil, closes: false) { confirmingDeleteForAll = false }
+                } else {
+                    item("Delete for everyone", "trash", destructive: true, closes: false) {
+                        confirmingDeleteForAll = true
+                    }
+                }
+            }
+        }
+    }
+
+    /// The six emoji, side by side: the web's reaction row.
+    private var reactionRow: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(Cha7Core.reactions.enumerated()), id: \.offset) { _, emoji in
+                Button {
+                    let peer = message.peer, id = message.id
+                    close()
+                    Task { await model.react(to: peer, id: id, emoji: emoji, mine: true) }
+                } label: {
+                    Text(emoji)
+                        .font(Cha7Type.body)
+                        .frame(width: 36, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(message.reactMe == emoji ? "Remove \(emoji)" : "React \(emoji)")
+            }
+        }
+        .padding(.horizontal, 2)
+        .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            .fill(Cha7Palette.panel2))
+    }
+
+    /// One line of the menu. The panel goes away after the line is used,
+    /// unless the line is one step of the two-step (the first tap of
+    /// "delete for everyone" and its Cancel).
+    private func item(_ title: String, _ icon: String?,
+                      destructive: Bool = false,
+                      closes: Bool = true,
+                      action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            if closes { close() }
+        } label: {
+            HStack(spacing: 8) {
+                if let icon {
+                    Image(systemName: icon)
+                        .frame(width: 16)
+                }
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .font(Cha7Type.small)
+            .foregroundStyle(destructive ? Cha7Palette.danger : Cha7Palette.text)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 26)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // ---------- the forward list ----------
+
+    /// Where a copy could go: the other chats, the requests last.
+    private var forwardList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            item("Back", "chevron.left", closes: false) { forwarding = false }
+            Divider().padding(.vertical, 4)
+            ForEach(forwardTargets) { chat in
+                item(chat.displayName + (chat.status == .request ? " (request)" : ""), nil) {
+                    let peer = chat.pub
+                    let copy = message
+                    Task { await model.forward(copy, to: peer) }
+                }
+            }
+        }
+    }
+
+    /// The chats a copy could go to. The open chat is not offered (it already
+    /// has the message), and the chats waiting for an answer are last.
+    private var forwardTargets: [Contact] {
+        let others = (model.chats + model.requests).filter { $0.pub != message.peer }
+        return others.filter { $0.status != .request } + others.filter { $0.status == .request }
+    }
+
+    /// Whether this message may be pinned here: not deleted, not view-once,
+    /// and the chat is not frozen.
+    private var canPin: Bool {
+        !message.deleted && message.once == nil && !frozen
     }
 }
 
@@ -532,10 +872,10 @@ struct BubblePalette {
                                     quiet: Cha7Palette.muted,
                                     accent: Cha7Palette.accent,
                                     link: Cha7Palette.accent)
-    /// Theirs: the web's `--in`, with the hairline that keeps it a bubble when
-    /// the window and the bubble are close (a light appearance is the one).
+    /// Theirs: the web's `--in`. The web draws no border on a bubble, so
+    /// there is no hairline here either.
     static let theirs = BubblePalette(background: Cha7Palette.bubbleIn,
-                                      stroke: Cha7Palette.border,
+                                      stroke: .clear,
                                       text: Cha7Palette.text,
                                       quiet: Cha7Palette.muted,
                                       accent: Cha7Palette.accent,
@@ -558,6 +898,9 @@ struct BubbleQuote: View {
     /// this device holding that message as a view-once one.
     let once: Bool
     let mine: Bool
+    /// Whether the card is drawn inside a bubble: outside one (the reply bar)
+    /// it is the web's `.quote.static`.
+    var inBubble: Bool = true
 
     @EnvironmentObject private var model: AppModel
 
@@ -569,7 +912,7 @@ struct BubbleQuote: View {
         } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(author)
-                    .font(Cha7Type.note.weight(.semibold))
+                    .font(Cha7Type.time.weight(.semibold))
                     .foregroundStyle(Cha7Palette.text)
                 HStack(spacing: 4) {
                     if let icon = icon {
@@ -588,28 +931,28 @@ struct BubbleQuote: View {
             .padding(.vertical, 4)
             .frame(maxWidth: 320, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
-                .fill(Cha7Palette.panel2))
-            // The same hairline the bubble has: a quote inside someone else's bubble
-            // is painted the very colour it sits on, and the accent bar alone would
-            // leave the other three edges undecided.
-            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
-                .strokeBorder(Cha7Palette.border, lineWidth: 1))
-            // The bar on the side the bubble points from, which is why it is on the
-            // right for one of mine.
-            .overlay(alignment: mine ? .trailing : .leading) {
+                .fill(cardBackground))
+            // The web's bar is on the LEFT, always (ChatView.svelte:4261) — a
+            // reply quote reads the same on both sides of the chat.
+            .overlay(alignment: .leading) {
                 Rectangle()
                     .fill(Cha7Palette.accent)
                     .frame(width: 3)
-                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
             }
-            // Inside one of mine, the card is the same colour as their bubbles, and
-            // the accent bar is what separates the two.
-            .padding(.leading, mine ? 0 : 3)
-            .padding(.trailing, mine ? 3 : 0)
+            .padding(.leading, 3)
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
         .help("Go to the quoted message")
+    }
+
+    /// The card's own colour: inside their bubble the web darkens it
+    /// (rgba(0,0,0,.22)), inside mine it is the colour of their bubble
+    /// (`.out .quote`), and on its own, outside a bubble, it is panel-2
+    /// (`.quote.static`).
+    private var cardBackground: Color {
+        if !inBubble { return Cha7Palette.panel2 }
+        return mine ? Cha7Palette.bubbleIn : Color.black.opacity(0.22)
     }
 
     /// The icon says what kind of thing was quoted; a quoted text needs none.
@@ -673,10 +1016,22 @@ struct BubbleMedia: View {
 /// instead, which is `RetryButton`'s job.
 struct BubbleTicks: View {
     let status: MessageStatus
+    /// Whether the line is up. While it is down, a sending message says
+    /// "Waiting for connection" instead of "Sending" (the web's label).
+    var online: Bool = true
+    /// Whether my own read receipts are on. With them off, a "read" is drawn
+    /// as a "delivered": the tick must not say it was read.
+    var readReceipts: Bool = true
+
+    /// The status as it is drawn: a read is downgraded when my receipts are off.
+    private var shown: MessageStatus {
+        if status == .read && !readReceipts { return .delivered }
+        return status
+    }
 
     var body: some View {
         Group {
-            switch status {
+            switch shown {
             case .sending:
                 Image(systemName: "clock")
             case .sent:
@@ -690,15 +1045,18 @@ struct BubbleTicks: View {
             }
         }
         .font(Cha7Type.small)
-        .foregroundStyle(status == .read ? Cha7Palette.accent : Cha7Palette.muted)
+        .foregroundStyle(shown == .read ? Cha7Palette.accent : Cha7Palette.muted)
         .help(words)
+        // The glyph's label is the word: Sending, Sent, Delivered or Read -
+        // and "Waiting for connection" while the line is down.
+        .accessibilityLabel(words)
     }
 
     /// Two checks, drawn as ONE glyph: a double checkmark is not in the
     /// system's set, and two separate ticks look like two ticks.
     private var checkmark: some View {
         DoubleCheckShape()
-            .stroke(status == .read ? Cha7Palette.accent : Cha7Palette.muted,
+            .stroke(shown == .read ? Cha7Palette.accent : Cha7Palette.muted,
                     style: StrokeStyle(lineWidth: DoubleCheckShape.pen(for: 12),
                                        lineCap: .round, lineJoin: .round))
             .frame(width: 16, height: 12)
@@ -707,8 +1065,8 @@ struct BubbleTicks: View {
     /// What the pointer says, which is the part the shape cannot carry. The words
     /// are the web's, and they are the accessible name as much as the tooltip.
     private var words: String {
-        switch status {
-        case .sending: return "Sending"
+        switch shown {
+        case .sending: return online ? "Sending" : "Waiting for connection"
         case .sent: return "Sent"
         case .delivered: return "Delivered"
         case .read: return "Read"
@@ -735,7 +1093,8 @@ struct ReplyBar: View {
                     BubbleQuote(quote: quote,
                                 author: "Replying to " + model.quoteAuthor(quote),
                                 once: model.showsOnce(quote),
-                                mine: true)
+                                mine: true,
+                                inBubble: false)
                     Button {
                         draft.clear()
                     } label: {

@@ -426,12 +426,12 @@ public enum Payload: Sendable, Equatable {
     /// A device of mine that holds the account key but not the chain asks the
     /// others for it: `ask` carries a one-time X25519 key, `give` the chain.
     public enum KeysPayload: Sendable, Equatable {
-        case ask(hx: String)
+        case ask(hx: String, hm: String)
         case give(e: Int, ck: String)
 
         func json() -> JSONValue {
             switch self {
-            case let .ask(hx): return .object([("t", .string("keys")), ("op", .string("ask")), ("hx", .string(hx))])
+            case let .ask(hx, hm): return .object([("t", .string("keys")), ("op", .string("ask")), ("hx", .string(hx)), ("hm", .string(hm))])
             case let .give(e, ck): return .object([("t", .string("keys")), ("op", .string("give")), ("e", .number(Double(e))), ("ck", .string(ck))])
             }
         }

@@ -431,13 +431,14 @@ final class Stage2DriverLoopTests: XCTestCase {
     /// the shape of a message id, and the answer carries the same one back.
     private func selfEnvelope(id: String) -> Envelope {
         Envelope(
-            v: 3,
+            v: 4,
             id: id,
             from: devA,
             to: devA,
             ts: 1_700_000_000_000,
             k: 0,
             ek: Base64URL.encode(Data(repeating: 7, count: 32)),
+            kc: Base64URL.encode(Data(repeating: 8, count: MLKEM.ciphertextBytes)),
             re: 1,
             rk: Base64URL.encode(Data(repeating: 9, count: 32)),
             ct: Base64URL.encode(Data(repeating: 11, count: 32)),

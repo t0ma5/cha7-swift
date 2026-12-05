@@ -128,17 +128,18 @@ struct StorageView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Remove local copies of photos, videos, audio and files older than:")
                 .font(Cha7Type.smallMedium)
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 ForEach(autoCleanDays, id: \.days) { option in
-                    Toggle(isOn: Binding(
-                        get: { cleanAsk == option.days || (cleanAsk == nil && model.autoCleanDays == option.days) },
-                        set: { if $0 { pickAutoClean(option.days) } }
-                    )) {
+                    HStack(spacing: 8) {
+                        // The web's switch: a 42×26 pill with an 18 px knob.
+                        Cha7Switch(isOn: Binding(
+                            get: { cleanAsk == option.days || (cleanAsk == nil && model.autoCleanDays == option.days) },
+                            set: { if $0 { pickAutoClean(option.days) } }
+                        ))
                         Text(option.label)
+                            .font(Cha7Type.body)
+                            .foregroundStyle(Cha7Palette.text)
                     }
-                    .toggleStyle(.button)
-                    .buttonStyle(.borderless)
-                    .tint(Cha7Palette.accent)
                 }
             }
             if let ask = cleanAsk {

@@ -107,11 +107,28 @@ extension Net {
     /// whether the record is usable; this only moves bytes: nil answer + the
     /// reason, or the record the inbox handed over.
     public enum KeyLookup: Sendable {
-        case record(Rkey)
+        /// The record as it came: the caller decides whether it is usable, and
+        /// whether it is one from before hybrid sealing (nothing may be sealed
+        /// to that, and the sender is told so).
+        case answer(JSONValue)
         /// 404 (nothing published / removed asker) — the caller's noKey
         /// cooldown decides the retry.
         case none
         case error(SendError)
+
+        /// What a status and a body mean, without the network: this only moves
+        /// bytes, so the transport test can pin it. What the record is worth —
+        /// usable, stale, or one from before hybrid sealing — is the key
+        /// ring's call.
+        public static func read(body: Data, status: Int) -> KeyLookup {
+            switch status {
+            case 200:
+                guard let json = JSONValue.tryParse(String(decoding: body, as: UTF8.self)) else { return .none }
+                return .answer(json)
+            case 404: return .none
+            default: return .error(SendError.statusError(status))
+            }
+        }
     }
 
     public func keyLookup(to: String, me: Identity, cert: String) async -> KeyLookup {
@@ -119,14 +136,7 @@ extension Net {
         let sig = me.signature(for: Signing.rkeyGetBytes(inbox: to, from: me.publicKeyB64, ts: ts)).base64URL
         let req = ApiRequest.keyLookup(to: to, from: me.publicKeyB64, ts: ts, sig: sig, cert: cert)
         let (body, status) = await perform(req)
-        switch status {
-        case 200:
-            guard let json = JSONValue.tryParse(String(decoding: body, as: UTF8.self)),
-                  let answer = KeyAnswer.parse(json) else { return .none }
-            return .record(answer.key)
-        case 404: return .none
-        default: return .error(SendError.statusError(status))
-        }
+        return KeyLookup.read(body: body, status: status)
     }
 
     /// One chunk up (PUT). 202 is the only good answer, exactly like

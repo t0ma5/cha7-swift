@@ -43,7 +43,10 @@ public enum ServerFrame: Sendable, Equatable {
     /// what the inbox holds of my rotating keys (nil: nothing published yet).
     case hello(Hello)
     /// Answer to an `rkeys` frame: 200 stored, 409 refused; `rk` after the change.
-    case rkeys(s: Int, rk: RkeyState?)
+    /// `rk` is RAW, like the hello's: the key ring has to see a record it
+    /// cannot parse (one from before hybrid sealing) to tell it from
+    /// "nothing published".
+    case rkeys(s: Int, rk: JSONValue?)
     case error(code: String)
     /// Answer to a `self` frame: HTTP-like status (202 = held for my other devices).
     case sent(id: String, s: Int)
@@ -89,9 +92,13 @@ public struct Hello: Sendable, Equatable {
     public var keep: Int?
     /// Most members a group chat may have, owner included (admin setting).
     public var maxGroup: Int?
-    public var rk: RkeyState?
+    /// What the inbox holds of my rotating keys, as it came (nil: nothing
+    /// published yet). RAW on purpose: `inbox.ts` hands `h.rk` to the key
+    /// ring untouched, and the ring tells a record from before hybrid sealing
+    /// (no `m`) from no record at all by looking at it.
+    public var rk: JSONValue?
 
-    public init(device: String, devices: [Device], vapid: String, maxFile: Int? = nil, keep: Int? = nil, maxGroup: Int? = nil, rk: RkeyState? = nil) {
+    public init(device: String, devices: [Device], vapid: String, maxFile: Int? = nil, keep: Int? = nil, maxGroup: Int? = nil, rk: JSONValue? = nil) {
         self.device = device; self.devices = devices; self.vapid = vapid
         self.maxFile = maxFile; self.keep = keep; self.maxGroup = maxGroup; self.rk = rk
     }
@@ -106,7 +113,7 @@ public struct Hello: Sendable, Equatable {
         if let maxFile { kv.append(("maxFile", .number(Double(maxFile)))) }
         if let keep { kv.append(("keep", .number(Double(keep)))) }
         if let maxGroup { kv.append(("maxGroup", .number(Double(maxGroup)))) }
-        kv.append(("rk", rk.map { $0.json } ?? .null))
+        kv.append(("rk", rk ?? .null))
         return .object(kv)
     }
 }
@@ -241,21 +248,18 @@ extension ServerFrame {
                 guard let n = x.intValue else { return nil }
                 maxGroup = Int(n)
             }
-            // `rk` is null or a record. Absent means null: the worker always
-            // writes the key, and a hello that lacks one is from a server the
-            // app does not know, so it is read the way the TypeScript reads
-            // `rk: undefined` — nothing published.
-            let rk: RkeyState?
-            if o["rk"] == nil || o["rk"] == .null { rk = nil }
-            else if let s = RkeyState.parse(o["rk"]) { rk = s }
-            else { return nil }
+            // `rk` is null or whatever the server holds. Absent means null: the
+            // worker always writes the key, and a hello that lacks one is from
+            // a server the app does not know, so it is read the way the
+            // TypeScript reads `rk: undefined` — nothing published. It is NOT
+            // parsed here: a record this app cannot read (one published before
+            // hybrid sealing) must not cost the whole hello, and the key ring
+            // is the place that knows what to make of it.
+            let rk: JSONValue? = (o["rk"] == nil || o["rk"] == .null) ? nil : o["rk"]
             return .hello(Hello(device: device, devices: devices, vapid: vapid, maxFile: maxFile, keep: keep, maxGroup: maxGroup, rk: rk))
         case "rkeys":
             guard let s = o["s"]?.intValue else { return nil }
-            let rk: RkeyState?
-            if o["rk"] == nil || o["rk"] == .null { rk = nil }
-            else if let parsed = RkeyState.parse(o["rk"]) { rk = parsed }
-            else { return nil }
+            let rk: JSONValue? = (o["rk"] == nil || o["rk"] == .null) ? nil : o["rk"]
             return .rkeys(s: Int(s), rk: rk)
         case "error":
             guard let code = o["code"]?.stringValue else { return nil }
@@ -381,7 +385,7 @@ extension ServerFrame {
         case let .hello(h):
             return h.json
         case let .rkeys(s, rk):
-            return .object([("t", .string("rkeys")), ("s", .number(Double(s))), ("rk", rk.map { $0.json } ?? .null)])
+            return .object([("t", .string("rkeys")), ("s", .number(Double(s))), ("rk", rk ?? .null)])
         case let .error(code):
             return .object([("t", .string("error")), ("code", .string(code))])
         case let .sent(id, s):

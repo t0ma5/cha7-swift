@@ -30,6 +30,7 @@ struct UsageView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Usage today")
                 .font(Cha7Type.heading)
+                .tracking(-0.16)
                 .foregroundStyle(Cha7Palette.text)
             if let answer = usage.today {
                 answerView(answer)

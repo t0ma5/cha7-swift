@@ -29,8 +29,22 @@ struct MediaView: View {
     /// Where the decrypted files live. Nil, or a file that is not there, means
     /// the view falls back to what travelled inside the message.
     var folder: URL?
+    /// The radius of the picture's own box: the web's 8 px, or 4 px for a
+    /// square of an album's grid.
+    var cornerRadius: CGFloat = Cha7Metrics.radius
+    /// A square of an album's grid: the picture is cropped to the cell the
+    /// album gives it (the web's `.img.tile`), and the state in it is the
+    /// smaller one.
+    var tile: Bool = false
     /// The load link: asks the model to fetch the file.
     var load: () -> Void
+
+    /// The model: the photo-blur setting lives there.
+    @EnvironmentObject private var model: AppModel
+    /// The shared layers: the Escape key unwinds an open media preview.
+    @ObservedObject private var layers = Cha7Layers.shared
+    /// The photo was tapped, so it is not blurred any more.
+    @State private var revealed = false
 
     private var media: MediaMeta? { message.media }
 
@@ -54,13 +68,22 @@ struct MediaView: View {
         VStack(alignment: .leading, spacing: 4) {
             if let media {
                 content(media)
-                if !media.have, !expired(media) { loadLink(media) }
+                // The way back for a file that is not here: the link under the
+                // row. A photo has none — its frame is the button (the web's
+                // `.img`), and a tap on it asks for the file.
+                if !media.have, !expired(media), media.kind != .image { loadLink(media) }
             }
         }
         // ESC closes the topmost layer of the media stage: the open video
         // player. One layer, exactly as the web's ESC unwinds only the topmost
         // (§4 of the spec) — a photo has no layer of its own here.
         .onExitCommand { closeVideo() }
+        // The Escape key unwinds the open preview from the composer's chain
+        // too (search, selection, media preview, edit, reply): the layer is
+        // closed from there, and the player follows.
+        .onChange(of: layers.mediaPreviewOpen) { _, open in
+            if !open { closeVideo() }
+        }
         .onDisappear { teardown() }
     }
 
@@ -78,14 +101,34 @@ struct MediaView: View {
     // MARK: - Photo
 
     @ViewBuilder private func photo(_ media: MediaMeta) -> some View {
-        if let image = fileImage(media) {
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
-                .background(Cha7Palette.bg)
-                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
-                .accessibilityLabel(media.have ? "Photo" : "Photo, \(sizeLabel(media))")
+        if tile {
+            tilePhoto(media)
+        } else if let image = fileImage(media) {
+            ZStack {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
+                    // The blur setting: the photo stays blurred until it is
+                    // tapped (the web's `class:blur` and its "Tap to view").
+                    .blur(radius: blurred ? 18 : 0)
+                if blurred {
+                    Label("Tap to view", systemImage: "photo")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.text)
+                        .shadow(radius: 2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Cha7Palette.bg.opacity(0.6)))
+                }
+            }
+            .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
+            .background(Cha7Palette.panel2)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { if blurred { revealed = true } }
+            .accessibilityLabel(media.have ? "Photo" : "Photo, \(sizeLabel(media))")
+            .accessibilityHint(blurred ? "Tap to view the photo" : "")
         } else if let image = thumbImage(media) {
             ZStack(alignment: .bottom) {
                 Image(nsImage: image)
@@ -93,7 +136,7 @@ struct MediaView: View {
                     .scaledToFill()
                     .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
                     .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                     .accessibilityLabel("Photo, \(sizeLabel(media))")
                 if !media.have {
                     Text(photoState(media))
@@ -105,18 +148,114 @@ struct MediaView: View {
                         .frame(maxWidth: BubbleMedia.photoMaxWidth)
                 }
             }
-            .background(Cha7Palette.bg)
-            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            .background(Cha7Palette.panel2)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         } else {
-            loadingRow(media)
+            // No picture at all yet: the web still draws the frame — the
+            // message's own aspect (4/3 when it is not known), the panel-2 box
+            // and the state in it — and a tap on it asks for the file.
+            photoFrame(media)
         }
     }
 
+    /// The web's `.img` frame with no picture in it: the state at the bottom
+    /// edge, and a tap that asks for the file (the web's `tapImage`).
+    @ViewBuilder private func photoFrame(_ media: MediaMeta) -> some View {
+        Button { tapPhoto(media) } label: {
+            Text(photoState(media))
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.text)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 6)
+                .padding(.bottom, 6)
+                .frame(width: BubbleMedia.photoMaxWidth,
+                       height: min(BubbleMedia.photoMaxWidth / photoAspect(media), BubbleMedia.photoMaxHeight),
+                       alignment: .bottom)
+                .background(Cha7Palette.panel2)
+        }
+        .buttonStyle(.plain)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .accessibilityLabel("Photo, \(sizeLabel(media))")
+        .help("Load photo")
+    }
+
+    /// A square of an album's grid (the web's `.img.tile`: `aspect-ratio: 1 /
+    /// 1`, `object-fit: cover`): the picture cropped to the cell, the state in
+    /// it, and a tap that reveals a blurred photo, asks for the file, or picks
+    /// the row in selection mode.
+    @ViewBuilder private func tilePhoto(_ media: MediaMeta) -> some View {
+        Button { tapPhoto(media) } label: {
+            ZStack(alignment: .bottom) {
+                if let image = fileImage(media) ?? thumbImage(media) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: blurred ? 18 : 0)
+                }
+                if blurred {
+                    Label("Tap to view", systemImage: "photo")
+                        .font(Cha7Type.tileState)
+                        .foregroundStyle(Cha7Palette.text)
+                        .shadow(radius: 2)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Cha7Palette.bg.opacity(0.6)))
+                        .padding(.bottom, 4)
+                } else if !media.have {
+                    Text(photoState(media))
+                        .font(Cha7Type.tileState)
+                        .foregroundStyle(Cha7Palette.text)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 2)
+                        .padding(.bottom, 6)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .background(Cha7Palette.panel2)
+        }
+        .buttonStyle(.plain)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        // The web's `.tile.on`: a ring and a quieter picture when picked.
+        .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .strokeBorder(Cha7Palette.accent, lineWidth: model.selected.contains(message.id) ? 3 : 0))
+        .opacity(model.selected.contains(message.id) ? 0.75 : 1)
+        .accessibilityLabel(media.have ? "Photo" : "Photo, \(sizeLabel(media))")
+    }
+
+    /// A tap on a photo that is not a picture yet: in selection mode it picks
+    /// the row, otherwise it reveals a blurred photo or asks for the file.
+    private func tapPhoto(_ media: MediaMeta) {
+        if model.selecting {
+            model.toggleSelect(message.id)
+            return
+        }
+        if blurred {
+            revealed = true
+        } else if !media.have {
+            load()
+        }
+    }
+
+    /// The frame's aspect: the picture's own, or 4/3 when it is not known
+    /// (the web's `ratio`).
+    private func photoAspect(_ media: MediaMeta) -> CGFloat {
+        guard let w = media.w, let h = media.h, w > 0, h > 0 else { return 4.0 / 3.0 }
+        return CGFloat(w / h)
+    }
+
+    /// Whether the photo stays blurred until it is tapped (the web's
+    /// `chats.blurPhotos`).
+    private var blurred: Bool {
+        model.blurPhotos && !revealed
+    }
+
+    /// The state of a photo that is not here yet (the web's own words).
     private func photoState(_ media: MediaMeta) -> String {
         if let error = media.error { return error }
         if expired(media) { return "No longer on the server" }
         if message.out && media.uploaded != true { return "…" }
-        return "Loading…"
+        return "Tap to load · \(sizeLabel(media))"
     }
 
     // MARK: - Video
@@ -126,8 +265,8 @@ struct MediaView: View {
             VStack(alignment: .leading, spacing: 4) {
                 PlayerView(player: player)
                     .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
-                    .background(Cha7Palette.bg)
-                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 HStack(spacing: 6) {
                     Button {
                         toggleVideoPlay()
@@ -163,7 +302,7 @@ struct MediaView: View {
                         .scaledToFill()
                         .clipped()
                 } else {
-                    Rectangle().fill(Cha7Palette.bg)
+                    Rectangle().fill(Cha7Palette.panel2)
                 }
                 if media.have && fileURL(media) != nil {
                     // The play circle, as the web's `.vplay`.
@@ -185,8 +324,8 @@ struct MediaView: View {
                 }
             }
             .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
-            .background(Cha7Palette.bg)
-            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            .background(Cha7Palette.panel2)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(media.have ? "Play video" : "Load video")
@@ -201,7 +340,7 @@ struct MediaView: View {
             return "\(fmtDur(media.dur ?? 0)) · \(sizeLabel(media))"
         }
         if message.out && media.uploaded != true { return "…" }
-        return "Loading video…"
+        return "Tap to load · \(fmtDur(media.dur ?? 0)) · \(sizeLabel(media))"
     }
 
     private func videoAccessibilityLabel(_ media: MediaMeta) -> String {
@@ -232,7 +371,6 @@ struct MediaView: View {
                     .background(Cha7Palette.accent)
                     .foregroundStyle(Cha7Palette.accentInk)
                     .clipShape(Circle())
-                    .shadow(radius: 1)
             }
             .buttonStyle(.plain)
             .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
@@ -251,7 +389,7 @@ struct MediaView: View {
                 .accessibilityLabel("Position")
 
             Text(fmtDur(playing || audioPos > 0 ? audioPos : (audioLength > 0 ? audioLength : (media.dur ?? 0))))
-                .font(Cha7Type.digits(13))
+                .font(Cha7Type.digits(11.52))
                 .foregroundStyle(Cha7Palette.muted)
                 .frame(minWidth: 34, alignment: .trailing)
 
@@ -259,15 +397,14 @@ struct MediaView: View {
                 cycleRate()
             } label: {
                 Text("\(rateLabel(rate))×")
-                    .font(Cha7Type.digits(13))
-                    .padding(.horizontal, Cha7Metrics.gap)
+                    .font(Cha7Type.time)
+                    .padding(.horizontal, 8)
                     .padding(.vertical, 1)
-                    .frame(minHeight: Cha7Metrics.controlHeight)
                     .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
             }
             .buttonStyle(.plain)
             .frame(minWidth: Cha7Metrics.tapTarget)
-            .foregroundStyle(Cha7Palette.muted)
+            .foregroundStyle(Cha7Palette.text)
             .accessibilityLabel("Playback speed \(rate)×. Change speed")
             .help("Playback speed")
         }
@@ -281,7 +418,7 @@ struct MediaView: View {
                 .foregroundStyle(Cha7Palette.muted)
                 .frame(width: 22, alignment: .center)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Audio")
+                Text(audioName(media))
                     .font(Cha7Type.bodyMedium)
                     .foregroundStyle(Cha7Palette.text)
                 Text(audioDetail(media))
@@ -291,25 +428,35 @@ struct MediaView: View {
         }
     }
 
+    /// "Audio" for an audio file, "Voice message" for a recorded note: the
+    /// only difference is whether the file has a name (the web's own rule).
+    private func audioName(_ media: MediaMeta) -> String {
+        guard let fname = media.fname, !fname.isEmpty else { return "Voice message" }
+        return "Audio"
+    }
+
+    /// The detail under the headline, in the web's words (MediaView.svelte:343).
     private func audioDetail(_ media: MediaMeta) -> String {
         if let error = media.error { return error }
         if expired(media) { return "No longer on the server" }
-        var parts: [String] = []
-        if let dur = media.dur, dur > 0 { parts.append(fmtDur(dur)) }
-        if !media.have { parts.append(message.out && media.uploaded != true ? "Uploading…" : "Loading…") }
-        parts.append(sizeLabel(media))
-        return parts.joined(separator: " · ")
+        if message.out && media.uploaded != true {
+            return "Loading \(audioName(media).lowercased())…"
+        }
+        return "\(audioName(media)) · \(sizeLabel(media))"
     }
 
     // MARK: - File
 
     @ViewBuilder private func file(_ media: MediaMeta) -> some View {
-        HStack(alignment: .top, spacing: Cha7Metrics.gap) {
+        HStack(alignment: .top, spacing: 10) {
+            // The web's `.ficon`: 34 px, the raised grey, the brand green.
             Image(systemName: "doc")
                 .font(Cha7Type.body)
-                .foregroundStyle(Cha7Palette.muted)
-                .frame(width: 22, alignment: .center)
-            VStack(alignment: .leading, spacing: 1) {
+                .foregroundStyle(Cha7Palette.accent)
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                    .fill(Cha7Palette.panel2))
+            VStack(alignment: .leading, spacing: 2) {
                 Text(fileName(media).isEmpty ? "File" : fileName(media))
                     .font(Cha7Type.bodyMedium)
                     .foregroundStyle(Cha7Palette.text)
@@ -320,11 +467,13 @@ struct MediaView: View {
                     .foregroundStyle(Cha7Palette.muted)
             }
             if media.have, fileURL(media) != nil {
+                // The web's `.save` is a green link, not a button.
                 Button {
                     saveFile(media)
                 } label: {
                     Text("Save")
-                        .cha7Button(.primary)
+                        .font(Cha7Type.smallMedium)
+                        .foregroundStyle(Cha7Palette.accent)
                 }
                 .buttonStyle(.plain)
                 .frame(minHeight: Cha7Metrics.tapTarget, alignment: .center)
@@ -387,66 +536,20 @@ struct MediaView: View {
         Names.cleanFileName(media.fname ?? "")
     }
 
+    /// The size, in the web's own two branches: "1.2 MB" over a megabyte,
+    /// and the kilobytes rounded up below it (MediaView.svelte:171).
     private func sizeLabel(_ media: MediaMeta) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(media.size), countStyle: .file)
+        let bytes = Double(media.size)
+        if bytes > 1024 * 1024 {
+            return String(format: "%.1f MB", bytes / 1024 / 1024)
+        }
+        return "\(Int(ceil(bytes / 1024))) KB"
     }
 
     private func expired(_ media: MediaMeta) -> Bool {
         !media.have && !message.out && Date().millisSinceEpoch - message.ts > Cha7Protocol.retentionMs
     }
 
-    private func loadingRow(_ media: MediaMeta) -> some View {
-        HStack(alignment: .top, spacing: Cha7Metrics.gap) {
-            Image(systemName: imageIcon(media))
-                .font(Cha7Type.body)
-                .foregroundStyle(Cha7Palette.muted)
-                .frame(width: 22, alignment: .center)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(headline(media))
-                    .font(Cha7Type.bodyMedium)
-                    .foregroundStyle(Cha7Palette.text)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                Text(loadingDetail(media))
-                    .font(Cha7Type.note)
-                    .foregroundStyle(Cha7Palette.muted)
-            }
-        }
-    }
-
-    private func imageIcon(_ media: MediaMeta) -> String {
-        switch media.kind {
-        case .image: return "photo"
-        case .video: return "video"
-        case .audio: return "music.note"
-        case .file: return "doc"
-        }
-    }
-
-    /// The headline: a file is called by its name; everything else by what it is.
-    private func headline(_ media: MediaMeta) -> String {
-        switch media.kind {
-        case .file:
-            let name = fileName(media)
-            return name.isEmpty ? "File" : name
-        case .video: return "Video"
-        case .audio: return "Audio"
-        case .image: return "Photo"
-        }
-    }
-
-    private func loadingDetail(_ media: MediaMeta) -> String {
-        if let error = media.error { return error }
-        var parts: [String] = []
-        if let dur = media.dur, dur > 0 { parts.append(fmtDur(dur)) }
-        if expired(media) {
-            parts.append("No longer on the server")
-        } else if !media.have {
-            parts.append(message.out && media.uploaded != true ? "Uploading…" : "Loading…")
-        }
-        parts.append(sizeLabel(media))
-        return parts.joined(separator: " · ")
-    }
 
     private func rateLabel(_ rate: Double) -> String {
         rate == rate.rounded() ? String(Int(rate)) : String(rate)
@@ -537,6 +640,8 @@ struct MediaView: View {
         videoPlayer = player
         videoOpen = true
         videoPlaying = true
+        // The open preview is a layer the Escape key unwinds.
+        layers.mediaPreviewOpen = true
         observeVideo(player)
         player.play()
     }
@@ -562,6 +667,7 @@ struct MediaView: View {
         videoPlayer?.pause()
         videoPlaying = false
         videoOpen = false
+        if layers.mediaPreviewOpen { layers.mediaPreviewOpen = false }
     }
 
     private func teardown() {

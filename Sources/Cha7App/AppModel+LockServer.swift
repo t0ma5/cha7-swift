@@ -164,6 +164,12 @@ extension AppModel {
         throw signedFailure(status: status, serverText: String(decoding: data, as: UTF8.self))
     }
 
+    /// The panic PIN is taken away: the same signed `panic`, with no proof
+    /// (the web's `lockRemovePanic`).
+    func lockRemovePanic(id: String) async throws {
+        try await lockPanic(id: id, proof: nil)
+    }
+
     private func lockDelOrThrow(id: String) async throws {
         guard let identity, let net else { throw LockFailure("The app is not ready yet.") }
         let ts = Int64(Date().millisSinceEpoch)

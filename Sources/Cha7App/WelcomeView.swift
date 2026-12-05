@@ -47,6 +47,7 @@ struct WelcomeView: View {
                 // is the one screen with nothing else on it.
                 Text("cha7")
                     .font(Cha7Type.title)
+                    .tracking(-0.56)
                     .foregroundStyle(Cha7Palette.text)
                 Text("Private messages that only you and the people you invite can read.")
                     .font(Cha7Type.small)
@@ -57,15 +58,13 @@ struct WelcomeView: View {
 
             // The link, the invitation or the bootstrap secret.
             TextField("Paste the link from your other device", text: $pasted)
-                .textFieldStyle(.roundedBorder)
-                .font(Cha7Type.body)
+                .cha7Field()
                 .frame(maxWidth: 460)
 
             if case .device = input {
                 // The code the other device shows next to the link.
                 TextField("XXXX-XXXX", text: $code)
-                    .textFieldStyle(.roundedBorder)
-                    .font(Cha7Type.body)
+                    .cha7Field(monospaced: true)
                     .frame(maxWidth: 200)
                 Text("Code shown on your other device")
                     .font(Cha7Type.note)
@@ -74,14 +73,20 @@ struct WelcomeView: View {
 
             if case .invite = input {
                 TextField("Your name, as contacts will see it", text: $name)
-                    .textFieldStyle(.roundedBorder)
-                    .font(Cha7Type.body)
+                    .cha7Field()
                     .frame(maxWidth: 460)
             }
 
             Button(action: go) {
+                // The web's `.btn`: 44 px tall, 10×20 of padding.
                 Text(busy ? "Linking…" : buttonTitle)
-                    .cha7Button()
+                    .font(Cha7Type.button)
+                    .foregroundStyle(Cha7Palette.accentInk)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44)
+                    .background(Cha7Palette.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
                     .frame(minWidth: 160)
             }
             .buttonStyle(.plain)
@@ -103,7 +108,8 @@ struct WelcomeView: View {
             }
         }
         .padding(28)
-        .frame(maxWidth: 560, maxHeight: 420)
+        // The web's `.welcome` is 440 px wide (Welcome.svelte:580).
+        .frame(maxWidth: 440, maxHeight: 420)
         // Painted: the screen is the app's own surface, and an unpainted one
         // is a hole in the window's picture (the snapshot shows it white).
         .background(Cha7Palette.bg)

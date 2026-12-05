@@ -44,6 +44,20 @@ final class Stage2TextTests: XCTestCase {
             }
         }
     }
+
+    /// The one-line preview (`batch.ts`'s `preview`) is the Markdown engine's
+    /// plain text, not the old flat one: `last_text` is a stored field, so both
+    /// clients have to write the same line for the same message.
+    func testThePreviewIsTheMarkdownPlainText() {
+        let text = Message(peer: "ann", id: "m1", out: false, ts: 1, status: .received,
+                           type: "text", kind: .text, text: "a **big** deal")
+        XCTAssertEqual(messagePreview(text), "a big deal")
+        let photo = Message(peer: "ann", id: "m2", out: false, ts: 2, status: .received,
+                            type: "media", kind: .image, text: "# atardecer")
+        XCTAssertEqual(messagePreview(photo), "Photo: atardecer")
+        // And the search reads the text the same way (db.ts's `searchHit`).
+        XCTAssertTrue(Store.isSearchHit(text, "big deal"))
+    }
 }
 
 /// Dump the value as a readable string.

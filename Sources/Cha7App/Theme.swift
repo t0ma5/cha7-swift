@@ -97,6 +97,26 @@ enum Cha7Type {
     static let note = font(12.8, .regular)
     /// A tag — .68rem (10.9), 600.
     static let tag = font(10.9, .semibold)
+    /// The state written in a square of an album's grid — .68rem (10.9).
+    static let tileState = font(10.9, .regular)
+    /// The brand line — 1.2rem (19.2), 750 (bold is the nearest weight).
+    static let brand = font(19.2, .bold)
+    /// A row's preview — .9rem (14.4).
+    static let last = font(14.4, .regular)
+    /// A row's time — .75rem (12).
+    static let time = font(12, .regular)
+    /// A row's badge — .75rem (12), 700.
+    static let badge = font(12, .bold)
+    /// A section's name — .72rem (11.52), 600.
+    static let section = font(11.52, .semibold)
+    /// A count next to a tab — .72rem (11.52), 700.
+    static let count = font(11.52, .bold)
+    /// An avatar's letter — 1.05rem (16.8), 700.
+    static let avatar = font(16.8, .bold)
+    /// A card's title (the settings legend) — .72rem (11.52), 700.
+    static let cardTitle = font(11.52, .bold)
+    /// A small title — .9rem (14.4).
+    static let smallTitle = font(14.4, .regular)
     /// A bubble's text: the body size, the web's 1.45 line height.
     static let bubble = font(16, .regular)
     /// A clock or a counter: the same size, with figures that do not dance.
@@ -133,7 +153,7 @@ enum Cha7Palette {
     /// The brand and the action colour: ONE green (the web's `--green`).
     static let accent = dynamic(dark: 0x22B26A, light: 0x17915A)
     /// The words on an accent surface (the web's `--accent-ink`).
-    static let accentInk = dynamic(dark: 0x0B0D12, light: 0xFFFFFF)
+    static let accentInk = dynamic(dark: 0x0B0D12, light: 0x0B0D12)
     /// The blue of the logo (the web's `--blue`).
     static let blue = dynamic(dark: 0x6C8FEB, light: 0x3A67CE)
     /// The yellow of the logo, and of "attention" (the web's `--yellow`).
@@ -178,8 +198,12 @@ enum Cha7Metrics {
     static let gap: CGFloat = 8
     /// The padding inside a card (the web's `.panel`).
     static let panelPadding: CGFloat = 14
-    /// The padding inside a bubble.
-    static let bubblePadding: CGFloat = 9
+    /// The padding inside a bubble: the web's `padding: 6px 10px`.
+    static let bubblePaddingV: CGFloat = 6
+    static let bubblePaddingH: CGFloat = 10
+    /// The body's line height: the web's `line-height: 1.45` on 16 px
+    /// (the extra space between two lines is 0.45 of the size).
+    static let lineSpacing: CGFloat = 7.2
     /// The chat log's left and right margin.
     static let inset: CGFloat = 12
     /// A field's height (the web's `min-height: 40px`).
@@ -188,9 +212,60 @@ enum Cha7Metrics {
     static let rowHeight: CGFloat = 48
     /// An icon button's target (the web's `.icon-btn`).
     static let tapTarget: CGFloat = 44
-    /// A button's height on macOS: the system's own, a little taller than the
-    /// web's touch-sized 40 px, because a mouse is not a finger.
-    static let controlHeight: CGFloat = 30
+    /// A button's height: the web's `min-height: 40px` (app.css:432).
+    static let controlHeight: CGFloat = 40
+}
+
+// MARK: - The clock and the day
+
+/// The web's time(ts): 24-hour, HH:mm, no AM/PM - on every Mac, whatever
+/// the locale's habit with AM and PM is (the chat list's own "when" is the
+/// same rule, in ChatListView.swift).
+enum Cha7Clock {
+    static func time(_ ms: Double) -> String {
+        formatter.string(from: Date(timeIntervalSince1970: ms / 1000))
+    }
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+}
+
+/// The web's day(ts): Today, Yesterday, and otherwise the short weekday,
+/// the day and the short month - with the year only when it is not the
+/// current one (Fri, 21 Nov; Fri, 21 Nov 2025).
+enum Cha7Day {
+    static func label(_ ms: Double) -> String {
+        let date = Date(timeIntervalSince1970: ms / 1000)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        var text = dayAndMonth.string(from: date)
+        if calendar.component(.year, from: date) != calendar.component(.year, from: Date()) {
+            text += " " + year.string(from: date)
+        }
+        return text
+    }
+
+    private static let dayAndMonth: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "EEE, d MMM"
+        return f
+    }()
+
+    private static let year: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "yyyy"
+        return f
+    }()
 }
 
 // MARK: - The parts that are already made
@@ -216,15 +291,34 @@ struct Cha7Note: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(Cha7Type.note)
-            .foregroundStyle(Cha7Palette.text)
+            .font(Cha7Type.note.weight(tone == .danger ? .semibold : .regular))
+            .lineSpacing(3.84)
+            .foregroundStyle(textColor)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Cha7Palette.panel)
+            // The web mixes the attention colour into the panel (6%), and the
+            // danger colour into it (12%): the note is tinted, not just edged.
+            .background(tint)
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                 .strokeBorder(borderColor, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+    }
+
+    /// The note's own colour: the danger one says so in the words too.
+    private var textColor: Color {
+        tone == .danger ? Cha7Palette.danger : Cha7Palette.text
+    }
+
+    /// The tint over the panel: `color-mix(in srgb, var(--attn) 6%, var(--panel))`
+    /// and the same with the danger colour at 12%.
+    private var tint: Color {
+        switch tone {
+        case .plain: return .clear
+        case .warn: return Cha7Palette.yellow.opacity(0.06)
+        case .danger: return Cha7Palette.danger.opacity(0.12)
+        }
     }
 
     private var borderColor: Color {
@@ -244,7 +338,6 @@ struct Cha7Tag: ViewModifier {
             .foregroundStyle(Cha7Palette.muted)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .background(Cha7Palette.panel2)
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
                 .strokeBorder(Cha7Palette.border, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous))
@@ -297,6 +390,156 @@ struct Cha7ButtonLabel: ViewModifier {
     }
 }
 
+// MARK: - The parts the web draws with CSS
+
+/// A field: the web's `input` — a raised surface, a hairline, the web's own
+/// padding (app.css:107-122).
+///
+/// The system field is not it: macOS draws its own rounded border and its own
+/// background, and the web's field is a flat panel-2 rectangle with a 1 px
+/// field-border edge.
+struct Cha7Field: ViewModifier {
+    /// A field that shows digits (a PIN, a code) and keeps them still.
+    var monospaced: Bool = false
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(monospaced ? Cha7Type.digits(16).monospaced() : Cha7Type.body)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .frame(minHeight: Cha7Metrics.fieldHeight)
+            .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .fill(Cha7Palette.panel2))
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .strokeBorder(Cha7Palette.fieldBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+    }
+}
+
+/// The logo: the web's `.logo` (app.css:386-410) — a disc with the brand's
+/// stripes inside it and the blue/red ring around it.
+///
+/// The stripes are the web's own gradient: nothing from 0 to 36%, the green
+/// from 36 to 50%, the yellow from 50 to 64%, nothing from 64 to 100%. The ring
+/// is 2 px (a twelfth of the disc) and is blue on the left, red on the right.
+struct Cha7Logo: View {
+    /// The disc's diameter: 22 px in the app (the web's `.logo`).
+    var size: CGFloat = 22
+
+    var body: some View {
+        ZStack {
+            Circle().fill(stripes)
+            Circle().strokeBorder(ring, lineWidth: ringWidth)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    /// The stripes inside the disc.
+    private var stripes: LinearGradient {
+        LinearGradient(stops: [
+            .init(color: .clear, location: 0),
+            .init(color: .clear, location: 0.36),
+            .init(color: Cha7Palette.accent, location: 0.36),
+            .init(color: Cha7Palette.accent, location: 0.5),
+            .init(color: Cha7Palette.yellow, location: 0.5),
+            .init(color: Cha7Palette.yellow, location: 0.64),
+            .init(color: .clear, location: 0.64),
+            .init(color: .clear, location: 1),
+        ], startPoint: .leading, endPoint: .trailing)
+    }
+
+    /// The ring: the logo's blue on the left, its red on the right.
+    private var ring: LinearGradient {
+        LinearGradient(colors: [Cha7Palette.blue, Cha7Logo.red],
+                       startPoint: .leading, endPoint: .trailing)
+    }
+
+    /// A twelfth of the diameter, as the web's `--ring`.
+    private var ringWidth: CGFloat { max(1, size / 11) }
+
+    /// The web's `--red`: the right half of the logo's ring.
+    static let red = Color(red: 0xd8 / 255, green: 0x1e / 255, blue: 0x05 / 255)
+}
+
+/// A switch: the web's checkbox (app.css:456-471) — a 42×26 pill with an
+/// 18 px knob, green when it is on.
+struct Cha7Switch: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            Capsule()
+                .fill(isOn ? Cha7Palette.accent : Cha7Palette.panel2)
+                .frame(width: 42, height: 26)
+                .overlay(Capsule().strokeBorder(Cha7Palette.fieldBorder, lineWidth: 1))
+                .overlay(alignment: isOn ? .trailing : .leading) {
+                    Circle()
+                        .fill(isOn ? Cha7Palette.accentInk : Cha7Palette.muted)
+                        .frame(width: 18, height: 18)
+                        .padding(.horizontal, 3)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+}
+
+// MARK: - The runs of a chat
+
+/// Where a bubble sits in a run of messages from one side (the web's
+/// `g-first` / `g-mid` / `g-last`).
+///
+/// A run is a stretch of messages from the same side, sent within three
+/// minutes of each other, on the same day (the web's `lib/group.ts`). The
+/// corners that join the run are smaller, so a run reads as one block.
+enum BubbleRun: Equatable {
+    case alone
+    case first
+    case middle
+    case last
+
+    /// The bubble's four corners: the joining ones are 4 px, the rest are the
+    /// full radius. The web's own rules, read once.
+    func corners(mine: Bool) -> (topLeading: CGFloat, topTrailing: CGFloat,
+                                 bottomLeading: CGFloat, bottomTrailing: CGFloat) {
+        let r = Cha7Metrics.radius
+        let joined: CGFloat = 4
+        switch self {
+        case .alone:
+            return (r, r, r, r)
+        case .first:
+            return mine ? (r, r, r, joined) : (r, r, joined, r)
+        case .last:
+            return mine ? (r, joined, r, r) : (joined, r, r, r)
+        case .middle:
+            return mine ? (r, joined, r, joined) : (joined, r, joined, r)
+        }
+    }
+}
+
+// MARK: - The window's own facts
+
+/// The width of the window, in points.
+///
+/// The chat log's own inset reads it, because the web's log has one inset on
+/// a narrow screen and another on a wide one (Home.svelte:1366, a media query
+/// on the viewport), and a Mac window is the same thing as a viewport.
+private struct Cha7WindowWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// The width of the window the view is in.
+    var cha7WindowWidth: CGFloat {
+        get { self[Cha7WindowWidthKey.self] }
+        set { self[Cha7WindowWidthKey.self] = newValue }
+    }
+}
+
 // MARK: - How a view asks for them
 
 extension View {
@@ -313,6 +556,11 @@ extension View {
     /// A tag chip (the web's `.tag`).
     func cha7Tag() -> some View {
         modifier(Cha7Tag())
+    }
+
+    /// A field (the web's `input`): panel-2, a hairline, the web's padding.
+    func cha7Field(monospaced: Bool = false) -> some View {
+        modifier(Cha7Field(monospaced: monospaced))
     }
 
     /// A button's label: `.primary`, `.ghost`, `.link` or `.danger`.

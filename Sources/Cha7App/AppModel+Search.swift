@@ -1,23 +1,26 @@
 // The search in the open chat (the web's `Ctrl/Cmd+F`).
 //
 // The web client has a search bar over the log: the words you type are found
-// in the chat, a counter says which one you are on, and two buttons walk
-// through the hits. It is the same search in the native app, with one honest
-// difference: the web scans the whole database of this chat, while the native
-// app searches the page it has loaded (the newest 200 rows) — the rows it can
-// also scroll to. The counter therefore says how many hits are in the loaded
-// page, and that is what it means.
+// in the chat, a counter says which one is on, and two buttons walk through
+// the hits. It is the same search in the native app, with one difference in
+// how it is done: the web scans the whole database of this chat in the
+// background (IndexedDB) while the loaded window answers at once, and the
+// counter says "…" while the scan runs. This one does the same: the loaded
+// page answers at once, and the whole stored history is scanned behind it
+// (one statement per page, the same paging the chat window uses).
 
 import Foundation
 import SwiftUI
+import Cha7Core
 
 extension AppModel {
-    /// The counter the web shows: `{n} / {total}`, or nothing while the box
-    /// is empty.
+    /// The counter the web shows: `{n} / {total}`, "…" while the whole
+    /// history is being scanned, or nothing while the box is empty.
     var searchCounter: String? {
         guard !chatSearchText.isEmpty else { return nil }
+        if searchScanning { return "…" }
         guard !chatSearchHits.isEmpty else { return "None" }
-        return "\(chatSearchIndex + 1) / \(chatSearchHits.count)"
+        return "\(chatSearchIndex + 1) / \(searchTotal)"
     }
 
     /// The search bar opens.
@@ -32,25 +35,44 @@ extension AppModel {
         chatSearchText = ""
         chatSearchHits = []
         chatSearchIndex = -1
+        searchScanning = false
+        searchTotal = 0
     }
 
     /// What was typed changes what is found.
+    ///
+    /// The loaded page answers at once; the whole stored history is scanned
+    /// after it, and the counter says "…" until that scan lands (the web's
+    /// `searchHistory`).
     func searchFor(_ text: String) {
         chatSearchText = text
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else {
             chatSearchHits = []
             chatSearchIndex = -1
+            searchTotal = 0
+            searchScanning = false
             return
         }
         // The words of the row: its text (a caption for a photo) and the name
-        // of its file. Case does not matter, as in the web's own filter.
+        // of its file. Case does not matter, as in the web's own filter, and
+        // a deleted or view-once message is never found.
         let needle = words.lowercased()
-        chatSearchHits = messages.filter { row in
-            let body = (row.text + " " + (row.media?.fname ?? "")).lowercased()
-            return body.contains(needle)
-        }.map { $0.id }
+        chatSearchHits = messages.filter { Store.isSearchHit($0, needle) }.map { $0.id }
         chatSearchIndex = chatSearchHits.isEmpty ? -1 : 0
+        searchTotal = chatSearchHits.count
+        searchScanning = true
+        let peer = openPeer
+        Task { @MainActor [weak self] in
+            guard let self, let peer, let store = self.store else { return }
+            let ids = (try? store.searchMessages(peer: peer, query: words)) ?? []
+            // Another word came while the scan ran: these are not its hits.
+            guard self.chatSearchText == text else { return }
+            self.chatSearchHits = ids
+            self.searchTotal = ids.count
+            self.chatSearchIndex = ids.isEmpty ? -1 : 0
+            self.searchScanning = false
+        }
     }
 
     /// The next hit (and the first, when it was the last one).

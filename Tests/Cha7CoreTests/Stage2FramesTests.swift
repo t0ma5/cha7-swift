@@ -9,6 +9,10 @@ import XCTest
 
 final class Stage2FramesTests: XCTestCase {
     let v = Vectors.shared
+    /// A syntactically valid ML-KEM-768 public key (1579 characters) and
+    /// ciphertext (1451): the frames check the shape, never the bytes.
+    private var mKey: String { String(repeating: "m", count: 1579) }
+    private var kc: String { String(repeating: "k", count: 1451) }
 
     // ---------- the rkey record (shared/src/rkey.ts) ----------
 
@@ -19,25 +23,29 @@ final class Stage2FramesTests: XCTestCase {
         let json = JSONValue.object([
             ("e", .number(Double(rec["e"] as? Int ?? 0))),
             ("x", .string(rec["x"] as? String ?? "")),
+            ("m", .string(rec["m"] as? String ?? "")),
             ("sig", .string(rec["sig"] as? String ?? "")),
         ])
         let parsed = try XCTUnwrap(Rkey.parse(json))
         XCTAssertEqual(parsed.epoch, rec["e"] as? Int)
         XCTAssertEqual(parsed.x, rec["x"] as? String)
+        XCTAssertEqual(parsed.m, rec["m"] as? String)
         XCTAssertEqual(parsed.sig, rec["sig"] as? String)
-        // Its wire form is what we print: the same three keys, this order.
+        // Its wire form is what we print: the same four keys, this order.
         XCTAssertEqual(JSONValue.stringify(parsed.json), JSONValue.stringify(json))
 
         // The record re-encoded and re-read is itself, and the RkeyState's
         // `to` must not be before its epoch.
         let state = try XCTUnwrap(RkeyState.parse(.object([
             ("e", .number(7)), ("x", .string("x".padding(toLength: 43, withPad: "x", startingAt: 0))),
+            ("m", .string(mKey)),
             ("sig", .string("s".padding(toLength: 86, withPad: "s", startingAt: 0))), ("to", .number(9)),
         ])))
         XCTAssertEqual(state.key.epoch, 7)
         XCTAssertEqual(state.to, 9)
         XCTAssertNil(RkeyState.parse(.object([
             ("e", .number(7)), ("x", .string("x".padding(toLength: 43, withPad: "x", startingAt: 0))),
+            ("m", .string(mKey)),
             ("sig", .string("s".padding(toLength: 86, withPad: "s", startingAt: 0))), ("to", .number(6)),
         ])), "a state that ends before its own epoch is nonsense")
     }
@@ -48,20 +56,29 @@ final class Stage2FramesTests: XCTestCase {
         let good = JSONValue.object([
             ("e", .number(20_002)),
             ("x", .string(String(repeating: "A", count: 43))),
+            ("m", .string(mKey)),
             ("sig", .string(String(repeating: "B", count: 86))),
         ])
         XCTAssertNotNil(Rkey.parse(good))
-        XCTAssertNil(Rkey.parse(.object([("e", .number(0)), ("x", good["x"]!), ("sig", good["sig"]!)])), "epoch 0 is a handoff, never a published key")
-        XCTAssertNil(Rkey.parse(.object([("e", .number(1.5)), ("x", good["x"]!), ("sig", good["sig"]!)])), "a fraction is not an epoch")
-        XCTAssertNil(Rkey.parse(.object([("e", .number(20_002)), ("x", .string("short")), ("sig", good["sig"]!)])))
-        XCTAssertNil(Rkey.parse(.object([("e", .number(20_002)), ("x", good["x"]!), ("sig", .string("tooshort"))])))
+        XCTAssertNil(Rkey.parse(.object([("e", .number(0)), ("x", good["x"]!), ("m", good["m"]!), ("sig", good["sig"]!)])), "epoch 0 is a handoff, never a published key")
+        XCTAssertNil(Rkey.parse(.object([("e", .number(1.5)), ("x", good["x"]!), ("m", good["m"]!), ("sig", good["sig"]!)])), "a fraction is not an epoch")
+        XCTAssertNil(Rkey.parse(.object([("e", .number(20_002)), ("x", .string("short")), ("m", good["m"]!), ("sig", good["sig"]!)])))
+        XCTAssertNil(Rkey.parse(.object([("e", .number(20_002)), ("x", good["x"]!), ("m", good["m"]!), ("sig", .string("tooshort"))])))
+        // A record from before hybrid sealing is not a record: nothing may be
+        // sealed to X25519 alone, so it is refused here (and `withoutPq` is
+        // what tells the sender why).
+        XCTAssertNil(Rkey.parse(.object([("e", .number(20_002)), ("x", good["x"]!), ("sig", good["sig"]!)])), "no ML-KEM key at all")
+        XCTAssertNil(Rkey.parse(.object([("e", .number(20_002)), ("x", good["x"]!), ("m", .null), ("sig", good["sig"]!)])), "m: null is not an m")
+        XCTAssertNil(Rkey.parse(.object([("e", .number(20_002)), ("x", good["x"]!), ("m", .string(String(repeating: "m", count: 1578))), ("sig", good["sig"]!)])), "an m of the wrong length")
+        XCTAssertTrue(Rkey.withoutPq(.object([("e", .number(20_002)), ("x", good["x"]!), ("sig", good["sig"]!)])))
+        XCTAssertFalse(Rkey.withoutPq(good), "a v2 record is not one from before hybrid sealing")
         XCTAssertNil(Rkey.parse(.string("nope")))
     }
 
     func testCurrentRkey() throws {
         let x = String(repeating: "A", count: 43)
         let sig = String(repeating: "B", count: 86)
-        let mk = { (e: Int) in Rkey(epoch: e, x: x, sig: sig) }
+        let mk = { (e: Int) in Rkey(epoch: e, x: x, m: self.mKey, sig: sig) }
         // The chain of days the record names: now must be inside an epoch for
         // a key to be "usable", so pick now = epoch 100.5 days.
         let now = Cha7Protocol.rotateMs * 100.5
@@ -78,8 +95,8 @@ final class Stage2FramesTests: XCTestCase {
     private var msgId: String { String(repeating: "z", count: 21) + "y" }
 
     func testClientFramesRoundTrip() throws {
-        let env = Envelope(v: 3, id: msgId, from: pubA, to: pubA, ts: 1_700_000_000_000, k: 0,
-                           ek: String(repeating: "e", count: 43), re: 20_000,
+        let env = Envelope(v: 4, id: msgId, from: pubA, to: pubA, ts: 1_700_000_000_000, k: 0,
+                           ek: String(repeating: "e", count: 43), kc: kc, re: 20_000,
                            rk: String(repeating: "r", count: 43), ct: "AAAA", sig: String(repeating: "s", count: 86))
         let cases: [ClientFrame] = [
             .ack(keys: [AckKey(from: pubA, id: msgId), AckKey(from: pubB, id: msgId, k: 7)]),
@@ -95,7 +112,7 @@ final class Stage2FramesTests: XCTestCase {
             .contact(pub: pubA, state: nil),
             .selfEnvelope(env, retry: false),
             .selfEnvelope(env, retry: true),
-            .rkeys(mode: .add, keys: [Rkey(epoch: 20_001, x: String(repeating: "x", count: 43), sig: String(repeating: "s", count: 86))]),
+            .rkeys(mode: .add, keys: [Rkey(epoch: 20_001, x: String(repeating: "x", count: 43), m: mKey, sig: String(repeating: "s", count: 86))]),
         ]
         for frame in cases {
             let text = frame.jsonString
@@ -143,11 +160,13 @@ final class Stage2FramesTests: XCTestCase {
     // ---------- the frames the server writes ----------
 
     func testServerFramesRoundTrip() throws {
-        let env = Envelope(v: 3, id: msgId, from: pubA, to: pubB, ts: 1_700_000_000_000, k: 20_001,
-                           ek: String(repeating: "e", count: 43), re: 20_000,
+        let env = Envelope(v: 4, id: msgId, from: pubA, to: pubB, ts: 1_700_000_000_000, k: 20_001,
+                           ek: String(repeating: "e", count: 43), kc: kc, re: 20_000,
                            rk: String(repeating: "r", count: 43), ct: "AAAA", sig: String(repeating: "s", count: 86))
         let device = Hello.Device(id: msgId, added: 1_700_000_000_000, seen: 1_700_000_001_000, push: true)
-        let rk = RkeyState(key: Rkey(epoch: 20_000, x: String(repeating: "x", count: 43), sig: String(repeating: "s", count: 86)), to: 20_035)
+        // `rk` is the raw record, the way the server writes it and the key
+        // ring reads it.
+        let rk = RkeyState(key: Rkey(epoch: 20_000, x: String(repeating: "x", count: 43), m: mKey, sig: String(repeating: "s", count: 86)), to: 20_035).json
         let cases: [ServerFrame] = [
             .messages(envs: [env.jsonValue], keys: [0, 41]),
             .messages(envs: [], keys: nil),
@@ -177,9 +196,16 @@ final class Stage2FramesTests: XCTestCase {
             XCTAssertNotNil(Envelope.parse(envs[1]), "the readable envelope is still readable")
             XCTAssertNil(Envelope.parse(envs[0]), "the unreadable one stays unreadable")
         } else { XCTFail("a frame with one old envelope must still parse") }
-        // A hello whose rk is half a record is refused, whole.
-        let badHello = "{\"t\":\"hello\",\"device\":\"\(msgId)\",\"devices\":[],\"vapid\":\"\",\"rk\":{\"e\":1,\"x\":\"\(String(repeating: "x", count: 43))\"}}"
-        XCTAssertNil(ServerFrame.parse(badHello))
+        // A hello whose rk is half a record still ARRIVES: the key ring is
+        // the place that knows what to make of it (a record published before
+        // hybrid sealing has no `m`), and dropping the whole hello for it
+        // would leave the app without its devices or its limits.
+        let halfHello = "{\"t\":\"hello\",\"device\":\"\(msgId)\",\"devices\":[],\"vapid\":\"\",\"rk\":{\"e\":1,\"x\":\"\(String(repeating: "x", count: 43))\"}}"
+        if case .hello(let h)? = ServerFrame.parse(halfHello) {
+            XCTAssertNotNil(h.rk, "the raw record arrives")
+            XCTAssertNil(RkeyState.parse(h.rk), "and it is not a record this app can use")
+            XCTAssertTrue(Rkey.withoutPq(h.rk), "it is one from before hybrid sealing")
+        } else { XCTFail("a hello with a record it cannot parse must still arrive") }
         // The worker's null rk reads as "nothing published".
         let nullRk = "{\"t\":\"hello\",\"device\":\"\(msgId)\",\"devices\":[],\"vapid\":\"\",\"rk\":null}"
         if case .hello(let h)? = ServerFrame.parse(nullRk) { XCTAssertNil(h.rk) } else { XCTFail("null rk must parse") }

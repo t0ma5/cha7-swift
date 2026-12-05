@@ -207,10 +207,15 @@ extension AppModel {
         }
         guard let driver else { return }
         let error = await driver.send(to: peer, id: row.id, ts: row.ts, payload: payload)
-        row.status = error == nil ? .sent : .failed
+        // The same two answers as everywhere else: a failure that can go away
+        // leaves the row queued, and the ladder tries it again.
+        row.status = error == nil ? .sent : (error?.retry == true ? .sending : .failed)
         _ = try? store.save(row)
         if openPeer == row.peer, let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
-        if let error { errorText = error.message }
+        if let error {
+            errorText = error.message
+            if error.retry { armOutboxRetry() }
+        }
         refreshLast(row.peer)
     }
 
@@ -254,6 +259,9 @@ extension AppModel {
     func canEdit(_ message: Message) -> Bool {
         message.out && !message.deleted && message.once == nil
             && Date().millisSinceEpoch - message.ts <= Cha7Protocol.editWindowMs
+            // A frozen chat: nothing can be changed in it (the web's
+            // `frozen` — a blocked contact, or a group I am out of).
+            && !isFrozen(message.peer)
     }
 
     /// Deleted for everyone: their app hides it, and if they already saw it or
@@ -261,6 +269,17 @@ extension AppModel {
     func canDeleteForAll(_ message: Message) -> Bool {
         message.out && !message.deleted
             && Date().millisSinceEpoch - message.ts <= Cha7Protocol.deleteWindowMs
+            // A frozen chat: nothing can be changed in it.
+            && !isFrozen(message.peer)
+    }
+
+    /// Whether this chat is frozen: nothing can be sent or changed in it.
+    ///
+    /// The web's rule (ChatView.svelte:83) is a blocked contact or a group
+    /// I am out of; there are no groups here yet, so it is the block.
+    func isFrozen(_ peer: String) -> Bool {
+        guard let store, let chat = try? store.contact(pub: peer) else { return false }
+        return chat.status == .blocked
     }
 
     /// Rewrite one of mine. The row keeps the new text and the stamp that says
@@ -424,7 +443,12 @@ extension AppModel {
         var row = row
         put(row)
         let error = await driver.send(to: row.peer, id: row.id, ts: row.ts, payload: payload)
-        row.status = error == nil ? .sent : .failed
+        // Two answers, and `SendError.retry` is what tells them apart: a
+        // failure that can go away (no network, a 5xx, an inbox that is full,
+        // a key that is too old) leaves the row QUEUED — the ladder tries it
+        // again — and one that cannot (over 10 KB, not a contact key) leaves
+        // it failed, with the reason in `errorText`, waiting for a tap.
+        row.status = error == nil ? .sent : (error?.retry == true ? .sending : .failed)
         _ = try? store?.save(row)
         if openPeer == row.peer {
             if let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
@@ -478,7 +502,7 @@ extension AppModel {
     /// apply the sentence to their copy of whatever it names, and drop what it
     /// makes obsolete. Never addressed to anyone else: a sync is my device's
     /// business.
-    private func syncToSelf(_ sync: Payload.SyncPayload) async {
+    func syncToSelf(_ sync: Payload.SyncPayload) async {
         guard let driver, !myPub.isEmpty else { return }
         let id = Base64URL.encode(cha7RandomBytes(16))
         _ = await driver.send(to: myPub, id: id, ts: Date().millisSinceEpoch,
@@ -489,7 +513,7 @@ extension AppModel {
     /// envelope id, and the sender's own clock: the message it speaks about is
     /// named inside it, and its age is checked there, not here.
     @discardableResult
-    private func sendControl(to peer: String, payload: Payload) async -> Bool {
+    func sendControl(to peer: String, payload: Payload) async -> Bool {
         guard let driver else { return false }
         let id = Base64URL.encode(cha7RandomBytes(16))
         let error = await driver.send(to: peer, id: id, ts: Date().millisSinceEpoch, payload: payload)
@@ -516,10 +540,12 @@ extension AppModel {
     /// `refreshLast`). The planner writes it when a batch lands, so it is only
     /// these actions that can leave it stale: an edit changes what the newest
     /// message says, and a delete turns it into "Message deleted".
-    private func refreshLast(_ peer: String) {
+    func refreshLast(_ peer: String) {
         guard let store, var contact = try? store.contact(pub: peer),
               let last = (try? store.listMessages(peer: peer, limit: 1))?.last else { return }
-        contact.lastText = messagePreview(last)
+        // Cut at 120 characters, like the planner does (batch.ts:114): the
+        // chat list's one line is the web's `preview(m).slice(0, 120)`.
+        contact.lastText = BatchPlanner.cut120(messagePreview(last))
         contact.lastOut = last.out
         _ = try? store.save(contact)
         if let n = chats.firstIndex(where: { $0.pub == peer }) { chats[n] = contact }
@@ -528,7 +554,7 @@ extension AppModel {
 
     /// `slice(0, n)` in UTF-16 units, like the web's: a snippet is cut at a
     /// number of JavaScript characters, and an emoji is two of them.
-    private func cut(_ text: String, _ characters: Int) -> String {
+    func cut(_ text: String, _ characters: Int) -> String {
         let ns = text as NSString
         return ns.length <= characters ? text : ns.substring(to: characters)
     }

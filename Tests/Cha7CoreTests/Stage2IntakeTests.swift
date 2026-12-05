@@ -76,7 +76,7 @@ final class Stage2IntakeTests: XCTestCase {
                                       id: Base64URL.encode(Data(repeating: 22, count: 16)),
                                       ts: Int(now),
                                       epoch: mine.e,
-                                      rotating: mine.x,
+                                      toKeys: PubKeys(x: mine.x, m: mine.m),
                                       senderEpoch: mine.e,
                                       senderRotating: mine.x,
                                       oneTimeSecret: Data(repeating: 33, count: 32))
@@ -93,7 +93,7 @@ final class Stage2IntakeTests: XCTestCase {
                                       id: Base64URL.encode(Data(repeating: 21, count: 16)),
                                       ts: Int(now),
                                       epoch: mine.e,
-                                      rotating: mine.x,
+                                      toKeys: PubKeys(x: mine.x, m: mine.m),
                                       senderEpoch: mine.e,
                                       senderRotating: mine.x,
                                       oneTimeSecret: Data(repeating: 31, count: 32))
@@ -169,7 +169,7 @@ final class Stage2IntakeTests: XCTestCase {
                                       id: Base64URL.encode(Data(repeating: 22, count: 16)),
                                       ts: Int(now),
                                       epoch: mine.e,
-                                      rotating: mine.x,
+                                      toKeys: PubKeys(x: mine.x, m: mine.m),
                                       senderEpoch: mine.e,
                                       senderRotating: mine.x,
                                       oneTimeSecret: Data(repeating: 32, count: 32))
@@ -317,7 +317,7 @@ final class Stage2IntakeTests: XCTestCase {
             XCTFail("the publish is not an rkeys frame: \(published)")
             return
         }
-        let answer = ServerFrame.rkeys(s: 200, rk: RkeyState(key: first, to: first.epoch))
+        let answer = ServerFrame.rkeys(s: 200, rk: RkeyState(key: first, to: first.epoch).json)
         server.push(text: answer.jsonString)
 
         // The keys are ready now.
@@ -481,9 +481,10 @@ final class Stage2IntakeTests: XCTestCase {
     private func firstPublishedKey(_ text: String) -> Rkey? {
         guard let json = JSONValue.tryParse(text), case .array(let keys)? = json["keys"], let first = keys.first,
               case .object = first,
-              let e = first["e"]?.intValue, let x = first["x"]?.stringValue, let sig = first["sig"]?.stringValue
+              let e = first["e"]?.intValue, let x = first["x"]?.stringValue,
+              let m = first["m"]?.stringValue, let sig = first["sig"]?.stringValue
         else { return nil }
-        return Rkey(epoch: Int(e), x: x, sig: sig)
+        return Rkey(epoch: Int(e), x: x, m: m, sig: sig)
     }
 
     private func startServer(file: StaticString = #filePath, line: UInt = #line) -> LoopbackWSServer {

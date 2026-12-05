@@ -3,10 +3,14 @@
 // of it, and the rotating keys of the people I write to. Mirrors
 // web/src/lib/keys.ts.
 //
+// Every epoch has TWO keys, an X25519 one and an ML-KEM-768 one, both taken
+// from the chain key under different labels; a message is sealed to both.
+//
 // The chain lives in the store under "fs" as { e, ck, ok }: the chain key
 // `ck` of the oldest epoch `e` still needed. Later epochs are worked out
-// from it; moving it on (prune) is what deletes old keys. Nothing here
-// talks to the network: `sync` says what to send (the driver sends it).
+// from it; moving it on (prune) is what deletes old keys, both kinds at once.
+// Nothing here talks to the network: `sync` says what to send (the driver
+// sends it).
 //
 // Where a chain comes from:
 //  - a device link or a backup carries it (the usual way to a second
@@ -17,7 +21,7 @@
 //  - a device that has the account key but no chain (it was in use before
 //    rotating keys existed, and another device of the account made the
 //    chain first) asks my other devices: `keys` payloads `ask` / `give`, the
-//    answer sealed to a one-time key of the asking device;
+//    answer sealed to one-time keys of the asking device;
 //  - if no other device is left (or nothing usable is published any more),
 //    the device starts a new chain and publishes it with `reset`.
 
@@ -63,15 +67,15 @@ public enum KeyState: String, Sendable, Equatable {
 }
 
 /// What to do after looking at the server's state: publish keys, and/or ask
-/// my other devices with this one-time key.
+/// my other devices with these one-time keys.
 public struct KeyNext: Sendable, Equatable {
     /// The `rkeys` frame to send (the TS's `Next.publish`).
     public var publish: ClientFrame?
-    /// The one-time public key to ask my other devices with (the TS's
-    /// `Next.ask`).
-    public var ask: String?
+    /// The one-time public keys to ask my other devices with (the TS's
+    /// `Next.ask`): an X25519 key and an ML-KEM-768 key.
+    public var ask: PubKeys?
 
-    public init(publish: ClientFrame? = nil, ask: String? = nil) {
+    public init(publish: ClientFrame? = nil, ask: PubKeys? = nil) {
         self.publish = publish
         self.ask = ask
     }
@@ -86,15 +90,21 @@ public actor KeyRing {
     /// A chain made here whose publish the server hasn't confirmed. Not used
     /// for anything until it has.
     private var trial: Chain?
-    /// The pending ask: the one-time key the answer would be sealed to, and
+    /// The pending ask: the one-time keys the answer would be sealed to, and
     /// when it last went out.
     private var asking: StoredAsk?
+    /// The one-time keys of `asking`, worked out once.
+    private var askKeys: KeyPair?
     /// What the inbox said it holds (signature checked), and whether this is
     /// the account's only device.
     private var srv: RkeyState?
-    private var secrets: [Int: Data] = [:]
-    private var pubs: [Int: String] = [:]
+    /// My keys per epoch, worked out once: making an ML-KEM key pair per
+    /// message would be slow.
+    private var days: [Int: KeyPair] = [:]
     private var peers: [String: PeerKey] = [:]
+    /// Who got my ML-KEM key of which epoch in an envelope (this session): it
+    /// rides along once, not every time.
+    private var announced: [String: Int] = [:]
     /// One-time keys already answered this session (a replayed ask gets
     /// nothing new).
     private var given: Set<String> = []
@@ -109,15 +119,19 @@ public actor KeyRing {
     private struct StoredAsk: Sendable {
         /// One-time X25519 secret the answer is sealed to.
         let hx: Data
+        /// Seed of the one-time ML-KEM key pair the answer is sealed to as
+        /// well (random, not made from `hx`).
+        let hm: Data
         /// When the ask last went out.
         var at: Double
     }
 
-    /// A rotating key of someone else: epoch, public key, and the time of
-    /// the envelope (or lookup) it came with.
+    /// The rotating keys of someone else: epoch, both public keys, and the
+    /// time of the envelope (or lookup) they came with.
     private struct PeerKey: Sendable {
         let e: Int
         let x: String
+        let m: String
         let at: Double
     }
 
@@ -146,8 +160,9 @@ public actor KeyRing {
             if c["ok"]?.boolValue == true { chain = stored } else { trial = stored }
         }
         if let a = await store.get(Self.askSlot),
-           let hx = a["hx"]?.stringValue, let hxBytes = Base64URL.decode(hx), hxBytes.count == 32 {
-            asking = StoredAsk(hx: hxBytes, at: a["at"]?.numberValue ?? 0)
+           let hx = a["hx"]?.stringValue, let hxBytes = Base64URL.decode(hx), hxBytes.count == 32,
+           let hm = a["hm"]?.stringValue, let hmBytes = Base64URL.decode(hm), hmBytes.count == MLKEM.seedBytes {
+            asking = StoredAsk(hx: hxBytes, hm: hmBytes, at: a["at"]?.numberValue ?? 0)
         }
     }
 
@@ -157,37 +172,69 @@ public actor KeyRing {
     /// No chain here, and another device has to hand it over.
     public var waiting: Bool { chain == nil && asking != nil }
 
-    // ---------- my own rotating key ----------
+    // ---------- my own rotating keys ----------
 
-    /// My own rotating key of the current epoch: what an envelope to myself
-    /// is sealed to, and what every envelope announces as mine. Without a
-    /// chain it is the one the server holds (only good for asking my other
-    /// devices).
-    public func mine(now: Double) -> (e: Int, x: String)? {
-        guard let chain else {
-            guard let srv, Cha7Protocol.rkeyUsable(srv.key.epoch, now: now) else { return nil }
-            return (srv.key.epoch, srv.key.x)
-        }
-        let e = max(Cha7Protocol.epochOf(now), chain.epoch)
-        if let x = pubs[e] { return (e, x) }
-        guard let x = RotatingKeys.publicKey(chain, e) else { return nil }
-        if pubs.count > 100 { pubs.removeAll() }
-        pubs[e] = x
-        return (e, x)
+    /// My keys of epoch `e`, from the chain (kept: a backlog or a group send
+    /// asks for the same epoch many times).
+    private func day(_ e: Int) -> KeyPair? {
+        guard let chain else { return nil }
+        if let hit = days[e] { return hit }
+        guard let k = RotatingKeys.keyPair(chain, e) else { return nil }
+        if days.count > 200 { forgetDays() }
+        days[e] = k
+        return k
     }
 
-    /// My X25519 secret for epoch `k` (0: the one-time key of a handoff I
-    /// asked for). nil: gone, or never mine.
-    public func secretFor(_ k: Int, now: Double) -> Data? {
-        if k == Cha7Protocol.handoffEpoch { return asking?.hx }
+    /// Drops the keys of the epochs below `from` (the web client zeroes their
+    /// bytes; here the key is CryptoKit's own value, which nothing else holds
+    /// a copy of, so dropping the reference is what forgets it).
+    private func forgetDays(from: Int = Int.max) {
+        for e in days.keys where e < from { days.removeValue(forKey: e) }
+    }
+
+    /// The one-time keys a handoff to this device is sealed to.
+    private func handoff() -> KeyPair? {
+        guard let asking else { return nil }
+        if let askKeys { return askKeys }
+        let k = RotatingKeys.keyPair(x: asking.hx, kemSeed: asking.hm)
+        askKeys = k
+        return k
+    }
+
+    /// My own rotating keys of the current epoch: what an envelope to myself
+    /// is sealed to, and what an envelope announces as mine. Without a chain
+    /// they are the ones the server holds (only good for asking my other
+    /// devices).
+    public func mine(now: Double) -> EpochKeys? {
+        guard let chain else {
+            guard let srv, Cha7Protocol.rkeyUsable(srv.key.epoch, now: now) else { return nil }
+            return EpochKeys(e: srv.key.epoch, x: srv.key.x, m: srv.key.m)
+        }
+        let e = max(Cha7Protocol.epochOf(now), chain.epoch)
+        guard let k = day(e) else { return nil }
+        return EpochKeys(e: e, x: k.pub.x, m: k.pub.m)
+    }
+
+    /// My secrets for epoch `k` (0: the one-time keys of a handoff I asked
+    /// for). nil: gone, or never mine.
+    public func secretFor(_ k: Int, now: Double) -> KeyPair? {
+        if k == Cha7Protocol.handoffEpoch { return handoff() }
         // Nothing is ever sealed to an epoch further ahead than what gets
         // published.
-        guard let chain, k <= Cha7Protocol.epochOf(now) + Cha7Protocol.rkeyAhead + 2 else { return nil }
-        if let hit = secrets[k] { return hit }
-        guard let s = RotatingKeys.secret(chain, k) else { return nil }
-        if secrets.count > 200 { secrets.removeAll() }
-        secrets[k] = s
-        return s
+        guard chain != nil, k <= Cha7Protocol.epochOf(now) + Cha7Protocol.rkeyAhead + 2 else { return nil }
+        return day(k)
+    }
+
+    /// Does the next envelope to `to` have to carry my ML-KEM key of epoch
+    /// `e` (`rm`)? Once per contact and epoch is enough; `told` is called
+    /// when such an envelope was taken by their inbox.
+    public func untold(to: String, e: Int) -> Bool {
+        to != me.publicKeyB64 && announced[to] != e
+    }
+
+    public func told(to: String, e: Int) {
+        if announced.count > 5000 { announced.removeAll() }
+        announced[to] = e
     }
 
     // ---------- the server's state and mine ----------
@@ -205,7 +252,7 @@ public actor KeyRing {
         var e = from
         while e <= to, let current = at {
             if let r = RotatingKeys.signRkey(me, chain: current, epoch: e) {
-                out.append(Rkey(epoch: r.e, x: r.x, sig: r.sig))
+                out.append(r)
             }
             at = RotatingKeys.chain(current, at: e + 1)
             e += 1
@@ -227,8 +274,9 @@ public actor KeyRing {
         chain = c
         trial = nil
         asking = nil
-        secrets.removeAll()
-        pubs.removeAll()
+        askKeys = nil
+        forgetDays()
+        announced.removeAll()
         await store.set(Self.chainSlot, .object([
             ("e", .number(Double(c.epoch))),
             ("ck", .string(Base64URL.encode(c.chainKey))),
@@ -248,8 +296,9 @@ public actor KeyRing {
         var srv: RkeyState?
         if let parsed = RkeyState.parse(raw) {
             // `verifyRkey(this.me.pub, parsed)`: the record has to be the
-            // account's own, signed by it.
-            if RotatingKeys.verifyRkey(pub: me.publicKeyB64, e: parsed.key.epoch, x: parsed.key.x, sig: parsed.key.sig) {
+            // account's own, signed by it (both keys are under the signature).
+            if RotatingKeys.verifyRkey(pub: me.publicKeyB64, e: parsed.key.epoch, x: parsed.key.x,
+                                       m: parsed.key.m, sig: parsed.key.sig) {
                 srv = parsed
             }
         }
@@ -261,8 +310,8 @@ public actor KeyRing {
             // Two chains for one account (should not happen): the published
             // one is the account's.
             self.chain = nil
-            secrets.removeAll()
-            pubs.removeAll()
+            forgetDays()
+            announced.removeAll()
             await store.del(Self.chainSlot)
         }
         if let trial, let srv, fits(trial, srv.key) == true {
@@ -275,7 +324,15 @@ public actor KeyRing {
             // connect tries again.
             return KeyNext.none
         }
-        if srv == nil { return await begin(mode: .first, now: now) }
+        if srv == nil {
+            // Keys published before hybrid sealing (no ML-KEM key) are no use
+            // to anyone. While another device may still have their chain, it
+            // stays the account's: `first` is refused until that device has
+            // published anew, then this one asks it. Otherwise start over.
+            let old = Rkey.withoutPq(raw) ? raw?["e"]?.intValue.map(Int.init) : nil
+            let reset = !reply && old != nil && (alone || !Cha7Protocol.rkeyUsable(old!, now: now))
+            return await begin(mode: reset ? .reset : .first, now: now)
+        }
         // Nobody else can have the chain (or nothing usable is published any
         // more): start over.
         if !reply && (alone || !Cha7Protocol.rkeyUsable(srv!.key.epoch, now: now)) {
@@ -305,16 +362,17 @@ public actor KeyRing {
             await store.del(Self.chainSlot)
         }
         if asking == nil {
-            asking = StoredAsk(hx: cha7RandomBytes(32), at: 0)
+            asking = StoredAsk(hx: cha7RandomBytes(32), hm: cha7RandomBytes(MLKEM.seedBytes), at: 0)
         }
         if now - asking!.at < Self.askAgainMs { return KeyNext.none }
         asking!.at = now
         await store.set(Self.askSlot, .object([
             ("hx", .string(Base64URL.encode(asking!.hx))),
+            ("hm", .string(Base64URL.encode(asking!.hm))),
             ("at", .number(asking!.at)),
         ]))
-        guard let hxPub = Montgomery.publicKey(secret: asking!.hx) else { return KeyNext.none }
-        return KeyNext(ask: Base64URL.encode(hxPub))
+        guard let once = handoff() else { return KeyNext.none }
+        return KeyNext(ask: once.pub)
     }
 
     /// The ask could not be sent: try again on the next connect.
@@ -323,6 +381,7 @@ public actor KeyRing {
         asking!.at = 0
         await store.set(Self.askSlot, .object([
             ("hx", .string(Base64URL.encode(asking!.hx))),
+            ("hm", .string(Base64URL.encode(asking!.hm))),
             ("at", .number(asking!.at)),
         ]))
     }
@@ -361,7 +420,7 @@ public actor KeyRing {
         if oldest <= chain.epoch { return }
         guard let next = RotatingKeys.chain(chain, at: oldest) else { return }
         self.chain = next
-        for k in secrets.keys where k < oldest { secrets.removeValue(forKey: k) }
+        forgetDays(from: oldest)
         await store.set(Self.chainSlot, .object([
             ("e", .number(Double(next.epoch))),
             ("ck", .string(Base64URL.encode(next.chainKey))),
@@ -371,44 +430,58 @@ public actor KeyRing {
 
     // ---------- other people's rotating keys ----------
 
-    /// A contact's rotating key, as announced in an envelope they signed (or
-    /// as looked up). Kept if it is usable now and newer than what is
+    /// A contact's rotating keys, as announced in an envelope they signed (or
+    /// as looked up). Kept if they are usable now and newer than what is
     /// known.
-    public func learn(pub: String, e: Int, x: String, at: Double, now: Double) async {
+    ///
+    /// `m` nil: the envelope carried the X25519 key only (the ML-KEM key comes
+    /// once per epoch). A pair is only ever kept whole, so then the keys held
+    /// stay in use; but a different X25519 key for the epoch held means they
+    /// started a new chain, and what is held is dropped (looked up again).
+    public func learn(pub: String, e: Int, x: String, m: String?, at: Double, now: Double) async {
         guard pub != me.publicKeyB64, Cha7Protocol.rkeyUsable(e, now: now) else { return }
-        if let cur = peers[pub], e < cur.e || (e == cur.e && (x == cur.x || at <= cur.at)) { return }
+        let cur = peers[pub]
+        if let cur, e < cur.e || (e == cur.e && (x == cur.x || at <= cur.at)) { return }
+        guard let m else {
+            if let cur, e == cur.e { await forgetPeer(pub) }
+            return
+        }
         if peers.count > 5000 { peers.removeAll() }
-        peers[pub] = PeerKey(e: e, x: x, at: at)
+        peers[pub] = PeerKey(e: e, x: x, m: m, at: at)
         await store.set(Self.peerSlot(pub), .object([
             ("e", .number(Double(e))),
             ("x", .string(x)),
+            ("m", .string(m)),
             ("at", .number(at)),
         ]))
     }
 
-    /// A looked-up record: taken only if `pub` signed it and it is usable
-    /// now.
+    /// A looked-up record: taken only if `pub` signed it (both keys are under
+    /// the signature) and it is usable now.
     public func learnRecord(pub: String, raw: JSONValue?, now: Double) async -> Bool {
         guard let r = Rkey.parse(raw) else { return false }
-        guard RotatingKeys.verifyRkey(pub: pub, e: r.epoch, x: r.x, sig: r.sig) else { return false }
+        guard RotatingKeys.verifyRkey(pub: pub, e: r.epoch, x: r.x, m: r.m, sig: r.sig) else { return false }
         guard Cha7Protocol.rkeyUsable(r.epoch, now: now) else { return false }
-        await learn(pub: pub, e: r.epoch, x: r.x, at: now, now: now)
+        await learn(pub: pub, e: r.epoch, x: r.x, m: r.m, at: now, now: now)
         return true
     }
 
-    /// The key to seal to for `pub`, if one that may still be used is known.
-    public func peer(_ pub: String, now: Double) async -> (e: Int, x: String)? {
+    /// The keys to seal to for `pub`, if a pair that may still be used is
+    /// known. One saved without an ML-KEM key (by the app before hybrid
+    /// sealing) is no use: looked up again.
+    public func peer(_ pub: String, now: Double) async -> EpochKeys? {
         var k = peers[pub]
         if k == nil {
             if let saved = await store.get(Self.peerSlot(pub)),
                let e = saved["e"]?.intValue,
-               let x = saved["x"]?.stringValue {
-                k = PeerKey(e: Int(e), x: x, at: saved["at"]?.numberValue ?? 0)
+               let x = saved["x"]?.stringValue,
+               let m = saved["m"]?.stringValue {
+                k = PeerKey(e: Int(e), x: x, m: m, at: saved["at"]?.numberValue ?? 0)
                 peers[pub] = k!
             }
         }
         guard let key = k, Cha7Protocol.rkeyUsable(key.e, now: now) else { return nil }
-        return (key.e, key.x)
+        return EpochKeys(e: key.e, x: key.x, m: key.m)
     }
 
     /// The server said this key is too old (or the contact started over):

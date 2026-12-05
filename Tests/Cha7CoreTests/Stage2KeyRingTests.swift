@@ -53,7 +53,7 @@ final class Stage2KeyRingTests: XCTestCase {
         // The published records are the account's own: signed by it.
         let epoch = Cha7Protocol.epochOf(now)
         XCTAssertEqual(keys.first?.epoch, epoch)
-        XCTAssertTrue(RotatingKeys.verifyRkey(pub: me.publicKeyB64, e: keys[0].epoch, x: keys[0].x, sig: keys[0].sig))
+        XCTAssertTrue(RotatingKeys.verifyRkey(pub: me.publicKeyB64, e: keys[0].epoch, x: keys[0].x, m: keys[0].m, sig: keys[0].sig))
     }
 
     /// The server took the publish: the trial becomes the chain, and the
@@ -110,7 +110,7 @@ final class Stage2KeyRingTests: XCTestCase {
             XCTFail("no key")
             return
         }
-        let serverState = RkeyState(key: Rkey(epoch: otherRkey.e, x: otherRkey.x, sig: otherRkey.sig), to: epoch).json
+        let serverState = RkeyState(key: otherRkey, to: epoch).json
         let next = await ring.sync(raw: serverState, alone: false, now: now)
         guard let ask = next.ask else {
             XCTFail("the device must ask its other devices: \(next)")
@@ -119,8 +119,10 @@ final class Stage2KeyRingTests: XCTestCase {
         XCTAssertNil(next.publish)
         let ready = await ring.ready
         XCTAssertFalse(ready, "the chain that did not match is not the account's")
-        // The ask carries a one-time public key (the answer is sealed to it).
-        XCTAssertEqual(ask.count, 43, "an X25519 public key in base64url")
+        // The ask carries a pair of one-time public keys (the answer is
+        // sealed to both).
+        XCTAssertEqual(ask.x.count, 43, "an X25519 public key in base64url")
+        XCTAssertEqual(ask.m.count, 1579, "an ML-KEM-768 public key in base64url")
     }
 
     /// Another device of mine asks for the chain: the answer is the chain
@@ -162,8 +164,7 @@ final class Stage2KeyRingTests: XCTestCase {
         let otherChain = Chain.fresh(now: now)
         let epoch = Cha7Protocol.epochOf(now)
         guard let otherRkey = RotatingKeys.signRkey(me, chain: otherChain, epoch: epoch) else { return }
-        _ = await ring.sync(raw: RkeyState(key: Rkey(epoch: otherRkey.e, x: otherRkey.x, sig: otherRkey.sig), to: epoch).json,
-                             alone: false, now: now)
+        _ = await ring.sync(raw: RkeyState(key: otherRkey, to: epoch).json, alone: false, now: now)
         let waiting = await ring.waiting
         XCTAssertTrue(waiting, "the device is waiting for the chain")
         let readyBefore = await ring.ready
@@ -216,10 +217,12 @@ final class Stage2KeyRingTests: XCTestCase {
         let epoch = Cha7Protocol.epochOf(now)
         let secret = await ring.secretFor(epoch, now: now)
         XCTAssertNotNil(secret)
-        XCTAssertEqual(secret?.count, 32)
+        XCTAssertEqual(secret?.x.count, 32, "the X25519 secret of the epoch")
+        XCTAssertEqual(secret?.kem.seed.count, MLKEM.seedBytes, "and the seed its ML-KEM key is made from")
         // The key of that epoch is the published one.
-        let pub = secret.flatMap { Montgomery.publicKey(secret: $0) }
+        let pub = secret.flatMap { Montgomery.publicKey(secret: $0.x) }
         XCTAssertEqual(pub.map { Base64URL.encode($0) }, first.x)
+        XCTAssertEqual(secret?.pub.m, first.m, "both keys are the published pair")
         // The epoch before the chain's is gone.
         let gone = await ring.secretFor(epoch - 1, now: now)
         XCTAssertNil(gone)
@@ -267,7 +270,7 @@ final class Stage2KeyRingTests: XCTestCase {
         guard let otherRkey = RotatingKeys.signRkey(other, chain: otherChain, epoch: epoch) else { return }
 
         // A record the contact signed: taken.
-        let record = Rkey(epoch: otherRkey.e, x: otherRkey.x, sig: otherRkey.sig).json
+        let record = otherRkey.json
         let learned = await ring.learnRecord(pub: other.publicKeyB64, raw: record, now: now)
         XCTAssertTrue(learned)
         let peer = await ring.peer(other.publicKeyB64, now: now)

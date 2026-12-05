@@ -61,9 +61,9 @@ private struct BlockFlow: View {
     private func blockView(_ block: Block) -> some View {
         switch block {
         case .p(let spans):
-            textView(spans, size: baseSize, weight: .regular)
+            textView(spans, size: baseSize, weight: .regular, lineHeight: 1.45)
         case .h(let level, let spans):
-            textView(spans, size: headingSize(level), weight: .bold)
+            textView(spans, size: headingSize(level), weight: .bold, lineHeight: 1.25)
         case .pre(let text, let lang):
             codeBlockView(text, lang: lang)
         case .hr:
@@ -81,11 +81,11 @@ private struct BlockFlow: View {
 
     // ---- the spans of one block ----
 
+    /// The web's `.fh.h1` / `.fh.h2` / the rest: 1.25 em, 1.12 em, 1 em.
     private func headingSize(_ level: Int) -> CGFloat {
         switch level {
-        case 1: return baseSize * 1.35
-        case 2: return baseSize * 1.18
-        case 3: return baseSize * 1.05
+        case 1: return baseSize * 1.25
+        case 2: return baseSize * 1.12
         default: return baseSize
         }
     }
@@ -102,10 +102,12 @@ private struct BlockFlow: View {
                 // and the rule are what make it look like one.
                 piece.link = url
                 piece.foregroundColor = link
-                piece.underlineStyle = .single
+                // The web draws no underline on a link (text-decoration: none).
             }
             if span.code {
-                piece.font = .custom(Cha7Font.family, size: size).monospaced()
+                // The web's `.fc`: monospace, 0.88 em, on a pale chip.
+                piece.font = .custom(Cha7Font.family, size: size * 0.88).monospaced()
+                piece.backgroundColor = Color.white.opacity(0.08)
             } else {
                 var font = Font.custom(Cha7Font.family, size: size)
                 if weight == .bold { font = font.bold() }
@@ -115,15 +117,16 @@ private struct BlockFlow: View {
                 if span.s { piece.strikethroughStyle = .single }
             }
             if hidden {
-                // A grey block until tapped (the spoiler's own style is not shown).
-                piece.backgroundColor = quiet.opacity(0.32)
+                // A grey block until tapped (the spoiler's own style is not shown):
+                // the web's `.spoiler` is the muted colour on the muted colour.
+                piece.backgroundColor = quiet
                 piece.foregroundColor = quiet
                 if span.code == false {
                     piece.font = .custom(Cha7Font.family, size: size)
                 }
             } else if span.sp != nil {
                 // Tapped open: still marked as what was hidden (the web's `.shown`).
-                piece.backgroundColor = quiet.opacity(0.18)
+                piece.backgroundColor = Color.white.opacity(0.1)
             }
             if piece.foregroundColor == nil { piece.foregroundColor = textColor }
             out += piece
@@ -132,12 +135,15 @@ private struct BlockFlow: View {
     }
 
     @ViewBuilder
-    private func textView(_ spans: [Span], size: CGFloat, weight: Font.Weight) -> some View {
+    private func textView(_ spans: [Span], size: CGFloat, weight: Font.Weight,
+                          lineHeight: CGFloat = 1.45) -> some View {
         let hidden = spans.contains { $0.sp != nil && !revealed }
         let attr = spansToAttributedString(spans, size: size, weight: weight)
         Text(attr)
             .font(.custom(Cha7Font.family, size: size).weight(weight))
             .foregroundStyle(textColor)
+            // The web's line height (1.45 for the body, 1.25 for a heading).
+            .lineSpacing(size * (lineHeight - 1))
             .multilineTextAlignment(align)
             .onTapGesture { if hidden { revealed = true } }
     }
@@ -148,35 +154,39 @@ private struct BlockFlow: View {
         VStack(alignment: .leading, spacing: 0) {
             if !lang.isEmpty {
                 Text(lang)
-                    .font(.custom(Cha7Font.family, size: baseSize - 7).monospaced())
+                    .font(.custom(Cha7Font.family, size: baseSize * 0.82).monospaced())
                     .foregroundStyle(quiet)
-                    .padding(.bottom, 4)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
                     .accessibilityLabel("")
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(text)
-                    .font(.custom(Cha7Font.family, size: baseSize - 1).monospaced())
+                    .font(.custom(Cha7Font.family, size: baseSize * 0.88).monospaced())
                     .foregroundStyle(textColor)
                     .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius).fill(quiet.opacity(0.16)))
+        // The web's `.fcode`: monospace, 0.88 em, on a pale chip, 4 px round.
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.08)))
     }
 
     // ---- quotes ----
 
     private func quoteView(_ blocks: [Block]) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 0) {
+            // The web's `.fq`: a flat bar on the left, and the text 9 px in.
             Rectangle()
                 .fill(textColor.opacity(0.35))
                 .frame(width: 3)
                 .frame(maxHeight: .infinity)
-                .clipShape(Capsule())
             BlockFlow(revealed: $revealed, blocks: blocks,
                       link: link, textColor: textColor, quiet: quiet,
                       baseSize: baseSize, align: align)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 9)
         }
     }
 
