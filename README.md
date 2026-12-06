@@ -641,7 +641,9 @@ have yet:
   WebRTC, which the browser had for free and a Mac app does not: it is a
   dependency (stage 5 says "WebRTC through SPM"), plus the camera and the
   microphone permissions. The signalling is already here: the `p2p` payload
-  is in, and the group call's `gcall` payload is understood and dropped.
+  is in, and the group call's `gcall` payload is understood and dropped —
+  which means a call that rings while this device is elsewhere leaves no trace
+  here (the web shows it as a missed call).
 - **Nearby.** The web's newest: a P2P chat with no server at all, set up by
   two QR codes on the same network (the QR decoder, the compact SDP and the
   sealing with the two account keys).
@@ -656,6 +658,12 @@ have yet:
   Mac that is a share extension, not a web page.
 - **The safety number's screen.** The payload and the mark are in; the digits
   two people compare are not.
+- **The profile photo.** The payload and its check are in (the `avatar` payload
+  is understood, checked and kept on the chat's row), but there is no way to
+  pick, send or show a photo yet. And only a contact's photo is kept: this app
+  has no chat with itself, so the photo another of my own devices changed is
+  dropped.
+
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
 the only three things CryptoKit does not give us, and two of the three are in
