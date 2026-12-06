@@ -109,8 +109,8 @@ public enum Cha7Protocol {
     /// v4: hybrid. Sealed with a one-time X25519 key of the sender and an
     /// ML-KEM-768 encapsulation, both to the recipient's rotating keys of the
     /// epoch: an envelope recorded today stays shut for a quantum computer too.
-    /// v3 (X25519 only) is still OPENED while the legacy window is open and is
-    /// never sent; v2 (one static key per pair) and v1 (plaintext) are rejected.
+    /// v3 (X25519 only), v2 (one static key per pair) and v1 (plaintext) are
+    /// rejected: the transition is over and nothing older is opened.
     public static let protocolVersion = 4
 
     /// An ML-KEM-768 public key, base64url characters (1184 bytes).
@@ -118,20 +118,6 @@ public enum Cha7Protocol {
     /// An ML-KEM-768 ciphertext, base64url characters (1088 bytes).
     public static let mctChars = 1451
 
-    /// The day the v4 update went out (UTC): 2026-12-10.
-    public static let legacyCutoffMs: Double = {
-        var parts = DateComponents()
-        parts.year = 2026
-        parts.month = 12
-        parts.day = 10
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar.date(from: parts)!.timeIntervalSince1970 * 1000
-    }()
-    /// How long after it a v3 envelope that was already waiting is still opened.
-    public static let legacyWindowMs: Double = 7 * 24 * 60 * 60 * 1000
-    /// After this, a v3 envelope is junk like any other old version.
-    public static var legacyEndMs: Double { legacyCutoffMs + legacyWindowMs }
     /// The biggest frame an app sends: an `rkeys` frame of up to 64 records of
     /// 1.75 KB, the ML-KEM key being most of it (the worker's cap).
     public static let maxWsFrameChars = 128 * 1024

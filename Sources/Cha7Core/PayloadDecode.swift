@@ -66,6 +66,7 @@ extension Payload {
         case "contact": return PayloadDecoding(payload: contactCardPayload(root))
         case "loc": return PayloadDecoding(payload: locationPayload(root))
         case "pin": return PayloadDecoding(payload: pinPayload(root))
+        case "avatar": return PayloadDecoding(payload: avatarPayload(root))
         default: return PayloadDecoding(payload: nil)
         }
     }
@@ -397,6 +398,16 @@ extension Payload {
             at: Int(at),
             g: g
         ))
+    }
+
+    /// A profile photo: changed (`at`, the sender's clock) to a small still
+    /// WebP or JPEG (`img`, base64url); an empty `img` is the photo removed.
+    private static func avatarPayload(_ o: JSONValue) -> Payload? {
+        guard let at = o["at"]?.numberValue, at == at.rounded(), at > 0,
+              at <= 9_007_199_254_740_991 else { return nil }
+        guard case .string(let img)? = o["img"] else { return nil }
+        guard img.isEmpty || Avatar.isAvatar(img) else { return nil }
+        return Payload.avatar(Payload.AvatarPayload(at: Int(at), img: img))
     }
 
     /// A number that was there, kept as the JS double it is.

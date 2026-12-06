@@ -35,6 +35,10 @@ public let FREE_LIMITS: [UsageKey: Int] = [
 
 public let USAGE_KEYS: [UsageKey] = [.requests, .doRequests, .rowsRead, .rowsWritten, .storedBytes]
 
+/// Cloudflare Realtime's free allowance: 1,000 GB of data sent out a calendar
+/// month (UTC), shared by TURN (the relay of calls and P2P chats) and the SFU.
+public let TURN_FREE_BYTES = 1_000_000_000_000
+
 /// One limit. `used` nil: Cloudflare gave no number for it.
 public struct UsageLine: Equatable, Sendable {
     public var key: UsageKey
@@ -70,15 +74,54 @@ public struct UsageOwn: Equatable, Sendable {
     }
 }
 
-/// What `parseUsage` hands back: the lines, and of `requests` the part of this
-/// Worker and of all Pages Functions on the account (nil: unknown).
+/// One Pages project's Functions today, by the name Cloudflare runs them
+/// under ("pages-worker--<id>-production").
+public struct UsageScript: Equatable, Sendable {
+    public var name: String
+    public var requests: Int
+    public init(name: String, requests: Int) {
+        self.name = name
+        self.requests = requests
+    }
+}
+
+/// A script name as it may be set in CF_PAGES_SCRIPT.
+public let PAGES_SCRIPT_RE = "^[A-Za-z0-9_-]{1,100}$"
+/// The busiest projects listed on the card.
+public let MAX_USAGE_SCRIPTS = 3
+
+/// Of `requests`: the part of this Worker and of all Pages Functions on the
+/// account (nil: unknown). `own`: the requests of cha7's own Pages Functions,
+/// when Cloudflare's numbers tell which project is cha7's (it is the only one
+/// with Functions on the account, or the Worker variable CF_PAGES_SCRIPT names
+/// it); nil otherwise. `scripts`: the three busiest projects, busiest first
+/// (empty when Cloudflare gave nothing by project): who used the requests, and
+/// the names to choose from for CF_PAGES_SCRIPT. `ownScript`: which of them is
+/// cha7's ('' if not known).
 public struct UsageParts: Equatable, Sendable {
     public var worker: Int?
     public var pages: Int?
+    public var own: Int?
+    public var scripts: [UsageScript]
+    public var ownScript: String
 
-    public init(worker: Int?, pages: Int?) {
+    public init(worker: Int?, pages: Int?, own: Int? = nil, scripts: [UsageScript] = [], ownScript: String = "") {
         self.worker = worker
         self.pages = pages
+        self.own = own
+        self.scripts = scripts
+        self.ownScript = ownScript
+    }
+}
+
+/// TURN data sent out this calendar month (UTC), whole account, against
+/// TURN_FREE_BYTES. Cloudflare samples these numbers: approximate.
+public struct UsageTurn: Equatable, Sendable {
+    public var used: Int?
+    public var limit: Int
+    public init(used: Int?, limit: Int) {
+        self.used = used
+        self.limit = limit
     }
 }
 
@@ -90,7 +133,7 @@ public func isAccountId(_ s: String) -> Bool {
 }
 
 public enum UsageQuery: String, CaseIterable, Sendable, Equatable {
-    case workers, pages, doRequests, rows, sqlStorage, kvStorage
+    case workers, pages, pagesScripts, doRequests, rows, sqlStorage, kvStorage, turn
 }
 
 public enum UsageError: Error, Equatable {
@@ -117,16 +160,56 @@ public func usageQueries(accountTag: String, now: Int64) throws -> [UsageQuery: 
     let yesterday = String(isoString(now - 86_400_000).prefix(10))
     let since = "datetime_geq: \"\(day)T00:00:00Z\", datetime_leq: \"\(isoString(now))\""
     let q = { (dataset: String, filter: String, fields: String) -> String in
-        "{ viewer { accounts(filter: {accountTag: \"\(accountTag)\"}) { \(dataset)(limit: 1000, filter: {\(filter)}) { \(fields) } } } }"
+        usageQuery(accountTag, dataset, filter, fields)
     }
     return [
         .workers: q("workersInvocationsAdaptive", since, "sum { requests } dimensions { scriptName }"),
         .pages: q("pagesFunctionsInvocationsAdaptiveGroups", since, "sum { requests }"),
+        // The same by project, as its own query: should the dataset not know the field, only cha7's own count is missing.
+        .pagesScripts: q("pagesFunctionsInvocationsAdaptiveGroups", since, "sum { requests } dimensions { scriptName }"),
         .doRequests: q("durableObjectsInvocationsAdaptiveGroups", "date_geq: \"\(day)\"", "sum { requests }"),
         .rows: q("durableObjectsPeriodicGroups", "date_geq: \"\(day)\"", "sum { rowsRead rowsWritten }"),
         .sqlStorage: q("durableObjectsSqlStorageGroups", "date_geq: \"\(yesterday)\"", "max { storedBytes }"),
         .kvStorage: q("durableObjectsStorageGroups", "date_geq: \"\(yesterday)\"", "max { storedBytes }"),
+        .turn: try turnMonthQuery(accountTag: accountTag, now: now),
     ]
+}
+
+/// One query, the way every dataset is asked.
+private func usageQuery(_ accountTag: String, _ dataset: String, _ filter: String, _ fields: String) -> String {
+    "{ viewer { accounts(filter: {accountTag: \"\(accountTag)\"}) { \(dataset)(limit: 1000, filter: {\(filter)}) { \(fields) } } } }"
+}
+
+let TURN_DATASET = "callsTurnUsageAdaptiveGroups"
+
+/// TURN data sent out since the 1st of this month, 00:00 UTC (whole account).
+/// A query of its own too: the registry asks it alone now and then, to know
+/// whether the month's allowance is used up.
+public func turnMonthQuery(accountTag: String, now: Int64) throws -> String {
+    if !isAccountId(accountTag) { throw UsageError.badAccountId }
+    // Whole days, as Cloudflare's own TURN examples filter (date_geq / date_leq).
+    let today = String(isoString(now).prefix(10))
+    return usageQuery(accountTag, TURN_DATASET,
+                      "date_geq: \"\(today.prefix(7))-01\", date_leq: \"\(today)\"",
+                      "sum { egressBytes }")
+}
+
+/// This month's TURN bytes from the answer to turnMonthQuery; nil if Cloudflare gave no number.
+public func parseTurnMonth(_ answer: JSONValue?) -> Int? {
+    guard let groups = usageGroups(answer, TURN_DATASET) else { return nil }
+    return total(groups, "egressBytes")
+}
+
+/// Both times are in the same calendar month (UTC).
+public func sameUtcMonth(_ a: Int64, _ b: Int64) -> Bool {
+    String(isoString(a).prefix(7)) == String(isoString(b).prefix(7))
+}
+
+/// The month's relay allowance is used up: video must not go over a relayed
+/// path any more (voice and direct calls go on). A missing number is "no".
+public func relayAllowanceUsed(_ used: Int?, limit: Int = TURN_FREE_BYTES) -> Bool {
+    guard let used else { return false }
+    return used >= limit
 }
 
 /// A JSON object: not null, not an array, not an object-typed anything else.
@@ -198,7 +281,9 @@ private func largest(_ groups: [JSONValue], _ field: String) -> Int? {
 public typealias UsageAnswers = [UsageQuery: JSONValue]
 
 /// Turns Cloudflare's answers into one line per limit.
-public func parseUsage(_ answers: UsageAnswers) -> (lines: [UsageLine], parts: UsageParts) {
+/// `ownScript`: the name cha7's Pages Functions run under, if the admin set it
+/// (CF_PAGES_SCRIPT).
+public func parseUsage(_ answers: UsageAnswers, ownScript: String = "") -> (lines: [UsageLine], parts: UsageParts, turn: UsageTurn) {
     let workers = usageGroups(answers[.workers], "workersInvocationsAdaptive")
     let pagesGroups = usageGroups(answers[.pages], "pagesFunctionsInvocationsAdaptiveGroups")
     let pages = pagesGroups.flatMap { total($0, "requests") }
@@ -218,6 +303,43 @@ public func parseUsage(_ answers: UsageAnswers) -> (lines: [UsageLine], parts: U
     }
     let worker = workers.flatMap { w in total(w.filter { script($0) == WORKER_SCRIPT }, "requests") }
 
+    // Pages Functions by project. cha7's own: the one named, or the only one there is.
+    let byScript = usageGroups(answers[.pagesScripts], "pagesFunctionsInvocationsAdaptiveGroups")
+    var order: [String] = []
+    var perScript: [String: Int] = [:]
+    var scriptsOk = byScript != nil
+    for g in byScript ?? [] {
+        guard let kv = asObject(g), let sum = lookup(kv, "sum"), let sumKV = asObject(sum),
+              let n = count(lookup(sumKV, "requests")), !script(g).isEmpty else {
+            scriptsOk = false
+            continue
+        }
+        let name = script(g)
+        if perScript[name] == nil { order.append(name) }
+        perScript[name, default: 0] += n
+    }
+    // Busiest first; the web's sort is stable, so a tie keeps the order they came in.
+    var scripts: [UsageScript] = []
+    if scriptsOk {
+        var listed: [(i: Int, s: UsageScript)] = []
+        for (i, name) in order.enumerated() {
+            listed.append((i: i, s: UsageScript(name: name, requests: perScript[name] ?? 0)))
+        }
+        listed.sort { a, b in
+            if a.s.requests != b.s.requests { return a.s.requests > b.s.requests }
+            return a.i < b.i
+        }
+        scripts = listed.map { $0.s }
+    }
+    let named = ownScript.isEmpty ? nil : scripts.first { $0.name == ownScript }
+    // (Nothing ran today at all: cha7's own count is 0 too. A name that matches nothing is not "0": it may be misspelt.)
+    let own: Int?
+    if !scriptsOk { own = nil }
+    else if let named { own = named.requests }
+    else if scripts.isEmpty { own = 0 }
+    else if scripts.count == 1 && ownScript.isEmpty { own = scripts[0].requests }
+    else { own = nil }
+
     let doGroups = usageGroups(answers[.doRequests], "durableObjectsInvocationsAdaptiveGroups")
     let rows = usageGroups(answers[.rows], "durableObjectsPeriodicGroups")
     let sql = usageGroups(answers[.sqlStorage], "durableObjectsSqlStorageGroups")
@@ -234,8 +356,24 @@ public func parseUsage(_ answers: UsageAnswers) -> (lines: [UsageLine], parts: U
     ]
     return (
         lines: USAGE_KEYS.map { UsageLine(key: $0, used: used[$0] ?? nil, limit: FREE_LIMITS[$0]!) },
-        parts: UsageParts(worker: worker, pages: pages)
+        parts: UsageParts(worker: worker, pages: pages, own: own,
+                          scripts: Array(scripts.prefix(MAX_USAGE_SCRIPTS)),
+                          ownScript: own == nil ? "" : (named?.name ?? scripts.first?.name ?? "")),
+        turn: UsageTurn(used: parseTurnMonth(answers[.turn]), limit: TURN_FREE_BYTES)
     )
+}
+
+/// Requests that cha7's Functions turned away before any inbox, when there are
+/// far too many of them: nil while things look normal, or when a number is
+/// missing. Almost every request the Functions pass on is a Durable Object
+/// request too, so Function requests far above Durable Object requests mean
+/// something asks again and again and is refused each time. The margin is wide
+/// (three times, plus 2,000) because the two numbers are counted apart: the
+/// Durable Object one is for the whole account and holds every WebSocket
+/// message.
+public func usageTurnedAway(_ ownPages: Int?, _ doRequests: Int?) -> Int? {
+    guard let ownPages, let doRequests else { return nil }
+    return ownPages > 3 * doRequests + 2_000 ? ownPages - doRequests : nil
 }
 
 /// From this share of a limit on, a line is marked.
@@ -286,5 +424,8 @@ public func usageBytes(_ n: Double) -> String {
         if n < 10_000_000 { return String(format: "%.1f MB", n / 1_000_000) }
         return "\(Int((n / 1_000_000).rounded())) MB"
     }
-    return String(format: "%.\(n.truncatingRemainder(dividingBy: 1_000_000_000) == 0 ? 0 : 2)f GB", n / 1_000_000_000)
+    if n.truncatingRemainder(dividingBy: 1_000_000_000) == 0 {
+        return "\(usageCount(n / 1_000_000_000)) GB"
+    }
+    return String(format: "%.2f GB", n / 1_000_000_000)
 }

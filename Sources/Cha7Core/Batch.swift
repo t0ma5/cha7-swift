@@ -266,6 +266,12 @@ public final class BatchPlanner {
             try chatState(peer: p.g ?? item.from, set: [("pinMsg", p.id.map { .string($0) } ?? .null),
                                                         ("pinMsgAt", .number(Double(p.at)))])
             return false
+        case .avatar(let p):
+            // A profile photo: never a message (no row, no receipt, no
+            // pop-up). It is kept on the chat's row, the way the web keeps it
+            // on the contact's row.
+            try avatar(item, p)
+            return false
         case .edit(let p):
             if p.g != nil { return false }
             if item.from == ctx.me { return false }   // my own key: only a sync carries mine
@@ -334,6 +340,23 @@ public final class BatchPlanner {
         }
         try w.run("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
                   [.text(key), .text(JSONValue.stringify(.object(pairs)))])
+    }
+
+    /// A profile photo: the newest change wins (`at`), never one from this
+    /// device's future. It lives on the chat's row (the web keeps it on the
+    /// contact's row): it is a fact about the person, not a message.
+    ///
+    /// Nobody without a row here (or blocked) gets one: the photo of a
+    /// stranger is not kept.
+    private func avatar(_ item: Incoming, _ p: Payload.AvatarPayload) throws {
+        guard let c = try contact(item.from), c.status != .blocked else { return }
+        let at = min(Double(p.at), ctx.now)
+        let key = "chat:" + item.from
+        // An older change that arrives late is ignored.
+        if let stored = try w.scalar("SELECT v FROM kv WHERE k = ?", [.text(key)]),
+           let text = stored.textValue, let json = JSONValue.tryParse(text),
+           let old = json["avAt"]?.numberValue, old >= at { return }
+        try chatState(peer: item.from, set: [("avAt", .number(at)), ("avImg", .string(p.img))])
     }
 
     // ---------- a text, a photo, a file ----------

@@ -949,12 +949,8 @@ public actor InboxDriver {
         for (n, raw) in envs.enumerated() {
             let k = (n < (keys?.count ?? 0)) ? keys![n] : nil
             let env = Envelope.parse(raw)
-            // REMOVE AFTER 2026-12-17 (see LegacyEnvelope.swift; `old` is then
-            // always nil): an envelope of the format before hybrid sealing
-            // that was already waiting here.
-            let old = env == nil ? await openOld(raw, keyRing: keyRing, now: now) : nil
             let head: (id: String, from: String, ts: Int)?
-            if let env { head = (env.id, env.from, env.ts) } else { head = old.map { ($0.head.id, $0.head.from, $0.head.ts) } }
+            if let env { head = (env.id, env.from, env.ts) } else { head = nil }
             guard let head else {
                 // Not an envelope of this protocol version (one that waited
                 // on the server since before an update): nothing can read
@@ -963,7 +959,7 @@ public actor InboxDriver {
                 continue
             }
             let key = Self.ackKey(from: head.from, id: head.id, k: k)
-            var opened: (payload: Payload?, unknown: Bool)? = old?.opened
+            var opened: (payload: Payload?, unknown: Bool)?
             if let env, env.to == socket.me.publicKeyB64, Self.verify(env) {
                 // Signed by them: the rotating keys it announces are theirs
                 // (`rm` rides along once per epoch; without it the keys held
@@ -1029,19 +1025,6 @@ public actor InboxDriver {
             let decoded = Payload.decode(bytes: [UInt8](plain))
             return (decoded.payload, decoded.unknownType)
         }
-    }
-
-    /// REMOVE AFTER 2026-12-17 (see LegacyEnvelope.swift): a v3 envelope
-    /// addressed to me, opened while the window is. nil: it is not one, the
-    /// window is over, it is not signed by its sender, or it does not decrypt.
-    private func openOld(_ raw: JSONValue, keyRing: KeyRing, now: Double) async -> (head: LegacyEnvelope, opened: (payload: Payload?, unknown: Bool))? {
-        guard LegacyEnvelope.isOpen(now: now), let old = LegacyEnvelope.parse(raw),
-              old.to == socket.me.publicKeyB64, old.signatureIsValid,
-              let pair = await keyRing.secretFor(old.k, now: now),
-              let plain = old.open(recipient: socket.me, keys: pair)
-        else { return nil }
-        let decoded = Payload.decode(bytes: [UInt8](plain))
-        return (old, (decoded.payload, decoded.unknownType))
     }
 
     /// The envelope's signature: signed by the sender it claims.

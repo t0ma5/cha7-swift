@@ -131,11 +131,6 @@ public enum Ctx {
     public static let aead = "cha7-aead-v4"
     public static let kdf = "cha7-msgkey-v4"
     public static let rkey = "cha7-rkey-v2"
-    /// Protocol v3's two contexts. Only for OPENING what was sealed before
-    /// hybrid sealing, and only while the legacy window is open: nothing is
-    /// ever sealed with them again. REMOVE AFTER 2026-12-17.
-    public static let aeadV3 = "cha7-aead-v3"
-    public static let kdfV3 = "cha7-msgkey-v3"
     public static let rkeyGet = "cha7-rkey-get-v1"
     public static let cert = "cha7-cert-v1"
     public static let join = "cha7-join-v1"

@@ -84,7 +84,7 @@ final class UsageTests: XCTestCase {
         let keys = v.dict("usage")["queries"] as? [String] ?? []
         let queries = try usageQueries(accountTag: "0123456789abcdef0123456789abcdef", now: 1_700_000_000_000)
         XCTAssertEqual(queries.keys.map { $0.rawValue }.sorted(), keys.sorted())
-        XCTAssertEqual(keys.count, 6)
+        XCTAssertEqual(keys.count, 8)
     }
 
     func testQueryTextForAFixedInstant() throws {
@@ -124,7 +124,7 @@ final class UsageTests: XCTestCase {
             .sqlStorage: try JSONValue.parse(sqlStorageRaw),
         ]
 
-        let (lines, parts) = parseUsage(answers)
+        let (lines, parts, turn) = parseUsage(answers)
 
         let parsed = v.dict("usage")["parsed"] as? [String: Any] ?? [:]
         let expectedLines = parsed["lines"] as? [[String: Any]] ?? []
@@ -139,6 +139,12 @@ final class UsageTests: XCTestCase {
         }
         XCTAssertEqual(parts.worker, (expectedParts["worker"] as? NSNumber)?.intValue)
         XCTAssertEqual(parts.pages, (expectedParts["pages"] as? NSNumber)?.intValue)
+        XCTAssertEqual(parts.own, (expectedParts["own"] as? NSNumber)?.intValue)
+        XCTAssertEqual(parts.scripts.count, (expectedParts["scripts"] as? [[String: Any]])?.count ?? 0)
+        XCTAssertEqual(parts.ownScript, expectedParts["ownScript"] as? String)
+        let expectedTurn = parsed["turn"] as? [String: Any] ?? [:]
+        XCTAssertEqual(turn.used, (expectedTurn["used"] as? NSNumber)?.intValue)
+        XCTAssertEqual(turn.limit, (expectedTurn["limit"] as? NSNumber)?.intValue)
 
         XCTAssertEqual(parts.worker, 1200)
         XCTAssertEqual(parts.pages, 300)
@@ -152,7 +158,7 @@ final class UsageTests: XCTestCase {
         let workersRaw = #"{"data":{"viewer":{"accounts":[{"workersInvocationsAdaptive":[{"dimensions":{"scriptName":"cha7-inbox"},"sum":{"requests":10}},{"dimensions":{"scriptName":"pages-worker--abc-production"},"sum":{"requests":5}}]}]}}}"#
         let pagesRaw = #"{"data":{"viewer":{"accounts":[{"pagesFunctionsInvocationsAdaptiveGroups":[{"sum":{"requests":5}}]}]}}}"#
 
-        let (lines, parts) = parseUsage([
+        let (lines, parts, _) = parseUsage([
             .workers: try JSONValue.parse(workersRaw),
             .pages: try JSONValue.parse(pagesRaw),
         ])
@@ -164,7 +170,7 @@ final class UsageTests: XCTestCase {
 
     func testWorkersAloneCountsPagesScriptsWhenPagesDatasetIsMissing() throws {
         let workersRaw = #"{"data":{"viewer":{"accounts":[{"workersInvocationsAdaptive":[{"dimensions":{"scriptName":"cha7-inbox"},"sum":{"requests":10}},{"dimensions":{"scriptName":"pages-worker--abc-production"},"sum":{"requests":5}}]}]}}}"#
-        let (lines, parts) = parseUsage([.workers: try JSONValue.parse(workersRaw)])
+        let (lines, parts, _) = parseUsage([.workers: try JSONValue.parse(workersRaw)])
         // Pages missing: no requests line (the number would be too low), but the
         // Worker's own part is still read.
         XCTAssertEqual(lines.first { $0.key == .requests }?.used, nil)
@@ -174,7 +180,7 @@ final class UsageTests: XCTestCase {
 
     func testAnAnswerWithErrorsYieldsNullLines() throws {
         let raw = #"{"errors":[{"message":"nope"}],"data":{"viewer":{"accounts":[{"workersInvocationsAdaptive":[{"sum":{"requests":1}}]}]}}}"#
-        let (lines, parts) = parseUsage([.workers: try JSONValue.parse(raw)])
+        let (lines, parts, _) = parseUsage([.workers: try JSONValue.parse(raw)])
         XCTAssertEqual(lines.first { $0.key == .requests }?.used, nil)
         XCTAssertEqual(parts.worker, nil)
         XCTAssertEqual(parts.pages, nil)
@@ -182,17 +188,85 @@ final class UsageTests: XCTestCase {
 
     func testKvStorageStandsInWhenSqlStorageIsMissing() throws {
         let kvRaw = #"{"data":{"viewer":{"accounts":[{"durableObjectsStorageGroups":[{"max":{"storedBytes":777}}]}]}}}"#
-        let (lines, _) = parseUsage([.kvStorage: try JSONValue.parse(kvRaw)])
+        let (lines, _, _) = parseUsage([.kvStorage: try JSONValue.parse(kvRaw)])
         XCTAssertEqual(lines.first { $0.key == .storedBytes }?.used, 777)
     }
 
     func testSqlStorageWinsOverKvStorage() throws {
         let sqlRaw = #"{"data":{"viewer":{"accounts":[{"durableObjectsSqlStorageGroups":[{"max":{"storedBytes":111}}]}]}}}"#
         let kvRaw = #"{"data":{"viewer":{"accounts":[{"durableObjectsStorageGroups":[{"max":{"storedBytes":999}}]}]}}}"#
-        let (lines, _) = parseUsage([
+        let (lines, _, _) = parseUsage([
             .sqlStorage: try JSONValue.parse(sqlRaw),
             .kvStorage: try JSONValue.parse(kvRaw),
         ])
         XCTAssertEqual(lines.first { $0.key == .storedBytes }?.used, 111)
     }
+
+    // ---------- the relay (TURN) and the projects ----------
+
+    func testTheTurnQueryAsksForThisMonth() throws {
+        let q = try turnMonthQuery(accountTag: "0123456789abcdef0123456789abcdef", now: 1_700_000_000_000)
+        XCTAssertEqual(q, "{ viewer { accounts(filter: {accountTag: \"0123456789abcdef0123456789abcdef\"}) { callsTurnUsageAdaptiveGroups(limit: 1000, filter: {date_geq: \"2023-11-01\", date_leq: \"2023-11-14\"}) { sum { egressBytes } } } } }")
+        XCTAssertThrowsError(try turnMonthQuery(accountTag: "nope", now: 1_700_000_000_000))
+    }
+
+    func testTheTurnBytesAreRead() throws {
+        let raw = #"{"data":{"viewer":{"accounts":[{"callsTurnUsageAdaptiveGroups":[{"sum":{"egressBytes":1234}}]}]}}}"#
+        XCTAssertEqual(parseTurnMonth(try JSONValue.parse(raw)), 1234)
+        XCTAssertNil(parseTurnMonth(nil))
+    }
+
+    func testTheRelayAllowance() {
+        XCTAssertFalse(relayAllowanceUsed(nil))
+        XCTAssertFalse(relayAllowanceUsed(TURN_FREE_BYTES - 1))
+        XCTAssertTrue(relayAllowanceUsed(TURN_FREE_BYTES))
+        XCTAssertTrue(relayAllowanceUsed(5, limit: 5))
+    }
+
+    func testTheSameMonth() {
+        XCTAssertTrue(sameUtcMonth(1_700_000_000_000, 1_700_000_100_000))
+        XCTAssertFalse(sameUtcMonth(1_700_000_000_000, 1_700_000_000_000 + 40 * 86_400_000))
+    }
+
+    func testTurnedAwayIsNullUnlessTheMarginIsWide() {
+        XCTAssertNil(usageTurnedAway(nil, 10))
+        XCTAssertNil(usageTurnedAway(100, nil))
+        XCTAssertNil(usageTurnedAway(100, 100), "the same numbers are not a loop")
+        XCTAssertNil(usageTurnedAway(3 * 100 + 2_000, 100), "the margin is wide")
+        XCTAssertEqual(usageTurnedAway(3 * 100 + 2_001, 100), 3 * 100 + 2_001 - 100)
+    }
+
+    func testTheProjectsAndChasOwnCount() throws {
+        let raw = #"{"data":{"viewer":{"accounts":[{"pagesFunctionsInvocationsAdaptiveGroups":[{"dimensions":{"scriptName":"pages-worker--abc-production"},"sum":{"requests":300}},{"dimensions":{"scriptName":"pages-worker--def-production"},"sum":{"requests":1200}}]}]}}}"#
+        let (_, parts, _) = parseUsage([.pagesScripts: try JSONValue.parse(raw)])
+        XCTAssertEqual(parts.scripts.map(\.name), ["pages-worker--def-production", "pages-worker--abc-production"], "busiest first")
+        XCTAssertEqual(parts.scripts.map(\.requests), [1200, 300])
+        XCTAssertNil(parts.own, "two projects, none named: cha7's own is not known")
+        XCTAssertEqual(parts.ownScript, "")
+        // Named: the one that is cha7's.
+        let (_, named, _) = parseUsage([.pagesScripts: try JSONValue.parse(raw)], ownScript: "pages-worker--abc-production")
+        XCTAssertEqual(named.own, 300)
+        XCTAssertEqual(named.ownScript, "pages-worker--abc-production")
+    }
+
+    func testTheOnlyProjectIsChasOwn() throws {
+        let raw = #"{"data":{"viewer":{"accounts":[{"pagesFunctionsInvocationsAdaptiveGroups":[{"dimensions":{"scriptName":"pages-worker--abc-production"},"sum":{"requests":300}}]}]}}}"#
+        let (_, parts, _) = parseUsage([.pagesScripts: try JSONValue.parse(raw)])
+        XCTAssertEqual(parts.own, 300, "the only one there is")
+        XCTAssertEqual(parts.ownScript, "pages-worker--abc-production")
+    }
+
+    func testNoProjectRanIsZero() throws {
+        let raw = #"{"data":{"viewer":{"accounts":[{"pagesFunctionsInvocationsAdaptiveGroups":[]}]}}}"#
+        let (_, parts, _) = parseUsage([.pagesScripts: try JSONValue.parse(raw)])
+        XCTAssertEqual(parts.own, 0, "nothing ran today: cha7's own count is 0 too")
+    }
+
+    func testAMisspeltNameIsNotZero() throws {
+        let raw = #"{"data":{"viewer":{"accounts":[{"pagesFunctionsInvocationsAdaptiveGroups":[{"dimensions":{"scriptName":"pages-worker--abc-production"},"sum":{"requests":300}}]}]}}}"#
+        let (_, parts, _) = parseUsage([.pagesScripts: try JSONValue.parse(raw)], ownScript: "pages-worker--typo")
+        XCTAssertNil(parts.own, "a name that matches nothing is not 0: it may be misspelt")
+        XCTAssertEqual(parts.ownScript, "")
+    }
+
 }

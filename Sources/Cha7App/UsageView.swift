@@ -86,6 +86,7 @@ struct UsageView: View {
                     lineView(line, answer: answer)
                 }
             }
+            turnView(answer.turn)
         }
         ownView(answer)
         Text("Fetched \(timeText(answer.at)).\(answer.setup ? " Cloudflare’s numbers can be a few minutes behind." : "")")
@@ -138,6 +139,13 @@ struct UsageView: View {
                 .font(Cha7Type.note)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
+            busiestView(answer.parts)
+            if let turnedAway = usageTurnedAway(answer.parts.own, answer.lines.first { $0.key == .doRequests }?.used) {
+                Text("Something is retrying in a loop: \(usageCount(Double(turnedAway))) requests were turned away today before reaching an inbox.")
+                    .font(Cha7Type.note)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.danger)
+            }
         } else if line.key == .doRequests, line.used != nil {
             Text("This counts every incoming WebSocket message. The limit counts 20 of them as one, so the real figure can be lower.")
                 .font(Cha7Type.note)
@@ -158,10 +166,91 @@ struct UsageView: View {
         if let pages = parts.pages {
             pieces.append("Pages Functions, all projects: \(usageCount(Double(pages))).")
         }
+        if let own = parts.own {
+            pieces.append("cha7's own Pages Functions: \(usageCount(Double(own))).")
+        }
         if let worker = parts.worker {
             pieces.append("The Worker cha7-inbox: \(usageCount(Double(worker))).")
         }
         return pieces.joined(separator: " ")
+    }
+
+    /// The busiest Pages projects today: one row each, the name (long, it may
+    /// wrap) and its count at the end.
+    @ViewBuilder
+    private func busiestView(_ parts: UsageParts) -> some View {
+        if !parts.scripts.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Busiest Pages projects today")
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+                ForEach(parts.scripts, id: \.name) { script in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(script.name)
+                            .font(Cha7Type.small)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if script.name == parts.ownScript {
+                            Text("cha7")
+                                .font(Cha7Type.tag)
+                                .foregroundStyle(Cha7Palette.accent)
+                        }
+                        Spacer(minLength: 8)
+                        Text(usageCount(Double(script.requests)))
+                            .font(Cha7Type.digits(13.6))
+                            .foregroundStyle(Cha7Palette.muted)
+                    }
+                    .padding(.vertical, 2)
+                }
+                if parts.own == nil {
+                    Text("To see cha7's own count, and a warning when something retries in a loop, set the Worker variable CF_PAGES_SCRIPT to cha7's name from this list.")
+                        .font(Cha7Type.note)
+                        .lineSpacing(3)
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Cha7Palette.border, lineWidth: 1))
+        }
+    }
+
+    /// The relay: calls and P2P chats that went through Cloudflare's TURN
+    /// this month, against its free allowance.
+    @ViewBuilder
+    private func turnView(_ turn: UsageTurn) -> some View {
+        let level: UsageLevel = turn.used == nil ? .ok : usageLevel(Double(turn.used ?? 0), Double(turn.limit))
+        let color = levelColor(level)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("TURN data this month")
+                    .font(Cha7Type.bodyMedium)
+                Spacer(minLength: 12)
+                Group {
+                    if let used = turn.used {
+                        Text("\(usageBytes(Double(used))) / \(usageBytes(Double(turn.limit))) (\(usagePercentText(Double(used), Double(turn.limit))))%")
+                    } else {
+                        Text("no number / \(usageBytes(Double(turn.limit)))")
+                    }
+                }
+                .font(Cha7Type.digits(13.6, .medium))
+                .foregroundStyle(color)
+            }
+            if let used = turn.used {
+                ProgressView(value: Double(min(used, turn.limit)), total: Double(turn.limit))
+                    .tint(color)
+                    .frame(maxWidth: .infinity)
+            }
+            Text("Calls and P2P chats that go through the relay, since the 1st of the month (UTC), against Cloudflare's free 1,000 GB a month (shared with its SFU). Cloudflare samples this: the number is approximate.")
+                .font(Cha7Type.note)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
+            if level == .full {
+                Text("The allowance is used up: video in calls is off on relayed paths until next month. Voice, and video on direct calls, go on.")
+                    .font(Cha7Type.note)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.danger)
+            }
+        }
     }
 
     /// The level colours of the web — secondary for ok, amber for attn, red for

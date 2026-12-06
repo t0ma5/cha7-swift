@@ -327,13 +327,15 @@ extension Net {
         public var at: Int64
         public var lines: [UsageLine]
         public var parts: UsageParts
+        public var turn: UsageTurn
         public var own: UsageOwn
 
-        public init(setup: Bool, at: Int64, lines: [UsageLine], parts: UsageParts, own: UsageOwn) {
+        public init(setup: Bool, at: Int64, lines: [UsageLine], parts: UsageParts, turn: UsageTurn, own: UsageOwn) {
             self.setup = setup
             self.at = at
             self.lines = lines
             self.parts = parts
+            self.turn = turn
             self.own = own
         }
 
@@ -355,13 +357,30 @@ extension Net {
                                      limit: int(r.first(where: { $0.0 == "limit" })?.1) ?? 0)
                 }
             }()
-            let parts = UsageParts(worker: get("parts").flatMap { p -> Int? in
-                if case .object(let kv) = p { return int(kv.first(where: { $0.0 == "worker" })?.1) }
+            let partsKV = get("parts").flatMap { p -> [(String, JSONValue)]? in
+                if case .object(let kv) = p { return kv }
                 return nil
-            }, pages: get("parts").flatMap { p -> Int? in
-                if case .object(let kv) = p { return int(kv.first(where: { $0.0 == "pages" })?.1) }
+            }
+            func partInt(_ name: String) -> Int? {
+                int(partsKV?.first(where: { $0.0 == name })?.1)
+            }
+            let scripts: [UsageScript] = {
+                guard case .array(let rows)? = partsKV?.first(where: { $0.0 == "scripts" })?.1 else { return [] }
+                return rows.compactMap { row -> UsageScript? in
+                    guard case .object(let r) = row,
+                          let name = r.first(where: { $0.0 == "name" })?.1.stringValue else { return nil }
+                    return UsageScript(name: name, requests: int(r.first(where: { $0.0 == "requests" })?.1) ?? 0)
+                }
+            }()
+            let parts = UsageParts(worker: partInt("worker"), pages: partInt("pages"), own: partInt("own"),
+                                   scripts: scripts,
+                                   ownScript: partsKV?.first(where: { $0.0 == "ownScript" })?.1.stringValue ?? "")
+            let turnKV = get("turn").flatMap { t -> [(String, JSONValue)]? in
+                if case .object(let kv) = t { return kv }
                 return nil
-            })
+            }
+            let turn = UsageTurn(used: int(turnKV?.first(where: { $0.0 == "used" })?.1),
+                                 limit: int(turnKV?.first(where: { $0.0 == "limit" })?.1) ?? TURN_FREE_BYTES)
             let ownParts = get("own").flatMap { o -> [(String, JSONValue)]? in
                 if case .object(let kv) = o { return kv }
                 return nil
@@ -373,7 +392,7 @@ extension Net {
                                registryReads: ownInt("registryReads"),
                                registryReadLimit: ownInt("registryReadLimit"),
                                inboxReadLimit: ownInt("inboxReadLimit"))
-            return TodayUsage(setup: setup, at: at, lines: lines, parts: parts, own: own)
+            return TodayUsage(setup: setup, at: at, lines: lines, parts: parts, turn: turn, own: own)
         }
     }
 

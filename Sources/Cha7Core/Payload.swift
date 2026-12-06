@@ -170,6 +170,7 @@ public enum Payload: Sendable, Equatable {
     case contactCard(ContactCardPayload)
     case location(LocationPayload)
     case pin(PinPayload)
+    case avatar(AvatarPayload)
 
     /// The kind union the quote and sync validators share: text or media.
     public enum MediaOrTextKind: String, Sendable, Equatable {
@@ -199,13 +200,14 @@ public enum Payload: Sendable, Equatable {
         case .contactCard: return "contact"
         case .location: return "loc"
         case .pin: return "pin"
+        case .avatar: return "avatar"
         }
     }
 
     /// Every payload type this app knows (anything else decrypts as "from a newer cha7").
     public static let knownTypes: [String] = [
         "text", "media", "edit", "delete", "react", "receipt", "sync", "hello", "p2p", "keys",
-        "gstate", "gleave", "gjoin", "timer", "contact", "loc", "pin",
+        "gstate", "gleave", "gjoin", "timer", "contact", "loc", "pin", "avatar",
     ]
 
     // The payloads with no shared shape live at the bottom of this file, after
@@ -585,6 +587,22 @@ public enum Payload: Sendable, Equatable {
         }
     }
 
+    /// My profile photo was changed: to every accepted contact (one envelope
+    /// each), and to my own devices. `img`: a small still WebP or JPEG,
+    /// base64url (`Avatar` says what passes); empty: the photo was removed.
+    /// `at`: when it was changed (the sender's clock); the newest change wins.
+    /// Never stored as a message, never receipted.
+    public struct AvatarPayload: Sendable, Equatable {
+        public var at: Int
+        public var img: String
+        public init(at: Int, img: String) {
+            self.at = at; self.img = img
+        }
+        func json() -> JSONValue {
+            .object([("t", .string("avatar")), ("at", .number(Double(at))), ("img", .string(img))])
+        }
+    }
+
     /// A shared contact, as a message row and a sync copy carry it.
     public struct CardInfo: Sendable, Equatable {
         public var pub: String
@@ -750,6 +768,7 @@ public enum Payload: Sendable, Equatable {
         case let .contactCard(p): return p.json()
         case let .location(p): return p.json()
         case let .pin(p): return p.json()
+        case let .avatar(p): return p.json()
         }
     }
 }
