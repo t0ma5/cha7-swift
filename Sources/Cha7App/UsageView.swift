@@ -82,11 +82,19 @@ struct UsageView: View {
                     .foregroundStyle(Cha7Palette.danger)
             }
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(answer.lines, id: \.key) { line in
+                // Stored data comes last, after TURN, right above what the
+                // storage holds.
+                ForEach(answer.lines.filter { $0.key != .storedBytes }, id: \.key) { line in
+                    lineView(line, answer: answer)
+                }
+                turnView(answer.turn)
+                ForEach(answer.lines.filter { $0.key == .storedBytes }, id: \.key) { line in
                     lineView(line, answer: answer)
                 }
             }
-            turnView(answer.turn)
+        }
+        if let store = answer.store {
+            storeView(store, answer: answer)
         }
         ownView(answer)
         Text("Fetched \(timeText(answer.at)).\(answer.setup ? " Cloudflare’s numbers can be a few minutes behind." : "")")
@@ -152,6 +160,93 @@ struct UsageView: View {
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
         }
+    }
+
+    // ---------- what cha7 stores ----------
+
+    /// What the inboxes hold: the databases, what waits for a device, and how
+    /// long the oldest of it has been there.
+    @ViewBuilder
+    private func storeView(_ s: UsageStore, answer: Net.TodayUsage) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(usageBytes(Double(s.db)))
+                    .font(Cha7Type.small)
+                    .bold()
+                Text("in its databases.")
+                    .font(Cha7Type.small)
+            }
+            if s.msgs > 0 || s.files > 0 {
+                Text(waitingText(s, answer: answer))
+                    .font(Cha7Type.small)
+                    .lineSpacing(3)
+                Text("Envelopes: messages, receipts, reactions, edits, copies for other devices. Each waits until every linked device of its owner has it, so a device that never comes back (cleared browser data, an old phone) keeps all of it here, until its owner forgets it in Settings › Devices or Server settings › Devices (below) does.")
+                    .font(Cha7Type.note)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.muted)
+            } else {
+                Text("Nothing is waiting: every device has everything.")
+                    .font(Cha7Type.note)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.muted)
+            }
+            if s.answered < s.asked || s.asked < answer.own.members {
+                Text(countedText(s, answer: answer))
+                    .font(Cha7Type.note)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.muted)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Cha7Palette.border, lineWidth: 1))
+    }
+
+    /// "Counted from the first 3 inboxes. 2 didn't answer."
+    private func countedText(_ s: UsageStore, answer: Net.TodayUsage) -> String {
+        var pieces: [String] = []
+        if s.asked < answer.own.members {
+            pieces.append("Counted from the first \(usageCount(Double(s.asked))) inboxes.")
+        }
+        if s.answered < s.asked {
+            pieces.append("\(usageCount(Double(s.asked - s.answered))) didn't answer.")
+        }
+        return pieces.joined(separator: " ")
+    }
+
+    /// "Waiting for a device: 3 files (1.5 MB) and 12 envelopes (24 KB), the
+    /// oldest from 5 hours ago. 2 devices have not been online for 7+ days."
+    private func waitingText(_ s: UsageStore, answer: Net.TodayUsage) -> String {
+        var pieces: [String] = []
+        if s.files > 0 {
+            pieces.append("\(usageCount(Double(s.files))) \(s.files == 1 ? "file" : "files") (\(sizeText(s.fileBytes)))")
+        }
+        if s.msgs > 0 {
+            pieces.append("\(usageCount(Double(s.msgs))) \(s.msgs == 1 ? "envelope" : "envelopes") (\(sizeText(s.msgBytes)))")
+        }
+        var out = "Waiting for a device: " + pieces.joined(separator: " and ")
+        if s.oldest > 0 { out += ", the oldest from \(agoText(s.oldest, now: answer.at))" }
+        out += "."
+        if s.idle > 0 {
+            out += " \(usageCount(Double(s.idle))) \(s.idle == 1 ? "device has" : "devices have") not been online for \(STORE_IDLE_DAYS)+ days."
+        }
+        return out
+    }
+
+    /// A size on the stored-data lines: small ones in KB (a few messages would
+    /// read "0.0 MB").
+    private func sizeText(_ n: Int) -> String {
+        if n < 1_000_000 { return "\(max(1, Int((Double(n) / 1000).rounded()))) KB" }
+        return usageBytes(Double(n))
+    }
+
+    /// "3 days ago", "5 hours ago", "less than 2 hours ago": how old the
+    /// oldest stored thing is.
+    private func agoText(_ t: Int64, now: Int64) -> String {
+        let h = max(0, Double(now - t) / 3_600_000)
+        if h >= 48 { return "\(Int(floor(h / 24))) days ago" }
+        if h >= 2 { return "\(Int(floor(h))) hours ago" }
+        return "less than 2 hours ago"
     }
 
     // ---------- the shared words ----------
@@ -240,7 +335,7 @@ struct UsageView: View {
                     .tint(color)
                     .frame(maxWidth: .infinity)
             }
-            Text("Calls and P2P chats that go through the relay, since the 1st of the month (UTC), against Cloudflare's free 1,000 GB a month (shared with its SFU). Cloudflare samples this: the number is approximate.")
+            Text("Calls & P2P chats that go through the relay, since the 1st of the month (UTC), against Cloudflare's free 1,000GB/month (shared with its SFU). This number is approximate.")
                 .font(Cha7Type.note)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)

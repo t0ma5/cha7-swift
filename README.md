@@ -41,6 +41,15 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/JSONValue.swift` | A JSON tree, parser and stringify written for byte-exactness: key order kept (the wire prints it), `Number.isSafeInteger` semantics, JS's escape table. No `JSONEncoder`: it sorts keys. |
 | `Sources/Cha7Core/Protocol.swift` | The limits and patterns of `shared/src/protocol.ts` (`Cha7Protocol`: caps, regexes as byte classes, `epochOf`, `envKeyOk`), and `FieldPattern` for the field shapes. |
 | `Sources/Cha7Core/Payload.swift` | The thirteen payload kinds and their encoders: `json()`, `jsonString()`, `encoded()` (`encodePayload`). |
+| `Sources/Cha7Core/MLKEM.swift` | ML-KEM-768 (CryptoKit's, since macOS 26): the key pair of the epoch's post-quantum half, the encapsulation and the decapsulation. `
+| `Sources/Cha7Core/Avatar.swift` | The check on a profile photo: a small still WebP or JPEG, no larger than 10 KB and 512 px a side (shared/src/avatar.ts). `
+| `Sources/Cha7Core/Markdown.swift` | The text of a message that is not 1:1 text: the blocks (code, quotes, lists), the plain text a bubble is drawn with. `
+| `Sources/Cha7Core/Budget.swift` | The budget of an account: how much a sender may write before the server refuses it. `
+| `Sources/Cha7Core/Stored.swift` | What the server keeps for a device that has not come back: the bounds of the retention window. `
+| `Sources/Cha7Core/Lock.swift` | The app lock: the signed lock request, the unlock token, the panic PIN. `
+| `Sources/Cha7Core/Unlink.swift` | Forgetting a device: the signed statement that says this device of the account is gone. `
+| `Sources/Cha7Core/LinkClean.swift` | The links of a message as they are shown: without https://, http://, www. and a lone end slash. `
+| `Sources/Cha7Core/Usage.swift` | "Usage today" for the admin: the GraphQL queries, reading the answers, the thresholds, TURN, the Pages projects and what the inboxes hold (shared/src/usage.ts). `
 | `Sources/Cha7Core/PayloadDecode.swift` | `Payload.decode` — `decodePayload` and its validators, three-way like the TypeScript: clean copy, refusal, or "a type from a newer cha7". |
 | `Sources/Cha7Core/EnvelopeJSON.swift` | `Envelope.parse`, the strict eleven-field envelope parser (`parseEnvelope`), and the wire JSON of an envelope. |
 | `Sources/Cha7Core/Config.swift` | `ServerConfig` and `parse`: unknown keys dropped, missing ones defaulted, every number clamped to its range (`shared/src/config.ts`). |
@@ -53,7 +62,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/IncomingStore.swift` | Where received messages go: the `Incoming` / `Taken` / `onBatch` of the web client, with the store itself left open (the app's SQLite one plugs in here; the tests use the in-memory one). |
 | `Sources/Cha7Core/KeyRing.swift` | This device's rotating keys: the chain all my devices share, what the server holds of it, and the rotating keys of the people I write to. `web/src/lib/keys.ts`. An actor (the store is async); the clock is an argument everywhere. |
 | `Sources/Cha7Core/InboxDriver.swift` | `inbox.ts`'s shell as an actor: connect, the connect timeout, the 50 s ping and its watchdog, the backoff ladder between deaths, the two final fates, onopen's opening move (contacts, then the deferred frames), the `self`-frame ledger (a `self` frame waits for the server's `sent` status, and falls back to HTTP with a 0 when there is no answer), the hello that brings the keys in line, and the decrypt/store/ack pipeline. Every timer is a Task that checks a generation counter the way the TypeScript's `setTimeout` bodies check `this.ws === ws`, and a cancelled timer says nothing (the TS's `clearTimeout`). |
-| `Sources/Cha7App/` | The app: SwiftUI, macOS 26, nothing else. `Cha7App.swift` (the scenes), `AppModel.swift` (what the window shows: the chat list, the open chat, the badge, the status line), `ChatListView.swift`, `ChatView.swift`, `MessageBubble.swift`, `Composer.swift`, `SettingsView.swift` and one extension of the model per screen (`AppModel+*.swift`), plus `Snapshot.swift` (the app drawing its own window — see "The app's own pictures"). |
+| `Sources/Cha7App/` | The app: SwiftUI, macOS 26, nothing else. `Cha7App.swift` (the scenes), `AppModel.swift` (what the window shows: the chat list, the open chat, the badge, the status line), `ChatListView.swift`, `ChatView.swift`, `MessageBubble.swift`, `Composer.swift`, `SettingsView.swift`, the screens of the web client one for one (the album, the media, the once-viewer, the blocks, the lock, the welcome, the storage, the backup, the usage) and one extension of the model per screen (`AppModel+*.swift`), plus `Theme.swift` (the web's own values), `Snapshot.swift` (the app drawing its own window — see "The app's own pictures") and `WEB-UI-SPEC.md` (the binding spec of the look). |
 | `Sources/CSQLite/` | A systemLibrary module map for the system's SQLite (`libsqlite3`, which Apple ships with macOS and iOS). The storage layer's only dependency, and it costs nothing to install. SwiftPM wants the `module.modulemap` at the target's root, not under `include/`. |
 | `Sources/Cha7Core/SQLite.swift` | The binding, with no GRDB and no Codable: `Db` (one open file: WAL, a lock instead of an actor, migrations by `user_version`), `Runner` (what a transaction's body writes with, so nothing interleaves), `Row` (read the column you want; a 4 MB BLOB stays where it is until the screen asks), `SQLValue`, and the prepared-statement cache that makes "one statement per kind of write" true. |
 | `Sources/Cha7Core/Rows.swift` | The web client's row types as Swift types: `Message`, `Contact`, `MediaMeta`, `OnceInfo`, the statuses — field for field, with the unit each carries (`dur` is seconds, every other time is ms). This is the file that makes the fields into columns, and it is where the three clocks are spelled out: `ts` (where the message sits in the chat), `sts` (the sender's claim), `rcv` (this device's clock). |
@@ -78,6 +87,9 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7App/Sample.swift` | The data the picture modes draw with: two chats, a request, and a chat with messages. The only fake data in the app, and it never touches the real database. |
 | `Tests/Cha7CoreTests/MediaStoreTests.swift` | The files on disk: a file comes back byte for byte, the chunks are the file, a chunk moved to another position does not open, a chunk of another file does not open, and "which files are missing" is a query over the `have` column (the web client walks every message it has in memory to answer it). |
 | `Tests/Cha7CoreTests/ContactLinkTests.swift` | The contact link, against the web client's own vectors: what it writes, what it reads, and what it refuses (a name is cleaned, not refused; a hand-edited key still names a real inbox). |
+| `Tests/Cha7CoreTests/AvatarTests.swift` | The profile photo: the bytes (a still WebP, a JPEG, what is refused) and the payload that carries them. `
+| `Tests/Cha7CoreTests/GroupCallTests.swift` | The signalling of a group call: the payload, its rules and what the planner does with it (it is not a message). `
+| `Tests/Cha7CoreTests/ModelGapsTests.swift` | The model: the drafts, the selection, the pinned message, the deleted-for-you bar, the panic PIN and the rest of the gaps the web client closes. `
 | `Tests/Cha7CoreTests/Stage2BatchTests.swift` | The planner's rules, read back from the database: the dedupe (one message, one receipt), the preview and the unread count, the chat on screen (read) against the app in the background (unread, and a pop-up), a stranger (a request, no receipt, nothing said), a blocked contact (nothing at all), a receipt that only moves forward, an edit and a delete inside and outside their windows, a reaction stored and taken back, a message of a newer app (waiting only for someone trusted, for a few days, twenty per sender), a replay older than the retention, a hello with one of my own invites, and what another device of mine did (a read, a message, a sync). |
 | `Tests/Cha7CoreTests/Stage2TextTests.swift` | The text of a message, against the web client's own vectors: the plain text of a chat-list line and the runs a bubble is drawn with. |
 | `Tests/Cha7CoreTests/Stage2SocketTests.swift` | The ladder, the watchdog, the ledger and the no-key wait, against a clock the test moves by hand. |
@@ -95,7 +107,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 213 tests, every byte-exactness one driven by that file
+cd macos && swift test # 307 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -108,9 +120,9 @@ independent by construction (each one owns its server, its session and its
 port), so a wedged run is a harness problem, never a test that needs the
 others.
 
-`npm run vectors` is part of the contract on the TypeScript side: it runs 54
-self-checks (the web client against itself) before it writes the file — 414 rows
-in 39 sections — and a stale `vectors.json` is visible in `swift test` output
+`npm run vectors` is part of the contract on the TypeScript side: it runs 93
+self-checks (the web client against itself) before it writes the file — 863 rows
+in 52 sections — and a stale `vectors.json` is visible in `swift test` output
 rather than being silently wrong, because the file carries the commit and the
 protocol version it came from. (On the commit that regenerates it, the recorded
 commit is the one before: the file is written before the commit exists.) Run
@@ -122,11 +134,11 @@ bytes.
 | Stage | What | Status |
 |---|---|---|
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
-| 1 | payload codec (the 28 payload types), envelope JSON, `config`, `Chain.fresh` | done |
+| 1 | payload codec (the 19 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. The codec follows the upstream's new payloads (the disappearing messages, the albums, the shared contacts and places, the pinned message) and the vectors prove them byte for byte. Out: the screens that draw them |
-| 3 | UI: `NavigationSplitView`, `LazyVStack`, light theme | in — the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle), the settings, the first screen (the device link and the invitation), and the app's own lifecycle. Out: groups, the mic button, starred |
-| 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | |
-| 5 | P2P chat and voice calls, WebRTC through SPM | |
+| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. Out: groups, the mic button, starred, the profile photo's screen |
+| 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done except the Keychain: the notifications, the badge and the backup file (with its scrypt) are in; the seed of the account is still a line in the app's own folder |
+| 5 | P2P chat and voice calls, WebRTC through SPM | not started: it needs a dependency, and the calls are the one thing the browser had for free |
 
 ### Who consumes which vector section
 
@@ -618,9 +630,32 @@ column yet. So the next piece is the schema (v3) and the planner's group
 rules, and after that the screens (the member list, the @mentions, the
 per-member ticks) and the fan-out of a message to every member.
 
-Also still out: the keyring's follow-ups (`keys.sync` to the other devices,
-`topUp`) and the HTTP fallback for sends, and the Keychain — the seed is still a
-line in the app's own folder, which is stage 4's work.
+Also still out: the Keychain — the seed is still a line in the app's own
+folder, which is stage 4's work.
+
+And what upstream added after this app was written, which the native does not
+have yet:
+
+- **The calls.** The web has voice calls with a camera, screen sharing, and
+  group calls (up to four people, a mesh of six connections). All of it needs
+  WebRTC, which the browser had for free and a Mac app does not: it is a
+  dependency (stage 5 says "WebRTC through SPM"), plus the camera and the
+  microphone permissions. The signalling is already here: the `p2p` payload
+  is in, and the group call's `gcall` payload is understood and dropped.
+- **Nearby.** The web's newest: a P2P chat with no server at all, set up by
+  two QR codes on the same network (the QR decoder, the compact SDP and the
+  sealing with the two account keys).
+- **The voice note's waveform.** The web's media payload now carries `wave`
+  (48 bars, one character each): the native records nothing yet and would
+  ignore it.
+- **A wrong clock.** The web corrects a device whose clock is off with the
+  server's time (the `Cha7-Now` header, the `now` of the inbox's hello). The
+  native does not: with a correct clock it works, and with a wrong one the
+  server refuses the request and the app says so.
+- **The share target.** The web can be a target to share a photo into; on a
+  Mac that is a share extension, not a web page.
+- **The safety number's screen.** The payload and the mark are in; the digits
+  two people compare are not.
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
 the only three things CryptoKit does not give us, and two of the three are in

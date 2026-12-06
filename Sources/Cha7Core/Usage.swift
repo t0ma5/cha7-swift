@@ -114,6 +114,70 @@ public struct UsageParts: Equatable, Sendable {
     }
 }
 
+/// A device that hasn't connected for this many days counts as idle on the
+/// Usage card: what is stored for it waits.
+public let STORE_IDLE_DAYS = 7
+/// Inboxes asked for the Usage card, at most (Workers Free: 50 subrequests
+/// per request, 8 go to Cloudflare's API).
+public let STORE_REPORT_MAX = 40
+
+/// One inbox's answer (InboxDO.storeReport): sizes and counts only.
+public struct InboxStore: Equatable, Sendable {
+    /// The inbox's database, as Cloudflare counts it (bytes).
+    public var db: Int
+    /// Messages kept for a device that doesn't have them yet, and their size.
+    public var msgs: Int
+    public var msgBytes: Int
+    /// Photos, videos, audio and files kept (whole files, not chunks), and
+    /// their size.
+    public var files: Int
+    public var fileBytes: Int
+    /// When the oldest of them came (ms; 0: nothing kept).
+    public var oldest: Int64
+    /// Devices not seen for STORE_IDLE_DAYS or more, and not online now.
+    public var idle: Int
+
+    public init(db: Int, msgs: Int, msgBytes: Int, files: Int, fileBytes: Int, oldest: Int64, idle: Int) {
+        self.db = db; self.msgs = msgs; self.msgBytes = msgBytes
+        self.files = files; self.fileBytes = fileBytes; self.oldest = oldest; self.idle = idle
+    }
+}
+
+/// All inboxes together. `asked`: how many were asked (all members, at most
+/// STORE_REPORT_MAX); `answered`: how many answered.
+public struct UsageStore: Equatable, Sendable {
+    public var db: Int
+    public var msgs: Int
+    public var msgBytes: Int
+    public var files: Int
+    public var fileBytes: Int
+    public var oldest: Int64
+    public var idle: Int
+    public var asked: Int
+    public var answered: Int
+
+    public init(db: Int, msgs: Int, msgBytes: Int, files: Int, fileBytes: Int,
+                oldest: Int64, idle: Int, asked: Int, answered: Int) {
+        self.db = db; self.msgs = msgs; self.msgBytes = msgBytes
+        self.files = files; self.fileBytes = fileBytes; self.oldest = oldest; self.idle = idle
+        self.asked = asked; self.answered = answered
+    }
+}
+
+/// Adds the inboxes' answers up (an inbox that didn't answer is left out).
+public func sumStore(_ asked: Int, _ parts: [InboxStore?]) -> UsageStore? {
+    let got = parts.compactMap { $0 }
+    if got.isEmpty { return nil }
+    func sum(_ keyPath: KeyPath<InboxStore, Int>) -> Int {
+        got.reduce(0) { $0 + $1[keyPath: keyPath] }
+    }
+    let olds = got.map(\.oldest).filter { $0 > 0 }
+    return UsageStore(db: sum(\.db), msgs: sum(\.msgs), msgBytes: sum(\.msgBytes),
+                      files: sum(\.files), fileBytes: sum(\.fileBytes),
+                      oldest: olds.min() ?? 0, idle: sum(\.idle),
+                      asked: asked, answered: got.count)
+}
+
 /// TURN data sent out this calendar month (UTC), whole account, against
 /// TURN_FREE_BYTES. Cloudflare samples these numbers: approximate.
 public struct UsageTurn: Equatable, Sendable {

@@ -329,14 +329,18 @@ extension Net {
         public var parts: UsageParts
         public var turn: UsageTurn
         public var own: UsageOwn
+        /// What the inboxes hold, asked from each (nil: none answered).
+        public var store: UsageStore?
 
-        public init(setup: Bool, at: Int64, lines: [UsageLine], parts: UsageParts, turn: UsageTurn, own: UsageOwn) {
+        public init(setup: Bool, at: Int64, lines: [UsageLine], parts: UsageParts, turn: UsageTurn,
+                    own: UsageOwn, store: UsageStore? = nil) {
             self.setup = setup
             self.at = at
             self.lines = lines
             self.parts = parts
             self.turn = turn
             self.own = own
+            self.store = store
         }
 
         /// The whole answer; a missing/garbled field is a null, never a crash.
@@ -392,7 +396,16 @@ extension Net {
                                registryReads: ownInt("registryReads"),
                                registryReadLimit: ownInt("registryReadLimit"),
                                inboxReadLimit: ownInt("inboxReadLimit"))
-            return TodayUsage(setup: setup, at: at, lines: lines, parts: parts, turn: turn, own: own)
+            let store: UsageStore? = {
+                guard case .object(let kv)? = get("store") else { return nil }
+                func n(_ name: String) -> Int { int(kv.first(where: { $0.0 == name })?.1) ?? 0 }
+                let oldest = Int64(int(kv.first(where: { $0.0 == "oldest" })?.1) ?? 0)
+                return UsageStore(db: n("db"), msgs: n("msgs"), msgBytes: n("msgBytes"),
+                                  files: n("files"), fileBytes: n("fileBytes"),
+                                  oldest: oldest, idle: n("idle"),
+                                  asked: n("asked"), answered: n("answered"))
+            }()
+            return TodayUsage(setup: setup, at: at, lines: lines, parts: parts, turn: turn, own: own, store: store)
         }
     }
 

@@ -266,6 +266,11 @@ public final class BatchPlanner {
             try chatState(peer: p.g ?? item.from, set: [("pinMsg", p.id.map { .string($0) } ?? .null),
                                                         ("pinMsgAt", .number(Double(p.at)))])
             return false
+        case .groupCall:
+            // A voice call in a group chat: signalling, not a message (no row,
+            // no receipt, no pop-up). The group port is not here yet, so it is
+            // acknowledged and dropped.
+            return false
         case .avatar(let p):
             // A profile photo: never a message (no row, no receipt, no
             // pop-up). It is kept on the chat's row, the way the web keeps it

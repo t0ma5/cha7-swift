@@ -67,6 +67,7 @@ extension Payload {
         case "loc": return PayloadDecoding(payload: locationPayload(root))
         case "pin": return PayloadDecoding(payload: pinPayload(root))
         case "avatar": return PayloadDecoding(payload: avatarPayload(root))
+        case "gcall": return PayloadDecoding(payload: groupCallPayload(root))
         default: return PayloadDecoding(payload: nil)
         }
     }
@@ -408,6 +409,26 @@ extension Payload {
         guard case .string(let img)? = o["img"] else { return nil }
         guard img.isEmpty || Avatar.isAvatar(img) else { return nil }
         return Payload.avatar(Payload.AvatarPayload(at: Int(at), img: img))
+    }
+
+    /// A voice call in a group chat: the signalling between its members.
+    private static func groupCallPayload(_ o: JSONValue) -> Payload? {
+        guard case .string(let g)? = o["g"], FieldPattern.isMsgId(g) else { return nil }
+        guard case .string(let sid)? = o["sid"], FieldPattern.isMsgId(sid) else { return nil }
+        switch o["kind"]?.stringValue {
+        case "ring": return .groupCall(.init(g: g, kind: .ring, sid: sid))
+        case "join": return .groupCall(.init(g: g, kind: .join, sid: sid))
+        case "leave": return .groupCall(.init(g: g, kind: .leave, sid: sid))
+        case "end": return .groupCall(.init(g: g, kind: .end, sid: sid))
+        case "offer", "answer":
+            guard case .string(let sdp)? = o["sdp"], utf16Len(sdp) <= Cha7Protocol.maxSdpChars,
+                  FieldPattern.isSdp(sdp) else { return nil }
+            // Voice only, like a 1:1 call's first offer.
+            if !FieldPattern.sdpHasAudioLine(sdp) || FieldPattern.sdpHasVideoLine(sdp) { return nil }
+            let kind: Payload.GroupCallPayload.Kind = o["kind"]?.stringValue == "offer" ? .offer : .answer
+            return .groupCall(.init(g: g, kind: kind, sid: sid, sdp: sdp))
+        default: return nil
+        }
     }
 
     /// A number that was there, kept as the JS double it is.

@@ -269,4 +269,35 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(parts.ownScript, "")
     }
 
+
+    // ---------- what cha7 stores ----------
+
+    func testTheInboxesAnswersAreAddedUp() {
+        let a = InboxStore(db: 100, msgs: 3, msgBytes: 400, files: 1, fileBytes: 900, oldest: 500, idle: 1)
+        let b = InboxStore(db: 200, msgs: 2, msgBytes: 300, files: 0, fileBytes: 0, oldest: 100, idle: 0)
+        let sum = sumStore(2, [a, b])
+        XCTAssertEqual(sum?.db, 300)
+        XCTAssertEqual(sum?.msgs, 5)
+        XCTAssertEqual(sum?.msgBytes, 700)
+        XCTAssertEqual(sum?.files, 1)
+        XCTAssertEqual(sum?.fileBytes, 900)
+        XCTAssertEqual(sum?.oldest, 100, "the oldest of all of them")
+        XCTAssertEqual(sum?.idle, 1)
+        XCTAssertEqual(sum?.asked, 2)
+        XCTAssertEqual(sum?.answered, 2)
+    }
+
+    func testAnInboxThatDidNotAnswerIsLeftOut() {
+        let a = InboxStore(db: 100, msgs: 3, msgBytes: 400, files: 1, fileBytes: 900, oldest: 0, idle: 0)
+        let sum = sumStore(2, [a, nil])
+        XCTAssertEqual(sum?.db, 100)
+        XCTAssertEqual(sum?.answered, 1)
+        XCTAssertEqual(sum?.asked, 2)
+        XCTAssertEqual(sum?.oldest, 0, "nothing kept: no oldest")
+    }
+
+    func testNoAnswerAtAllIsNothing() {
+        XCTAssertNil(sumStore(3, [nil, nil]))
+    }
+
 }

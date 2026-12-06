@@ -171,6 +171,7 @@ public enum Payload: Sendable, Equatable {
     case location(LocationPayload)
     case pin(PinPayload)
     case avatar(AvatarPayload)
+    case groupCall(GroupCallPayload)
 
     /// The kind union the quote and sync validators share: text or media.
     public enum MediaOrTextKind: String, Sendable, Equatable {
@@ -201,13 +202,14 @@ public enum Payload: Sendable, Equatable {
         case .location: return "loc"
         case .pin: return "pin"
         case .avatar: return "avatar"
+        case .groupCall: return "gcall"
         }
     }
 
     /// Every payload type this app knows (anything else decrypts as "from a newer cha7").
     public static let knownTypes: [String] = [
         "text", "media", "edit", "delete", "react", "receipt", "sync", "hello", "p2p", "keys",
-        "gstate", "gleave", "gjoin", "timer", "contact", "loc", "pin", "avatar",
+        "gstate", "gleave", "gjoin", "timer", "contact", "loc", "pin", "avatar", "gcall",
     ]
 
     // The payloads with no shared shape live at the bottom of this file, after
@@ -603,6 +605,33 @@ public enum Payload: Sendable, Equatable {
         }
     }
 
+    /// A voice call in a group chat: the mesh of connections between its
+    /// members. `ring`: I started a call. `join`: I am in it now. `offer` /
+    /// `answer`: one connection of the mesh. `leave`: I am out. `end`: it is
+    /// over. `sid` names the connection (or the time someone entered).
+    /// Never stored as a message, never receipted.
+    public struct GroupCallPayload: Sendable, Equatable {
+        public enum Kind: String, Sendable, Equatable {
+            case ring, join, leave, end, offer, answer
+        }
+        public var g: String
+        public var kind: Kind
+        public var sid: String
+        /// The connection's SDP (an offer or an answer only).
+        public var sdp: String?
+
+        public init(g: String, kind: Kind, sid: String, sdp: String? = nil) {
+            self.g = g; self.kind = kind; self.sid = sid; self.sdp = sdp
+        }
+        func json() -> JSONValue {
+            var kv: [(key: String, value: JSONValue)] = [
+                ("t", .string("gcall")), ("g", .string(g)), ("kind", .string(kind.rawValue)), ("sid", .string(sid)),
+            ]
+            if let sdp { kv.append(("sdp", .string(sdp))) }
+            return .object(kv)
+        }
+    }
+
     /// A shared contact, as a message row and a sync copy carry it.
     public struct CardInfo: Sendable, Equatable {
         public var pub: String
@@ -769,6 +798,7 @@ public enum Payload: Sendable, Equatable {
         case let .location(p): return p.json()
         case let .pin(p): return p.json()
         case let .avatar(p): return p.json()
+        case let .groupCall(p): return p.json()
         }
     }
 }
