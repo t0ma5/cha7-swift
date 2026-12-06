@@ -13,6 +13,14 @@ enum Sample {
     /// The sample photo's own blob id (`populate` writes the row that names it).
     static let photoBlobId = "blobid0000000000000000"
 
+    /// The keys of the sample chats: real base64url keys, because a key that
+    /// is not a key cannot have a safety number (and the picture of that
+    /// screen has to show one).
+    static let peerAKey = "DLf31VsQHx-f78lltaYHgTycvuSylZwxGZj9tqLlWGY"
+    static let peerBKey = "C2gHTIL0zw0dr6H2cLwzVn-cAZnCvI_cARK0dBXUAvM"
+    static let peerCKey = "EoShIlmm9vEQID3JL1GElfDSf6Cs5kHCmQCldKRlYl0"
+    static let peerDKey = "HPFqEBQA6CRyZsvNsTs3scLoXgAi17UigXNMqPWW-ro"
+
     /// A picture for the sample chat: the file the media stage writes, made
     /// here so the app's own picture shows a photo and not only the words
     /// "loading". An atardecer, as the caption says: a warm band at the bottom,
@@ -36,26 +44,29 @@ enum Sample {
     static func populate(_ store: Store) {
         let now = Date().millisSinceEpoch
         let day: Double = 24 * 3600 * 1000
-        _ = try? store.save(Contact(pub: "peerA", name: "Ann García", status: .accepted, added: now - 30 * day,
-                                    lastTs: now - 30_000, lastText: "¿vienes a buscarlas?", unread: 2))
-        _ = try? store.save(Contact(pub: "peerB", name: "Bob", alias: "Beto", status: .accepted, added: now - 12 * day,
+        // The safety number of this one was compared already: the tick shows
+        // next to the name, in the list and in the chat's header.
+        _ = try? store.save(Contact(pub: Sample.peerAKey, name: "Ann García", status: .accepted, added: now - 30 * day,
+                                    lastTs: now - 30_000, lastText: "¿vienes a buscarlas?", unread: 2,
+                                    verified: true))
+        _ = try? store.save(Contact(pub: Sample.peerBKey, name: "Bob", alias: "Beto", status: .accepted, added: now - 12 * day,
                                     lastTs: now - 3_600_000, lastText: "mañana a las 10?", lastOut: true,
                                     unread: 1, pinned: true))
-        _ = try? store.save(Contact(pub: "peerC", name: "Carla", status: .request, added: now - 600_000,
+        _ = try? store.save(Contact(pub: Sample.peerCKey, name: "Carla", status: .request, added: now - 600_000,
                                     lastText: "hola, soy Carla", unread: 1))
-        _ = try? store.save(Contact(pub: "peerD", name: "Dani", status: .accepted, added: now - 40 * day,
+        _ = try? store.save(Contact(pub: Sample.peerDKey, name: "Dani", status: .accepted, added: now - 40 * day,
                                     lastTs: now - 4 * day, lastText: "nos vemos el jueves", muted: true))
         // The open chat: a text, an answer, and a photo.
-        _ = try? store.save(Message(peer: "peerA", id: "m1", out: false, ts: now - 180_000,
+        _ = try? store.save(Message(peer: Sample.peerAKey, id: "m1", out: false, ts: now - 180_000,
                                     status: .seen, type: "text", kind: .text,
                                     text: "¿nos vemos a las 8? en https://cha7.pages.dev/x"))
-        _ = try? store.save(Message(peer: "peerA", id: "m2", out: true, ts: now - 120_000,
+        _ = try? store.save(Message(peer: Sample.peerAKey, id: "m2", out: true, ts: now - 120_000,
                                     status: .read, type: "text", kind: .text,
                                     text: "sí, *allí* estaré — con `código`"))
         // Two rows are unread: the photo and the line after it, which is what
         // the contact's count says. `lastText` is the preview the planner writes
         // for the newest of them.
-        _ = try? store.save(Message(peer: "peerA", id: "m3", out: false, ts: now - 60_000,
+        _ = try? store.save(Message(peer: Sample.peerAKey, id: "m3", out: false, ts: now - 60_000,
                                     status: .received, type: "media", kind: .image,
                                     text: "atardecer",
                                     media: MediaMeta(id: "blobid0000000000000000",
@@ -63,7 +74,7 @@ enum Sample {
                                                     nb: String(repeating: "n", count: 22),
                                                     n: 3, size: 4_000_000,
                                                     kind: .image, mime: "image/jpeg", w: 800, h: 600)))
-        _ = try? store.save(Message(peer: "peerA", id: "m4", out: false, ts: now - 30_000,
+        _ = try? store.save(Message(peer: Sample.peerAKey, id: "m4", out: false, ts: now - 30_000,
                                     status: .received, type: "text", kind: .text,
                                     text: "¿vienes a buscarlas?"))
         // An album of three photos picked together, sharing an album id: the
@@ -73,7 +84,7 @@ enum Sample {
             let blobId = "sample000000000000000" + String(n)
             let key = String(repeating: "k", count: 43)
             let nb = String(repeating: "n", count: 22)
-            let row = Message(peer: "peerA", id: "m6\(n)", out: false, ts: now - 10_000 + Double(n) * 5_000,
+            let row = Message(peer: Sample.peerAKey, id: "m6\(n)", out: false, ts: now - 10_000 + Double(n) * 5_000,
                               status: .seen, type: "media", kind: .image,
                               text: n == 1 ? "atardecer x3" : "",
                               media: MediaMeta(id: blobId, key: key, nb: nb, n: 3,
@@ -87,7 +98,7 @@ enum Sample {
         }
         // A view-once message of theirs, still closed: the bubble says what it
         // was and nothing else, and one tap opens it.
-        _ = try? store.save(Message(peer: "peerA", id: "m5", out: false, ts: now - 10_000,
+        _ = try? store.save(Message(peer: Sample.peerAKey, id: "m5", out: false, ts: now - 10_000,
                                     status: .received, type: "media", kind: .image,
                                     text: "esto se borra",
                                     media: MediaMeta(id: "blobid0000000000000001",

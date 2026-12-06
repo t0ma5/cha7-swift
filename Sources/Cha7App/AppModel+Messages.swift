@@ -114,7 +114,7 @@ extension AppModel {
         // off.
         let once = draft.onceArmed
         let row = Message(peer: peer, id: Base64URL.encode(cha7RandomBytes(16)), out: true,
-                          ts: Date().millisSinceEpoch, status: .sending,
+                          ts: DeviceClock.now(), status: .sending,
                           type: "text", kind: .text, text: body, reply: quote,
                           once: once ? OnceInfo(st: .out, k: .text) : nil)
         draft.clear()
@@ -144,7 +144,7 @@ extension AppModel {
         let body = caption.isEmpty ? messagePreview(message) : caption
         guard !body.isEmpty else { return }
         let row = Message(peer: peer, id: Base64URL.encode(cha7RandomBytes(16)), out: true,
-                          ts: Date().millisSinceEpoch, status: .sending,
+                          ts: DeviceClock.now(), status: .sending,
                           type: "text", kind: .text, text: body, fwd: true)
         await deliver(row, payload: .text(.init(text: body, name: myName, fwd: true)))
     }
@@ -182,7 +182,7 @@ extension AppModel {
                                   thumb: media.thumb, fname: media.fname,
                                   have: true, uploaded: false)
         let id = Base64URL.encode(cha7RandomBytes(16))
-        let ts = Date().millisSinceEpoch
+        let ts = DeviceClock.now()
         var row = Message(peer: peer, id: id, out: true, ts: ts, status: .sending,
                           type: media.kind.rawValue,
                           kind: MessageKind(rawValue: media.kind.rawValue),
@@ -258,7 +258,7 @@ extension AppModel {
     /// once.
     func canEdit(_ message: Message) -> Bool {
         message.out && !message.deleted && message.once == nil
-            && Date().millisSinceEpoch - message.ts <= Cha7Protocol.editWindowMs
+            && DeviceClock.now() - message.ts <= Cha7Protocol.editWindowMs
             // A frozen chat: nothing can be changed in it (the web's
             // `frozen` — a blocked contact, or a group I am out of).
             && !isFrozen(message.peer)
@@ -268,7 +268,7 @@ extension AppModel {
     /// saved a copy, that cannot be undone. The web says so before it asks.
     func canDeleteForAll(_ message: Message) -> Bool {
         message.out && !message.deleted
-            && Date().millisSinceEpoch - message.ts <= Cha7Protocol.deleteWindowMs
+            && DeviceClock.now() - message.ts <= Cha7Protocol.deleteWindowMs
             // A frozen chat: nothing can be changed in it.
             && !isFrozen(message.peer)
     }
@@ -307,7 +307,7 @@ extension AppModel {
             return
         }
         row.text = body
-        row.edited = Date().millisSinceEpoch
+        row.edited = DeviceClock.now()
         draft.clear()
         put(row)
         refreshLast(peer)
@@ -505,7 +505,7 @@ extension AppModel {
     func syncToSelf(_ sync: Payload.SyncPayload) async {
         guard let driver, !myPub.isEmpty else { return }
         let id = Base64URL.encode(cha7RandomBytes(16))
-        _ = await driver.send(to: myPub, id: id, ts: Date().millisSinceEpoch,
+        _ = await driver.send(to: myPub, id: id, ts: DeviceClock.now(),
                               payload: .sync(sync))
     }
 
@@ -516,7 +516,7 @@ extension AppModel {
     func sendControl(to peer: String, payload: Payload) async -> Bool {
         guard let driver else { return false }
         let id = Base64URL.encode(cha7RandomBytes(16))
-        let error = await driver.send(to: peer, id: id, ts: Date().millisSinceEpoch, payload: payload)
+        let error = await driver.send(to: peer, id: id, ts: DeviceClock.now(), payload: payload)
         if let error { errorText = error.message }
         return error == nil
     }

@@ -652,8 +652,12 @@ public final class BatchPlanner {
             // The disappearing-messages timer of this chat.
             try chatState(peer: peer, set: [("ttl", .number(Double(ttl))), ("ttlAt", .number(Double(at)))])
         case .verify(let peer, let on):
-            // The safety number of this contact was marked verified (or not).
-            try chatState(peer: peer, set: [("verified", .bool(on))])
+            // The safety number of this contact was marked verified (or not),
+            // on another device of mine. It is the contact's row that says
+            // so, the web's way (batch.ts:1131).
+            guard var c = try contact(peer), c.verified != on else { return }
+            c.verified = on
+            try save(c)
         case .chat(let peer, let pin, let arch):
             // This chat was pinned, unpinned, archived or unarchived.
             var set: [(String, JSONValue)] = []

@@ -103,7 +103,7 @@ extension AppModel {
     /// Joins a new account with an invitation (or the bootstrap secret).
     func join(kind: String, secret: String) async -> String? {
         guard let identity, let net else { return "The app is not ready yet." }
-        let ts = Int64(Date().millisSinceEpoch)
+        let ts = Int64(DeviceClock.now())
         let sig = Base64URL.encode(identity.signature(for: Signing.joinBytes(kind: kind, secret: secret,
                                                                             pub: identity.publicKeyB64, ts: ts)))
         let request = ApiRequest.join(kind: kind, secret: secret, pub: identity.publicKeyB64, ts: ts, sig: sig)

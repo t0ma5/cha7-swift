@@ -299,11 +299,23 @@ struct ChatListView: View {
         return HStack(alignment: .center, spacing: 12) {
             ChatAvatar(chat: chat, index: tintIndex(of: chat))
             VStack(alignment: .leading, spacing: 2) {
-                Text(chat.displayName)
-                    .font(Cha7Type.body.weight(.semibold))
-                    .tracking(-0.08)
-                    .foregroundStyle(Cha7Palette.text)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(chat.displayName)
+                        .font(Cha7Type.body.weight(.semibold))
+                        .tracking(-0.08)
+                        .foregroundStyle(Cha7Palette.text)
+                        .lineLimit(1)
+                    // The web's tick next to a contact whose safety number I
+                    // compared (ChatList.svelte:73). A request has none: it is
+                    // not a contact of mine yet.
+                    if chat.verified && chat.status != .request {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(Cha7Type.note)
+                            .foregroundStyle(Cha7Palette.accent)
+                            .help("Safety number verified")
+                            .accessibilityLabel("Safety number verified")
+                    }
+                }
                 Text(preview(of: chat))
                     .font(Cha7Type.last)
                     .foregroundStyle(Cha7Palette.muted)
@@ -407,6 +419,7 @@ struct ChatListView: View {
                         renaming = chat
                         renameText = chat.alias
                     },
+                    askSafety: { AppModel.safetyState.peer = chat.pub },
                     askDelete: { pendingDelete = chat })
     }
 
@@ -529,6 +542,8 @@ private struct ChatActions: View {
     let keepClear: () -> Void
     /// The rename row opens.
     let askRename: () -> Void
+    /// The safety number's screen opens.
+    let askSafety: () -> Void
     let askDelete: () -> Void
 
     var body: some View {
@@ -550,6 +565,11 @@ private struct ChatActions: View {
             Button("Mark as read") { model.markRead(peer: chat.pub) }
         } else {
             Button("Mark as unread") { model.markUnread(peer: chat.pub) }
+        }
+        // 4. The safety number: the sixty digits, and the mark. The web has
+        // them in the chat's info page, which this app does not have.
+        if chat.status != .request {
+            Button("Safety number") { askSafety() }
         }
         Divider()
         // 5. Clear history: two steps, the web's way.

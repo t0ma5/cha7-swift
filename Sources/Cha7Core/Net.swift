@@ -51,14 +51,46 @@ public final class Net: Sendable {
         URL(string: origin.absoluteString + request.path)
     }
 
+    /// Asks the server what time it is, the cheapest way: a plain file that
+    /// costs no Function request (the web's syncClock).
+    ///
+    /// The answer's headers carry the server's time, and that is the
+    /// correction this device signs with from now on. A server that does not
+    /// answer costs nothing: the connect that follows says so.
+    @discardableResult
+    public func syncClock() async -> Bool {
+        var request = URLRequest(url: origin.appendingPathComponent("version.json"))
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        let sent = Date().millisSinceEpoch
+        let answer: (String?, String?, Int) = await withCheckedContinuation {
+            (k: CheckedContinuation<(String?, String?, Int), Never>) in
+            let task = session.dataTask(with: request) { _, response, _ in
+                let http = response as? HTTPURLResponse
+                k.resume(returning: (http?.value(forHTTPHeaderField: "Date"),
+                                     http?.value(forHTTPHeaderField: Cha7Clock.header),
+                                     http?.statusCode ?? 0))
+            }
+            task.resume()
+        }
+        let got = Date().millisSinceEpoch
+        DeviceClock.noteAnswer(date: answer.0, cha7Now: answer.1, status: answer.2,
+                               sent: sent, got: got)
+        return answer.2 != 0
+    }
+
     /// Runs one ApiRequest, returns its body and status. A transport failure
     /// (DNS, refused, timeout) is status 0 — the same spelling the web
     /// client's no-connection SendError uses — never a thrown error, because
     /// every caller already handles SendError.
     public func perform(_ request: ApiRequest) async -> (body: Data, status: Int) {
-        await withCheckedContinuation { (k: CheckedContinuation<(Data, Int), Never>) in
+        // The device clock when the request left: the correction is measured
+        // against it (the web's noteReply).
+        let sent = Date().millisSinceEpoch
+        let answer: (Data, Int, String?, String?) = await withCheckedContinuation {
+            (k: CheckedContinuation<(Data, Int, String?, String?), Never>) in
             guard let url = url(for: request) else {
-                k.resume(returning: (Data(), 0))
+                k.resume(returning: (Data(), 0, nil, nil))
                 return
             }
             var req = URLRequest(url: url)
@@ -67,7 +99,7 @@ public final class Net: Sendable {
             for (name, value) in request.headers { req.setValue(value, forHTTPHeaderField: name) }
             let task = session.dataTask(with: req) { data, response, error in
                 if error != nil {
-                    k.resume(returning: (Data(), 0))
+                    k.resume(returning: (Data(), 0, nil, nil))
                     return
                 }
                 // A body is NOT required: the send's answer is the STATUS
@@ -77,10 +109,19 @@ public final class Net: Sendable {
                 // connection" made every send fail with "No connection." and
                 // the outbox retry it forever.
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                k.resume(returning: (data ?? Data(), status))
+                // The server's time, when it says it: the "Cha7-Now" header
+                // (exact) or the "Date" one (whole seconds).
+                let date = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date")
+                let now = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: Cha7Clock.header)
+                k.resume(returning: (data ?? Data(), status, date, now))
             }
             task.resume()
         }
+        // The clock of this device, corrected by what the server just said.
+        let got = Date().millisSinceEpoch
+        DeviceClock.noteAnswer(date: answer.2, cha7Now: answer.3, status: answer.1,
+                               sent: sent, got: got)
+        return (answer.0, answer.1)
     }
 }
 
@@ -132,7 +173,7 @@ extension Net {
     }
 
     public func keyLookup(to: String, me: Identity, cert: String) async -> KeyLookup {
-        let ts = Int64(Date().millisSinceEpoch)
+        let ts = Int64(DeviceClock.now())
         let sig = me.signature(for: Signing.rkeyGetBytes(inbox: to, from: me.publicKeyB64, ts: ts)).base64URL
         let req = ApiRequest.keyLookup(to: to, from: me.publicKeyB64, ts: ts, sig: sig, cert: cert)
         let (body, status) = await perform(req)
@@ -142,7 +183,7 @@ extension Net {
     /// One chunk up (PUT). 202 is the only good answer, exactly like
     /// `uploadChunks`' loop; 429 gets the file-space wording.
     public func blobPut(to: String, from: Identity, cert: String, id: String, index: Int, total: Int, readers: [String]?, body chunk: Data, bodyHash: String) async -> SendError? {
-        let ts = Int64(Date().millisSinceEpoch)
+        let ts = Int64(DeviceClock.now())
         let sig = from.signature(for: readers == nil
             ? Blob.putSigningBytes(to: to, id: id, index: index, total: total, ts: ts, bodyHash: bodyHash)
             : Blob.sharePutSigningBytes(to: to, id: id, index: index, total: total, ts: ts, bodyHash: bodyHash, readers: readers!)).base64URL
@@ -192,7 +233,7 @@ extension Net {
     }
 
     public func blobGet(me: Identity, cert: String, at: String, id: String, index: Int) async -> BlobFetch {
-        let ts = Int64(Date().millisSinceEpoch)
+        let ts = Int64(DeviceClock.now())
         let nonce = Base64URL.encode(cha7RandomBytes(16))
         let mine = at == me.publicKeyB64
         let sig = me.signature(for: Blob.getSigningBytes(inbox: at, id: id, index: index, ts: ts, nonce: nonce)).base64URL
@@ -410,7 +451,7 @@ extension Net {
     }
 
     public func usageToday(me: Identity, fresh: Bool) async -> TodayUsage? {
-        let ts = Int64(Date().millisSinceEpoch)
+        let ts = Int64(DeviceClock.now())
         let nonce = Base64URL.encode(cha7RandomBytes(16))
         let f = fresh ? "1" : ""
         let sig = me.signature(for: Signing.adminBytes(action: "usage", fields: [f], ts: ts, nonce: nonce)).base64URL

@@ -106,10 +106,12 @@ struct ChatView: View {
         // The whole column is painted: what the log does not cover must not
         // show the window's own background (which is not the theme's).
         .background(Cha7Palette.bg)
+        // The window's title is the chat's name (what the title bar and the
+        // window menu say), and the header's own block is the toolbar's item:
+        // the name with the tick of a contact whose safety number I compared,
+        // and the sub-line under it (the web's header, ChatView.svelte:2650).
         .navigationTitle(title)
-        .navigationSubtitle(subtitle)
-        // The selection mode's own buttons, in the window's toolbar.
-        .toolbar { selectionTools }
+        .toolbar { headerTitle; selectionTools }
         .onAppear {
             // A quote picked in another chat belongs to that chat.
             model.draft.clear()
@@ -143,6 +145,32 @@ struct ChatView: View {
     private var subtitle: String {
         if model.selecting { return "tap messages to pick more" }
         return peer == model.myPub ? "only on your devices" : "encrypted"
+    }
+
+    /// The title block of the chat: the name, the tick of a verified contact
+    /// and the sub-line under it.
+    @ToolbarContentBuilder
+    private var headerTitle: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            VStack(spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(Cha7Type.bodyMedium)
+                        .foregroundStyle(Cha7Palette.text)
+                    // The web's tick next to the name (ChatView.svelte:2650).
+                    if contact?.verified == true {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(Cha7Type.note)
+                            .foregroundStyle(Cha7Palette.accent)
+                            .help("Safety number verified")
+                            .accessibilityLabel("Safety number verified")
+                    }
+                }
+                Text(subtitle)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+            }
+        }
     }
 
     /// The selection mode's three buttons: forward, copy, delete.

@@ -250,6 +250,9 @@ enum BackupCodec {
         ]
         if c.pinned { d["pinned"] = true }
         if c.muted { d["muted"] = true }
+        // The safety number's mark: a fact about the person, and the web keeps
+        // it in the backup too (backup.ts:249).
+        if c.verified { d["verified"] = true }
         return d
     }
 
@@ -325,10 +328,12 @@ enum BackupCodec {
         let lastText = String(Names.cleanName(object["lastText"]?.stringValue ?? "").prefix(200))
         let lastOut = object["lastOut"]?.boolValue == true
         let unread = max(0, Int(object["unread"]?.numberValue ?? 0))
+        let verified = object["verified"]?.boolValue == true
         return Contact(pub: Base64URL.canonical(pub, bytes: 32) ?? pub,
                        name: Names.cleanName(name), alias: Names.cleanName(alias),
                        status: status, added: added, lastTs: lastTs, lastText: lastText,
-                       lastOut: lastOut, unread: unread, pinned: pinned, muted: muted)
+                       lastOut: lastOut, unread: unread, pinned: pinned, muted: muted,
+                       verified: verified)
     }
 
     static func messageFromJSON(_ v: JSONValue) -> Message? {

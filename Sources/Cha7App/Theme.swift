@@ -221,7 +221,10 @@ enum Cha7Metrics {
 /// The web's time(ts): 24-hour, HH:mm, no AM/PM - on every Mac, whatever
 /// the locale's habit with AM and PM is (the chat list's own "when" is the
 /// same rule, in ChatListView.swift).
-enum Cha7Clock {
+///
+/// The CLOCK itself is not here: it is the core's (Cha7Core/Clock.swift), the
+/// device clock corrected by what the server says.
+enum Cha7Time {
     static func time(_ ms: Double) -> String {
         formatter.string(from: Date(timeIntervalSince1970: ms / 1000))
     }

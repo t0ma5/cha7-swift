@@ -644,7 +644,7 @@ struct MessageBubble: View {
     /// Half past ten, the way the web's `time` does it: 24 hours, no date. The
     /// day separators are the chat window's, not the bubble's.
     private func clock(_ ms: Double) -> String {
-        Cha7Clock.time(ms)
+        Cha7Time.time(ms)
     }
 }
 

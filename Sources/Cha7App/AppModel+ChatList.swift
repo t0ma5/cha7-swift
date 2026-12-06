@@ -241,7 +241,7 @@ private extension AppModel {
     func syncRemoved(_ pub: String) async {
         guard let driver else { return }
         let id = Base64URL.encode(cha7RandomBytes(16))
-        _ = await driver.send(to: myPub, id: id, ts: Date().millisSinceEpoch,
+        _ = await driver.send(to: myPub, id: id, ts: DeviceClock.now(),
                               payload: .sync(.remove(peer: pub)))
     }
 }

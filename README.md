@@ -50,6 +50,8 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Unlink.swift` | Forgetting a device: the signed statement that says this device of the account is gone. `
 | `Sources/Cha7Core/LinkClean.swift` | The links of a message as they are shown: without https://, http://, www. and a lone end slash. `
 | `Sources/Cha7Core/Usage.swift` | "Usage today" for the admin: the GraphQL queries, reading the answers, the thresholds, TURN, the Pages projects and what the inboxes hold (shared/src/usage.ts). `
+| `Sources/Cha7Core/Clock.swift` | The device clock and the correction that makes it agree with the server's: the estimate (how far off, learned from the answers the app gets anyway), the refusal counter, the pace, and `DeviceClock` — the clock everything is signed with. The port of `shared/src/clock.ts` and of the app's half of `web/src/lib/clock.ts`. |
+| `Sources/Cha7Core/Safety.swift` | The safety number: the sixty digits that two people compare out loud (SHA-512 over the two account keys, twelve groups of five), the text the QR code carries (`cha7-safety-v1:` plus the sixty digits) and what a scanned code says about my own number (the web's `safety.ts` and `safetyqr.ts`). The two keys are ordered by their base64url TEXT, the way the browser sorts, not by their bytes. |
 | `Sources/Cha7Core/Account.swift` | The account and where its seed lives: `SeedKeeping` (the seed's home), `KeychainSeeds` (the system's item: unlocked with the login keychain, never on another Mac), `MemorySeeds` (the tests', and the picture's), `SeedLost` (this device had an account and its key can no longer be read) and `Account` (load, adopt, and the row that keeps only what is not secret). |
 | `Sources/Cha7Core/PayloadDecode.swift` | `Payload.decode` — `decodePayload` and its validators, three-way like the TypeScript: clean copy, refusal, or "a type from a newer cha7". |
 | `Sources/Cha7Core/EnvelopeJSON.swift` | `Envelope.parse`, the strict eleven-field envelope parser (`parseEnvelope`), and the wire JSON of an envelope. |
@@ -82,6 +84,10 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/ContactLink.swift` | The link that carries a contact: `#c=<pub>.<b64url(name)>`, the fragment of a URL that two people paste to each other (`shared/src/membership.ts`). It also carries an invitation, a device link and a bootstrap secret. The key is canonicalised: base64url has more than one spelling for the same bytes and only one of them names an inbox. |
 | `Sources/Cha7App/AddContactView.swift` | Adding a contact from a pasted link: the same field and the same words as the web client's `AddContact.svelte`. |
 | `Sources/Cha7App/AppModel+Media.swift` | The files, both ways: the download (the chunks come down, are opened and written) and the upload (the file is read, its facts are taken, it is sealed and put to the recipient's inbox, and the message that announces it goes out AFTER). The preparation of a file — what it is, its size, its preview — is off the main thread, because a forty-megapixel picture is a second of work. |
+| `Sources/Cha7App/AppModel+Clock.swift` | The app's half of the clock: the correction remembered from last time (the kv row "clockOffset"), the row saved again when it changes, and the notice that tells the person that their clock is off (the web's own words). |
+| `Sources/Cha7App/AppModel+safety.swift` | The safety number's half of the model: the sixty digits of a chat (my key and theirs), and the mark that says I compared them — the contact's row plus the sync frame to my other devices, and to nobody else. |
+| `Sources/Cha7App/SafetyNumberView.swift` | The safety number's screen: the digits in four columns, the QR code (the system's own CoreImage generator, the web's `qrcode-generator` without a dependency), the two buttons (scan their code, mark as verified) and the web's own words. |
+| `Sources/Cha7App/SafetyScannerView.swift` | "Scan their code": the camera looking for the QR code on the other person's screen (AVFoundation, the system's own), and the web's four answers — the same number, another number, not a safety code, or no camera. |
 | `Sources/Cha7App/AppModel+Link.swift` | The device link: the parts come down, the bundle opens, the account it carries becomes this device's, and the app starts again with it (the socket, the keyring and the driver are all made of the seed). |
 | `Sources/Cha7App/WelcomeView.swift` | The first screen: this device has no account of its own yet, so it asks for one — the link of another device (with its code), an invitation, or the bootstrap secret of a new server. |
 | `Sources/Cha7App/AppModel+Once.swift` | View once, the app's half: the toggle arms the next message, the message that left takes this device's copy of the content with it, the other side's tap takes the content into memory and scrubs the row before it is shown, and a message nobody opened in fourteen days expires. |
@@ -89,6 +95,8 @@ Two contracts, and they are not the same one:
 | `Tests/Cha7CoreTests/MediaStoreTests.swift` | The files on disk: a file comes back byte for byte, the chunks are the file, a chunk moved to another position does not open, a chunk of another file does not open, and "which files are missing" is a query over the `have` column (the web client walks every message it has in memory to answer it). |
 | `Tests/Cha7CoreTests/ContactLinkTests.swift` | The contact link, against the web client's own vectors: what it writes, what it reads, and what it refuses (a name is cleaned, not refused; a hand-edited key still names a real inbox). |
 | `Tests/Cha7CoreTests/AvatarTests.swift` | The profile photo: the bytes (a still WebP, a JPEG, what is refused) and the payload that carries them. `
+| `Tests/Cha7CoreTests/ClockTests.swift` | The clock: the server's time is read from the headers, a right clock is not corrected, one odd answer changes nothing, a new value needs two that agree, a refusal with the time counts at once, the counter gives up after five and waits a quarter of an hour, and the pace lets a forced reconnect through at most once every thirty seconds. The port of the web's own `scripts/clock-test.ts`, case for case. |
+| `Tests/Cha7CoreTests/SafetyTests.swift` | The safety number: the digits are the browser's (the `safety` section of the vectors file), the same from both sides, the code carries them, a scanned code says the same thing the browser says, and the mark lives on the contact's row and travels from my other devices. |
 | `Tests/Cha7CoreTests/AccountTests.swift` | The account: a new one leaves no seed in the database, the seed of an old install moves out of its row, a lost key throws instead of making another account, and a seed found in either place is the account. |
 | `Tests/Cha7CoreTests/GroupCallTests.swift` | The signalling of a group call: the payload, its rules and what the planner does with it (it is not a message). `
 | `Tests/Cha7CoreTests/ModelGapsTests.swift` | The model: the drafts, the selection, the pinned message, the deleted-for-you bar, the panic PIN and the rest of the gaps the web client closes. `
@@ -109,7 +117,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 312 tests, every byte-exactness one driven by that file
+cd macos && swift test # 337 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -138,7 +146,7 @@ bytes.
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 19 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. The codec follows the upstream's new payloads (the disappearing messages, the albums, the shared contacts and places, the pinned message) and the vectors prove them byte for byte. Out: the screens that draw them |
-| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. Out: groups, the mic button, starred, the profile photo's screen |
+| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. The safety number is in too: the sixty digits, the QR code, the camera that reads the other person's code and the mark with its tick next to the name. And the clock: a device whose clock is off signs with the server's time instead of its own. Out: groups, the mic button, starred, the profile photo's screen |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done: the notifications, the badge and the backup file (with its scrypt) are in, and the seed of the account lives in the Keychain (the system's login keychain, unlocked with it, never on another Mac) instead of in a line of the app's own folder |
 | 5 | P2P chat and voice calls, WebRTC through SPM | not started: it needs a dependency, and the calls are the one thing the browser had for free |
 
@@ -596,6 +604,41 @@ windows is a picture of nothing. The window itself is AppKit, so the honest
 picture is the window's own bitmap (`Snapshot.swift`), and that is the one to
 look at.
 
+
+## Where the 1:1 stands
+
+The chat 1:1 is nearly there. This is what is left, in the order that gives
+the most for the least, with the web's own file to read for each one. Every
+row says what the native already has and what it does not.
+
+| What | In the web | In the native | How much |
+|---|---|---|---|
+| Profile photo | `components/Avatar.svelte`, `shared/src/avatar.ts`, `lib/photoedit.ts` | the `avatar` payload is understood, checked and kept on the chat's row; no way to pick, send or show one | a screen, the sending, and the avatar in the list and the bubbles |
+| Voice notes | `lib/recorder.ts`, `lib/voicerec.svelte.ts`, `lib/voicedraft.ts`, the `wave` of the media payload (48 bars) | nothing: no mic, no permission, no recording | the recorder, the wave, the player |
+| Disappearing messages | `lib/expire.ts`, the timer in the chat panel (`ChatView.svelte:2741`) | the payload and the `ttl` are stored and honoured; there is no screen to set the timer, and no default for new chats | a small screen |
+| Export a chat | `lib/export.ts`, the two buttons in the chat panel | nothing | small (`.txt` and `.json`) |
+| The account's devices | `components/Devices.svelte` | only "this device" (`AppModel+Settings.swift`) | small: a list and "forget this one" |
+| Text size | `lib/textsize.ts`, the setting in the home page | nothing (the sizes are `Theme.swift`'s) | small: a scale |
+| The QR of my contact link | `components/LinkCard.svelte` | the link as text and a Copy button (`SettingsView.swift`) | small: `Cha7QR` is already there |
+| Delete my account | the home page (the server ends the membership) | only "forget this device" | medium |
+| Edit a photo before sending | `lib/photoedit.ts`, `components/PhotoEditor.svelte` | nothing | medium |
+| Auto-download of files | the setting in the home page | every file comes down at once | small |
+| Send a location | the `loc` payload | the payload is understood; there is no way to send one | small |
+| Push notifications | `lib/push.ts` (the service worker) | local notifications only: the app has to be running | large: APNs and a server that pushes |
+| Groups | `lib/groups.ts`, `components/NewGroup.svelte` | the rules are in (`Groups.swift`); the state is not stored and there are no screens | large: the schema (v3), the planner, the screens |
+| Calls | `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte` | the `gcall` payload is understood and dropped; the `p2p` one too | large: WebRTC is a dependency (SPM) |
+| Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | nothing | large |
+
+Two debts that are not features:
+
+- The settings screen promises that the message text, the photos, the names and
+  the account key are encrypted at rest; the local SQLite is plain text. Either
+  the text changes (an hour) or the database is encrypted like the web's (a
+  job of its own).
+- The refusal counter of the clock exists in the core (`Clock.swift`) but is
+  not wired into the app: the web stops asking a server that keeps refusing
+  this device for a quarter of an hour, and the native does not.
+
 ## Not here yet
 
 The group chats, and the pieces of a chat that are not 1:1 text.
@@ -632,6 +675,27 @@ column yet. So the next piece is the schema (v3) and the planner's group
 rules, and after that the screens (the member list, the @mentions, the
 per-member ticks) and the fan-out of a message to every member.
 
+The wrong clock is fixed: the app asks the server what time it is (the
+cheapest file there is) before it signs anything, learns the difference from
+the answers it gets anyway (the `Cha7-Now` header, the `Date` one), and
+signs everything — the timestamp in a signature, the epoch of the rotating
+keys, a message's time, the edit and delete windows — with the corrected
+clock. The correction is remembered, so a device whose clock was wrong starts
+right, and Ajustes says how far off it is ("This device's clock is 1 hour
+fast. cha7 corrects for it; setting the time automatically is better."). What
+is not wired yet is the refusal counter in the app: the web stops asking a
+server that keeps refusing this device for a quarter of an hour, and the
+native does not.
+
+The safety number is in: the sixty digits (SHA-512 over the two account keys,
+twelve groups of five, the same on both sides), the QR code that carries them
+(the system's own generator, the web's without a dependency), the camera that
+reads the other person's code (the web's SafetyScan, with its four answers) and
+the mark — the contact's row, the tick next to the name in the list and in the
+chat's header, and the sync frame that carries it to my other devices. The
+scanner needs the packaged app: a program run from a terminal has no bundle,
+and the system's camera question is asked to a bundle.
+
 The Keychain is in: the seed of the account is the system's own item
 (`app.cha7.mac`), and the row in the database keeps only what is not secret
 (the name, the certificate, the admin flag, when the account was made). An
@@ -657,14 +721,8 @@ have yet:
 - **The voice note's waveform.** The web's media payload now carries `wave`
   (48 bars, one character each): the native records nothing yet and would
   ignore it.
-- **A wrong clock.** The web corrects a device whose clock is off with the
-  server's time (the `Cha7-Now` header, the `now` of the inbox's hello). The
-  native does not: with a correct clock it works, and with a wrong one the
-  server refuses the request and the app says so.
 - **The share target.** The web can be a target to share a photo into; on a
   Mac that is a share extension, not a web page.
-- **The safety number's screen.** The payload and the mark are in; the digits
-  two people compare are not.
 - **The profile photo.** The payload and its check are in (the `avatar` payload
   is understood, checked and kept on the chat's row), but there is no way to
   pick, send or show a photo yet. And only a contact's photo is kept: this app

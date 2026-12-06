@@ -168,6 +168,18 @@ public final class Store: Sendable {
             """,
             "DROP TABLE messages_v1",
         ],
+        [
+            // The safety number's mark: "I compared the sixty digits with
+            // them and they were the same". It is a fact about the PERSON and
+            // not about a message, so it lives on the contact's row, next to
+            // the name and the pin.
+            //
+            // The web keeps it on the chat record (db.ts:143) and the chat
+            // record is the contact's row here. The ALTER leaves the rows
+            // that are already there exactly as they were, with the mark
+            // off.
+            "ALTER TABLE contacts ADD COLUMN verified INTEGER NOT NULL DEFAULT 0",
+        ],
     ]
 
     /// Opens the database at `path` (a file, or ":memory:") and brings the
@@ -562,7 +574,7 @@ public final class Store: Sendable {
         + "reply, once, edited, deleted, starred, fwd, react_me, react_them"
 
     static let contactColumns = "pub, name, alias, status, added, last_ts, last_text, last_out, unread, "
-        + "pinned, muted"
+        + "pinned, muted, verified"
 
     /// Which column holds what, as the same constants the SELECT list uses: a
     /// reader that counts by hand and a column list that grow apart is the classic
@@ -607,7 +619,8 @@ public final class Store: Sendable {
         Contact(pub: r.text(0) ?? "", name: r.text(1) ?? "", alias: r.text(2) ?? "",
                 status: ContactStatus(rawValue: r.text(3) ?? "") ?? .request,
                 added: r.double(4), lastTs: r.double(5), lastText: r.text(6) ?? "",
-                lastOut: r.bool(7), unread: r.int(8), pinned: r.bool(9), muted: r.bool(10))
+                lastOut: r.bool(7), unread: r.int(8), pinned: r.bool(9), muted: r.bool(10),
+                verified: r.bool(11))
     }
 
     static func put(_ w: Runner, _ m: Message, body: String? = nil) throws {
@@ -629,13 +642,13 @@ public final class Store: Sendable {
 
     static let putContact = """
         INSERT INTO contacts (pub, name, alias, status, added, last_ts, last_text, last_out, unread,
-                              pinned, muted)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              pinned, muted, verified)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (pub) DO UPDATE SET
             name = excluded.name, alias = excluded.alias, status = excluded.status,
             added = excluded.added, last_ts = excluded.last_ts, last_text = excluded.last_text,
             last_out = excluded.last_out, unread = excluded.unread, pinned = excluded.pinned,
-            muted = excluded.muted
+            muted = excluded.muted, verified = excluded.verified
         """
 
     /// The bindings of a row. A nil `body` means "the row keeps the one it has"
@@ -659,7 +672,7 @@ public final class Store: Sendable {
     static func params(_ c: Contact) -> [SQLValue] {
         [.text(c.pub), .text(c.name), .text(c.alias), .text(c.status.rawValue), .real(c.added),
          .real(c.lastTs), .text(c.lastText), .integer(c.lastOut ? 1 : 0), .integer(Int64(c.unread)),
-         .integer(c.pinned ? 1 : 0), .integer(c.muted ? 1 : 0)]
+         .integer(c.pinned ? 1 : 0), .integer(c.muted ? 1 : 0), .integer(c.verified ? 1 : 0)]
     }
 }
 

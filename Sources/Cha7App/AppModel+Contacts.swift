@@ -51,7 +51,7 @@ extension AppModel {
                                              name: c.name, alias: c.alias))
         let id = Base64URL.encode(cha7RandomBytes(16))
         // To myself: the sync goes to my own inbox, like every other sync.
-        _ = await driver?.send(to: myPub, id: id, ts: Date().millisSinceEpoch, payload: payload)
+        _ = await driver?.send(to: myPub, id: id, ts: DeviceClock.now(), payload: payload)
     }
 }
 

@@ -316,6 +316,11 @@ struct SettingsView: View {
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.muted)
             }
+            // The clock, when it is off: the times in the chats are the
+            // server's, so a message sent "now" looks an hour old.
+            if let notice = model.clockNotice {
+                notes(notice, nil)
+            }
             notes("The chats go with the keys: every message on disk was sealed to this device, so without its key the chat can never be opened again. The server is told too (the `unlink` frame), and from then on it stops keeping messages for a forgotten device.",
                   nil)
         }

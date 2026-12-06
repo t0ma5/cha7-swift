@@ -26,6 +26,17 @@ enum Snapshot {
         return capture(window, to: path)
     }
 
+    /// The whole window, with its title bar: the picture that shows the
+    /// header — the chat's name and the tick next to it.
+    @discardableResult
+    static func wholeWindow(to path: String) -> Bool {
+        // The main window, not a sheet: the sheet is a window of its own and
+        // has no title bar.
+        let window = NSApp.windows.first { $0.contentView != nil && $0.isVisible && $0.sheetParent == nil }
+        guard let window, let frame = window.contentView?.superview else { return false }
+        return capture(frame, to: path)
+    }
+
     /// The sheet that is open, if there is one: the settings screen, which lives
     /// in a window of its own (`sheetParent` says whose).
     @discardableResult
@@ -72,6 +83,12 @@ enum Snapshot {
 
     private static func capture(_ window: NSWindow, to path: String) -> Bool {
         guard let view = window.contentView else { return false }
+        return capture(view, to: path)
+    }
+
+    /// The picture of any view: the window's own content, or the frame around
+    /// it (which is what carries the title bar).
+    private static func capture(_ view: NSView, to path: String) -> Bool {
         let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
         guard let rep else { return false }
         view.cacheDisplay(in: view.bounds, to: rep)

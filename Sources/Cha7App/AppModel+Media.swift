@@ -381,7 +381,7 @@ extension AppModel {
         // The album id is remembered before the row goes anywhere: the replay
         // path rebuilds its payload from the columns, and the row has no al.
         rememberAlbumId(al, peer: peer, id: id)
-        let ts = Date().millisSinceEpoch
+        let ts = DeviceClock.now()
         let media = MediaMeta(id: prepared.blob.id, key: prepared.blob.key, nb: prepared.blob.nb,
                               n: prepared.blob.n, size: prepared.blob.size,
                               kind: prepared.kind, mime: prepared.mime,

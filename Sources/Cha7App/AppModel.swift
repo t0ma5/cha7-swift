@@ -23,6 +23,9 @@ final class AppModel: ObservableObject {
 
     // ---------- what the window shows ----------
 
+    /// How far this device's clock is off, in ms (0: it is right). The app
+    /// signs with the corrected time; this is what the person is told about.
+    @Published var clockOff: Double = 0
     /// The chat list, in the order the app shows it: pinned first, then by
     /// what arrived last.
     @Published var chats: [Contact] = []
@@ -385,6 +388,9 @@ final class AppModel: ObservableObject {
             await loadOnceHint()
             // This device's own settings (the web's kv rows).
             await loadSettings()
+            // And the clock's correction, remembered from last time: a device
+            // whose clock was wrong signs right from the first request.
+            await restoreClockCorrection()
             // The app's lock first: a device that has a record opens into the
             // lock screen, with nothing running behind it — the socket is
             // created only after the PIN is right (the web client reloads into
@@ -470,6 +476,10 @@ final class AppModel: ObservableObject {
             if autoCleanDays > 0 {
                 Task { await self.cleanOldMedia(days: autoCleanDays) }
             }
+            // The server's time, before anything is signed with it: a device
+            // whose clock is off would be refused by everything it sends, and
+            // the connect is the first thing signed (the web's syncClock).
+            await net.syncClock()
             // The inbox runs for as long as the app does.
             Task { await driver.run() }
             // The rows that were already waiting when this run started get
@@ -703,7 +713,7 @@ final class AppModel: ObservableObject {
         mediaStore = try? MediaStore(folder: folder)
         if let bytes = Sample.sunset(), let mediaStore {
             try? mediaStore.store(bytes, for: Sample.photoBlobId)
-            if var row = try? store.message(peer: "peerA", id: "m3"), var meta = row.media {
+            if var row = try? store.message(peer: Sample.peerAKey, id: "m3"), var meta = row.media {
                 meta.have = true
                 row.media = meta
                 _ = try? store.save(row)
@@ -714,7 +724,7 @@ final class AppModel: ObservableObject {
         // before the window exists would hide the line that says where the
         // unread began, and the picture would show a chat that was never unread.
         reload()
-        openPeer = "peerA"
+        openPeer = Sample.peerAKey
         guard let at = CommandLine.arguments.first(where: { $0.hasPrefix("--snapshot=") }) else { return }
         let dir = String(at.dropFirst("--snapshot=".count))
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -792,10 +802,21 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okReply = Snapshot.window(to: dir + "/reply.png")
         draft.clear()
-        let all = ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage
+        // The safety number's screen: the sixty digits and the code that
+        // carries them. It is a sheet of its own, and the picture is the only
+        // proof that the screen draws.
+        AppModel.safetyState.peer = Sample.peerAKey
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okSafety = Snapshot.sheet(to: dir + "/safety.png")
+        AppModel.safetyState.peer = nil
+        // And the window with its title bar: the header's own block, with the
+        // tick next to the name.
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let okHeader = Snapshot.wholeWindow(to: dir + "/header.png")
+        let all = ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader
         print(all
-              ? "snapshot: \(dir)/window.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png"
-              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage))")
+              ? "snapshot: \(dir)/window.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png"
+              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }
 
@@ -830,13 +851,13 @@ final class AppModel: ObservableObject {
         do {
             let store = try Store(path: ":memory:")
             let now = Date().millisSinceEpoch
-            try store.save(Contact(pub: "peerA", name: "Ann", status: .accepted, added: now,
+            try store.save(Contact(pub: Sample.peerAKey, name: "Ann", status: .accepted, added: now,
                                     lastTs: now - 1000, lastText: "hola", unread: 1))
-            try store.save(Message(peer: "peerA", id: "m1", out: false, ts: now - 1000,
+            try store.save(Message(peer: Sample.peerAKey, id: "m1", out: false, ts: now - 1000,
                                    status: .received, type: "text", kind: .text, text: "hola *there*"))
 
             let chats = try store.chatList()
-            let messages = try store.listMessages(peer: "peerA", limit: 10)
+            let messages = try store.listMessages(peer: Sample.peerAKey, limit: 10)
             let badge = try store.unreadTotal()
 
             print("chats: \(chats.map { "\($0.displayName) (\($0.lastText))" })")

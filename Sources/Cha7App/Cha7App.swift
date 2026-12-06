@@ -47,6 +47,9 @@ struct Cha7App: App {
                 // dies with "No ObservableObject of type AppModel found".
                 .cha7Lifecycle()
                 .cha7Settings()
+                // The safety number's screen: opened from the chat's menu, and
+                // a sheet of the window like the settings one.
+                .cha7Safety()
                 .environmentObject(model)
                 // Dark, always: the web has no light appearance to fall back to.
                 .preferredColorScheme(.dark)

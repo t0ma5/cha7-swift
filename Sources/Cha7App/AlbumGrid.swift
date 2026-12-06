@@ -463,6 +463,6 @@ struct AlbumGrid: View {
 
     /// Half past ten, the way the web's `time` does it: 24 hours, no date.
     private func clock(_ ms: Double) -> String {
-        Cha7Clock.time(ms)
+        Cha7Time.time(ms)
     }
 }

@@ -369,7 +369,9 @@ final class Stage2StoreTests: XCTestCase {
         XCTAssertEqual(names, ["peer", "id", "out", "sender", "ts", "sts", "rcv", "status", "ptype", "kind",
                                "text", "media", "have", "reply", "once", "edited", "deleted", "starred",
                                "fwd", "react_me", "react_them"])
-        XCTAssertEqual(Store.contactColumns.split(separator: ",").count, 11)
+        XCTAssertEqual(Store.contactColumns.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
+                       ["pub", "name", "alias", "status", "added", "last_ts", "last_text", "last_out",
+                        "unread", "pinned", "muted", "verified"])
     }
 
     // ---------- the kv (the keys' home) ----------

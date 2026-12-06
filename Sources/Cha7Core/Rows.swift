@@ -351,13 +351,19 @@ public struct Contact: Sendable, Equatable {
     public var unread: Int
     public var pinned: Bool
     public var muted: Bool
+    /// I compared this contact's safety number with them, in person or on a
+    /// call, and the numbers were the same (the web's §verified§).
+    ///
+    /// It is kept on my devices only: the contact and the server never learn
+    /// of it, and it travels to my other devices as a sync frame.
+    public var verified: Bool
 
     public init(pub: String, name: String, alias: String = "", status: ContactStatus, added: Double,
                 lastTs: Double = 0, lastText: String = "", lastOut: Bool = false, unread: Int = 0,
-                pinned: Bool = false, muted: Bool = false) {
+                pinned: Bool = false, muted: Bool = false, verified: Bool = false) {
         self.pub = pub; self.name = name; self.alias = alias; self.status = status; self.added = added
         self.lastTs = lastTs; self.lastText = lastText; self.lastOut = lastOut; self.unread = unread
-        self.pinned = pinned; self.muted = muted
+        self.pinned = pinned; self.muted = muted; self.verified = verified
     }
 
     /// `blankContact` (batch.ts:77): a chat that starts because a stranger

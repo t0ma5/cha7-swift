@@ -32,5 +32,9 @@
 	     is in the background; the system asks the user once. -->
 	<key>NSUserNotificationsUsageDescription</key>
 	<string>cha7 shows a notification when a message arrives while the app is in the background.</string>
+	<!-- The camera is used for one thing only: reading the safety number's QR
+	     code on the other person's screen (the web's SafetyScan). -->
+	<key>NSCameraUsageDescription</key>
+	<string>cha7 reads the safety number's QR code with the camera, to compare it with the number on your screen.</string>
 </dict>
 </plist>

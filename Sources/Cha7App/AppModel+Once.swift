@@ -73,7 +73,7 @@ extension AppModel {
     /// content, which is the promise: it is shown once.
     func openOnce(_ message: Message) async -> OnceContent? {
         guard let store else { return nil }
-        let now = Date().millisSinceEpoch
+        let now = DeviceClock.now()
         guard var row = try? store.message(peer: message.peer, id: message.id),
               let once = row.once, !row.out, !row.deleted, once.st == .closed else { return nil }
 
@@ -126,7 +126,7 @@ extension AppModel {
     /// the row says "Expired" (the web's `expireOnce`).
     func expireOnce(_ message: Message) async {
         guard let store, message.once != nil, !message.out else { return }
-        let now = Date().millisSinceEpoch
+        let now = DeviceClock.now()
         guard Once.expired(message, now: now) else { return }
         let blob = message.media?.id
         let scrubbed = Once.scrub(message, to: .expired, at: now)
@@ -185,7 +185,7 @@ extension AppModel {
         let body = LinkClean.cleanLinks(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !body.isEmpty else { return false }
         let row = Message(peer: peer, id: Base64URL.encode(cha7RandomBytes(16)), out: true,
-                          ts: Date().millisSinceEpoch, status: .sending,
+                          ts: DeviceClock.now(), status: .sending,
                           type: "text", kind: .text, text: body,
                           once: OnceInfo(st: .out, k: .text))
         return await deliver(row, payload: .text(.init(text: body, name: myName,
@@ -198,7 +198,7 @@ extension AppModel {
         guard let driver else { return }
         let payload = Payload.receipt(.init(kind: .opened, ids: [id]))
         let envelopeId = Base64URL.encode(cha7RandomBytes(16))
-        _ = await driver.send(to: peer, id: envelopeId, ts: Date().millisSinceEpoch, payload: payload)
+        _ = await driver.send(to: peer, id: envelopeId, ts: DeviceClock.now(), payload: payload)
     }
 
     /// And my other devices: they delete their copy of what I just opened (the
@@ -207,6 +207,6 @@ extension AppModel {
         guard let driver, !myPub.isEmpty else { return }
         let payload = Payload.sync(.opened(peer: peer, id: id))
         let envelopeId = Base64URL.encode(cha7RandomBytes(16))
-        _ = await driver.send(to: myPub, id: envelopeId, ts: Date().millisSinceEpoch, payload: payload)
+        _ = await driver.send(to: myPub, id: envelopeId, ts: DeviceClock.now(), payload: payload)
     }
 }

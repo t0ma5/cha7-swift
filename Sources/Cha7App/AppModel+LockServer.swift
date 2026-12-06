@@ -130,7 +130,7 @@ extension AppModel {
     /// the inbox. Answers with the inbox's secret and the first unlock token.
     func lockSet(id: String, proof: String, device: String, from: String?) async throws -> (s: String, tok: String) {
         guard let identity, let net else { throw LockFailure("The app is not ready yet.") }
-        let ts = Int64(Date().millisSinceEpoch)
+        let ts = Int64(DeviceClock.now())
         let body = try signedBody(identity: identity, op: "set", id: id, proof: proof, panic: nil, from: from, device: device, ts: ts)
         let (data, status) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
         let text = String(decoding: data, as: UTF8.self)
@@ -157,7 +157,7 @@ extension AppModel {
     /// `panic` (signed): set the panic proof (or null to remove it).
     func lockPanic(id: String, proof: String?) async throws {
         guard let identity, let net else { throw LockFailure("The app is not ready yet.") }
-        let ts = Int64(Date().millisSinceEpoch)
+        let ts = Int64(DeviceClock.now())
         let body = try signedBody(identity: identity, op: "panic", id: id, proof: nil, panic: proof, from: nil, device: "", ts: ts)
         let (data, status) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
         if (200...299).contains(status) { return }
@@ -172,7 +172,7 @@ extension AppModel {
 
     private func lockDelOrThrow(id: String) async throws {
         guard let identity, let net else { throw LockFailure("The app is not ready yet.") }
-        let ts = Int64(Date().millisSinceEpoch)
+        let ts = Int64(DeviceClock.now())
         let body = try signedBody(identity: identity, op: "del", id: id, proof: nil, panic: nil, from: nil, device: "", ts: ts)
         let (data, status) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
         if (200...299).contains(status) { return }

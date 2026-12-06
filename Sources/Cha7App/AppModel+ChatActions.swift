@@ -153,7 +153,7 @@ extension AppModel {
             errorText = "Accept this contact first."
             return
         }
-        let now = Int(Date().millisSinceEpoch)
+        let now = Int(DeviceClock.now())
         let at = max(now, Int(store.pinnedMessageAt(peer: peer)) + 1)
         try? store.setChatState(peer, [
             ("pinMsg", id.map { JSONValue.string($0) } ?? .null),

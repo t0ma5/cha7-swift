@@ -24,7 +24,9 @@ public struct SystemClock: InkClock {
         clock_gettime(CLOCK_MONOTONIC, &ts)
         return Double(ts.tv_sec) * 1000 + Double(ts.tv_nsec) / 1_000_000
     }
-    public var wallNowMs: Double { Date().millisSinceEpoch }
+    /// The wall clock, corrected by what the server says: the time this
+    /// device signs with (the web's clockNow()).
+    public var wallNowMs: Double { DeviceClock.now() }
 }
 
 /// A clock you move by hand (the tests, and any caller that wants the
