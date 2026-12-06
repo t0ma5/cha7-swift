@@ -56,6 +56,15 @@ struct WelcomeView: View {
             }
             .padding(.bottom, 6)
 
+            // Why this device has no account (when the app knows).
+            if let note = model.welcomeNote {
+                Text(note)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.danger)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 460)
+            }
+
             // The link, the invitation or the bootstrap secret.
             TextField("Paste the link from your other device", text: $pasted)
                 .cha7Field()

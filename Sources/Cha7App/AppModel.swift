@@ -370,7 +370,18 @@ final class AppModel: ObservableObject {
             }
             let store = try Store(path: path)
             self.store = store
-            let (identity, name) = try await Self.loadIdentity(store)
+            let (identity, name): (Identity, String)
+            do {
+                (identity, name) = try await Self.loadIdentity(store)
+            } catch is SeedLost {
+                // The key is gone: this device cannot talk to its account, and
+                // it does NOT become a new one (that would be a different
+                // account, and the old one's messages would stay unreadable).
+                needsWelcome = true
+                welcomeNote = "This device's key can no longer be read. Link this device again, or restore it from a backup file."
+                statusText = "This device's key is gone"
+                return
+            }
             await loadOnceHint()
             // This device's own settings (the web's kv rows).
             await loadSettings()
@@ -657,6 +668,9 @@ final class AppModel: ObservableObject {
     /// The window, with something in it: the throwaway database of the sample
     /// data, the first chat open, and then the picture.
     private func drawItself() async {
+        // The picture is not the user: its seed is kept in memory, so the
+        // Keychain of this Mac is left exactly as it was.
+        Self.seeds = MemorySeeds()
         guard let store = try? Store(path: ":memory:") else { return }
         // The picture always opens unlocked: the throwaway database has no
         // lock record, and a locked window says nothing about the app.
@@ -810,6 +824,9 @@ final class AppModel: ObservableObject {
     /// It is the same path the window takes — the store's reads, the model's
     /// reload — so a failure here is a failure of the app and not of a mock.
     static func selftest() async -> Bool {
+        // The Keychain belongs to the user, not to this check: the proof
+        // runs on a seed kept in memory.
+        Self.seeds = MemorySeeds()
         do {
             let store = try Store(path: ":memory:")
             let now = Date().millisSinceEpoch
@@ -868,6 +885,14 @@ final class AppModel: ObservableObject {
     }
 
     // ---------- this device's identity ----------
+
+    /// Where this device's seed is kept: the Keychain, in the app. The tests
+    /// and the picture mode put their own there.
+    static var seeds: SeedKeeping = KeychainSeeds()
+
+    /// What the first screen says, when the app has something to say about
+    /// why this device has no account (a key that can no longer be read).
+    var welcomeNote: String?
     /// This device's seed, from the keys' store, or a new one.
     ///
     /// The web client keeps it in IndexedDB as raw bytes; here it is the same
@@ -875,26 +900,7 @@ final class AppModel: ObservableObject {
     /// Keychain is a later stage: until then this file is the account, and it
     /// is worth protecting with the file system's own permissions.
     static func loadIdentity(_ store: Store) async throws -> (Identity, String) {
-        if let row = await store.get("identity"),
-           let seedText = row["seed"]?.stringValue,
-           let seed = Base64URL.decode(seedText),
-           let identity = try? Identity(seed: seed) {
-            let name = row["name"]?.stringValue ?? ""
-            return (identity, name)
-        }
-        let seed = cha7RandomBytes(32)
-        let identity = try Identity(seed: seed)
-        let name = NSFullUserName()
-        await store.set("identity", .object([
-            ("v", .number(1)),
-            ("seed", .string(Base64URL.encode(seed))),
-            ("name", .string(name)),
-            ("cert", .string("")),
-            ("admin", .bool(false)),
-            ("created", .number(Date().millisSinceEpoch)),
-            ("backedUpAt", .null),
-        ]))
-        return (identity, name)
+        try await Account.load(store: store, seeds: seeds)
     }
 
     /// The name other people see.

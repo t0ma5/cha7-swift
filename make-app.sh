@@ -40,6 +40,15 @@ if [ -f Resources/cha7.icns ]; then
   cp Resources/cha7.icns "$APP/Contents/Resources/cha7.icns"
 fi
 
+# The app is signed (ad-hoc): the Keychain keeps the seed under this app's
+# identity, and an unsigned bundle would ask the user for permission every
+# time it is opened.
+if command -v codesign >/dev/null 2>&1; then
+  codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 \
+    && echo "signed (ad-hoc)" \
+    || echo "warning: the bundle could not be signed; the Keychain may ask for permission" >&2
+fi
+
 echo "built $APP"
 echo "open it with: open $APP"
 

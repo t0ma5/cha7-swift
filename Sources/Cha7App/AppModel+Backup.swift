@@ -477,8 +477,10 @@ extension AppModel {
     func createBackup(passphrase: String) async throws -> String? {
         guard let store else { throw BackupFailure.noIdentity }
         let identityRow = await store.get("identity") ?? .object([])
-        guard let seedText = identityRow["seed"]?.stringValue,
-              let seed = Base64URL.decode(seedText), seed.count == 32,
+        // The seed is in the Keychain (or in the row, in an install from
+        // before it): the file carries it, sealed with the passphrase.
+        guard let seed = await Account.seed(store: store, seeds: AppModel.seeds),
+              seed.count == 32,
               (try? Identity(seed: seed)) != nil else {
             throw BackupFailure.noIdentity
         }
@@ -603,16 +605,13 @@ extension AppModel {
         await store.set("fs", fsRow)
 
         let backedUpAt = Date().millisSinceEpoch
-        let identityRow: JSONValue = .object([
-            ("v", .number(1)),
-            ("seed", .string(Base64URL.encode(restored.seed))),
-            ("name", .string(restored.name)),
-            ("cert", .string(restored.cert)),
-            ("admin", .bool(restored.admin)),
-            ("created", .number(restored.created)),
-            ("backedUpAt", .number(backedUpAt)),
-        ])
-        await store.set("identity", identityRow)
+        // The seed goes to the Keychain, where the app looks for it.
+        await Account.adopt(store: store, seeds: AppModel.seeds, seed: restored.seed,
+                            name: restored.name, cert: restored.cert, admin: restored.admin,
+                            created: restored.created)
+        await store.set("identity", Account.identityRow(name: restored.name, cert: restored.cert,
+                                                         admin: restored.admin, created: restored.created,
+                                                         backedUpAt: backedUpAt, seed: nil))
 
         for c in restored.contacts { _ = try? store.save(c) }
 

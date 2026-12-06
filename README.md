@@ -50,6 +50,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Unlink.swift` | Forgetting a device: the signed statement that says this device of the account is gone. `
 | `Sources/Cha7Core/LinkClean.swift` | The links of a message as they are shown: without https://, http://, www. and a lone end slash. `
 | `Sources/Cha7Core/Usage.swift` | "Usage today" for the admin: the GraphQL queries, reading the answers, the thresholds, TURN, the Pages projects and what the inboxes hold (shared/src/usage.ts). `
+| `Sources/Cha7Core/Account.swift` | The account and where its seed lives: `SeedKeeping` (the seed's home), `KeychainSeeds` (the system's item: unlocked with the login keychain, never on another Mac), `MemorySeeds` (the tests', and the picture's), `SeedLost` (this device had an account and its key can no longer be read) and `Account` (load, adopt, and the row that keeps only what is not secret). |
 | `Sources/Cha7Core/PayloadDecode.swift` | `Payload.decode` — `decodePayload` and its validators, three-way like the TypeScript: clean copy, refusal, or "a type from a newer cha7". |
 | `Sources/Cha7Core/EnvelopeJSON.swift` | `Envelope.parse`, the strict eleven-field envelope parser (`parseEnvelope`), and the wire JSON of an envelope. |
 | `Sources/Cha7Core/Config.swift` | `ServerConfig` and `parse`: unknown keys dropped, missing ones defaulted, every number clamped to its range (`shared/src/config.ts`). |
@@ -88,6 +89,7 @@ Two contracts, and they are not the same one:
 | `Tests/Cha7CoreTests/MediaStoreTests.swift` | The files on disk: a file comes back byte for byte, the chunks are the file, a chunk moved to another position does not open, a chunk of another file does not open, and "which files are missing" is a query over the `have` column (the web client walks every message it has in memory to answer it). |
 | `Tests/Cha7CoreTests/ContactLinkTests.swift` | The contact link, against the web client's own vectors: what it writes, what it reads, and what it refuses (a name is cleaned, not refused; a hand-edited key still names a real inbox). |
 | `Tests/Cha7CoreTests/AvatarTests.swift` | The profile photo: the bytes (a still WebP, a JPEG, what is refused) and the payload that carries them. `
+| `Tests/Cha7CoreTests/AccountTests.swift` | The account: a new one leaves no seed in the database, the seed of an old install moves out of its row, a lost key throws instead of making another account, and a seed found in either place is the account. |
 | `Tests/Cha7CoreTests/GroupCallTests.swift` | The signalling of a group call: the payload, its rules and what the planner does with it (it is not a message). `
 | `Tests/Cha7CoreTests/ModelGapsTests.swift` | The model: the drafts, the selection, the pinned message, the deleted-for-you bar, the panic PIN and the rest of the gaps the web client closes. `
 | `Tests/Cha7CoreTests/Stage2BatchTests.swift` | The planner's rules, read back from the database: the dedupe (one message, one receipt), the preview and the unread count, the chat on screen (read) against the app in the background (unread, and a pop-up), a stranger (a request, no receipt, nothing said), a blocked contact (nothing at all), a receipt that only moves forward, an edit and a delete inside and outside their windows, a reaction stored and taken back, a message of a newer app (waiting only for someone trusted, for a few days, twenty per sender), a replay older than the retention, a hello with one of my own invites, and what another device of mine did (a read, a message, a sync). |
@@ -107,7 +109,7 @@ Two contracts, and they are not the same one:
 
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
-cd macos && swift test # 307 tests, every byte-exactness one driven by that file
+cd macos && swift test # 312 tests, every byte-exactness one driven by that file
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -137,7 +139,7 @@ bytes.
 | 1 | payload codec (the 19 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. The codec follows the upstream's new payloads (the disappearing messages, the albums, the shared contacts and places, the pinned message) and the vectors prove them byte for byte. Out: the screens that draw them |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. Out: groups, the mic button, starred, the profile photo's screen |
-| 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done except the Keychain: the notifications, the badge and the backup file (with its scrypt) are in; the seed of the account is still a line in the app's own folder |
+| 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done: the notifications, the badge and the backup file (with its scrypt) are in, and the seed of the account lives in the Keychain (the system's login keychain, unlocked with it, never on another Mac) instead of in a line of the app's own folder |
 | 5 | P2P chat and voice calls, WebRTC through SPM | not started: it needs a dependency, and the calls are the one thing the browser had for free |
 
 ### Who consumes which vector section
@@ -630,8 +632,13 @@ column yet. So the next piece is the schema (v3) and the planner's group
 rules, and after that the screens (the member list, the @mentions, the
 per-member ticks) and the fan-out of a message to every member.
 
-Also still out: the Keychain — the seed is still a line in the app's own
-folder, which is stage 4's work.
+The Keychain is in: the seed of the account is the system's own item
+(`app.cha7.mac`), and the row in the database keeps only what is not secret
+(the name, the certificate, the admin flag, when the account was made). An
+install from before the Keychain has its seed moved out of the row the first
+time it opens; a row that says there was an account but no seed anywhere says
+the key is gone, and the app then asks to link this device again instead of
+making a different account (whose messages would stay unreadable for ever).
 
 And what upstream added after this app was written, which the native does not
 have yet:

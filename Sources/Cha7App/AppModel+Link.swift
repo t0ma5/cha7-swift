@@ -121,16 +121,10 @@ extension AppModel {
     /// with it.
     private func adopt(_ bundle: LinkBundle) async -> String? {
         guard let store else { return "The app is not ready yet." }
-        // The identity: the seed IS the account.
-        await store.set("identity", .object([
-            ("v", .number(1)),
-            ("seed", .string(Base64URL.encode(bundle.seed))),
-            ("name", .string(bundle.name)),
-            ("cert", .string(bundle.cert)),
-            ("admin", .bool(bundle.admin)),
-            ("created", .number(bundle.created ?? Date().millisSinceEpoch)),
-            ("backedUpAt", .null),
-        ]))
+        // The identity: the seed IS the account, and it goes to the Keychain.
+        await Account.adopt(store: store, seeds: AppModel.seeds, seed: bundle.seed,
+                            name: bundle.name, cert: bundle.cert, admin: bundle.admin,
+                            created: bundle.created ?? Date().millisSinceEpoch)
         // The chain of rotating keys: without it this device cannot read or
         // rotate anything.
         await store.set("fs", .object([

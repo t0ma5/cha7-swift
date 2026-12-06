@@ -231,6 +231,8 @@ extension AppModel {
         for key in ["identity", "pendingSeed", "fs", "fsAsk"] {
             await store.del(key)
         }
+        // The seed goes with them: this device is nobody now.
+        try? AppModel.seeds.clear()
         var peers: [String] = []
         peers += ((try? store.chatList()) ?? []).map(\.pub)
         peers += ((try? store.requestList()) ?? []).map(\.pub)
