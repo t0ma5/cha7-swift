@@ -97,4 +97,29 @@ enum Sample {
                                                     kind: .image, mime: "image/jpeg", w: 800, h: 600),
                                     once: OnceInfo(st: .closed, k: .image)))
     }
+
+    /// The admin's usage card, with the numbers a real answer would carry: the
+    /// picture of that panel is the only proof that the card draws.
+    static func usage() -> Net.TodayUsage {
+        let now = Date().millisSinceEpoch
+        return Net.TodayUsage(
+            setup: true,
+            at: Int64(now),
+            lines: [
+                UsageLine(key: .requests, used: 12_345, limit: 100_000),
+                UsageLine(key: .doRequests, used: 8_765, limit: 100_000),
+                UsageLine(key: .rowsRead, used: 120_000, limit: 5_000_000),
+                UsageLine(key: .rowsWritten, used: 3_210, limit: 100_000),
+                UsageLine(key: .storedBytes, used: 1_500_000_000, limit: 5_000_000_000),
+            ],
+            parts: UsageParts(worker: 9_000, pages: 3_345, own: 2_100,
+                              scripts: [UsageScript(name: "pages-worker--abc-production", requests: 2_100),
+                                        UsageScript(name: "pages-worker--def-production", requests: 1_245)],
+                              ownScript: "pages-worker--abc-production"),
+            turn: UsageTurn(used: 320_000_000_000, limit: 1_000_000_000_000),
+            own: UsageOwn(members: 3, registryReads: 120, registryReadLimit: 1_000, inboxReadLimit: 500),
+            store: UsageStore(db: 12_500_000, msgs: 42, msgBytes: 180_000, files: 7, fileBytes: 4_200_000,
+                              oldest: Int64(now - 5 * 3_600_000), idle: 1, asked: 3, answered: 2))
+    }
+
 }

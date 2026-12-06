@@ -752,6 +752,12 @@ final class AppModel: ObservableObject {
         AppModel.settingsState.shown = true
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okSettings = Snapshot.sheet(to: dir + "/settings.png")
+        // The admin's usage card, with the numbers a real answer would carry:
+        // it is a screen of its own, and the picture is the only proof that
+        // the card draws.
+        AppModel.usageState.today = Sample.usage()
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okUsage = Snapshot.sheetScrolled(by: 2_150, to: dir + "/usage.png")
         // And the rest of that sheet, scrolled: the settings screen is taller
         // than any window.
         let okSettingsBottom = Snapshot.sheetScrolled(by: 900, to: dir + "/settings-bottom.png")
@@ -772,10 +778,11 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okReply = Snapshot.window(to: dir + "/reply.png")
         draft.clear()
-        print(ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply
-              ? "snapshot: \(dir)/window.png + pending.png + settings.png + settings-bottom.png + welcome.png + search.png + reply.png"
-              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch))")
-        exit(ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply ? 0 : 1)
+        let all = ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage
+        print(all
+              ? "snapshot: \(dir)/window.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png"
+              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage))")
+        exit(all ? 0 : 1)
     }
 
     /// The app starts again with the account it has now: the socket, the
