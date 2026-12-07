@@ -17,11 +17,56 @@ import Security
 /// Where the seed of this device's account is kept.
 public protocol SeedKeeping: Sendable {
     /// The seed, or nil when there is none.
-    func seed() throws -> Data?
+    func seed() async throws -> Data?
     /// The seed is kept (replacing what was there).
     func put(_ seed: Data) throws
     /// The seed is gone.
     func clear() throws
+
+    /// Whether the seed is behind the fingerprint (the data protection
+    /// keychain). False for the stores that have no such thing.
+    var guardedByFingerprint: Bool { get }
+}
+
+extension SeedKeeping {
+    /// Nothing here is behind the finger.
+    public var guardedByFingerprint: Bool { false }
+}
+
+/// What the gate gives the Keychain: the extra words for its query.
+///
+/// The gate is the finger (the app asks it), and the answer travels to the
+/// Keychain as the context that says "this person was already verified", so
+/// the Keychain does not ask for the password of the Mac.
+public struct SeedGrant: @unchecked Sendable {
+    public let query: [String: Any]
+    public init(query: [String: Any] = [:]) { self.query = query }
+}
+
+/// What has to say yes before the seed is read.
+///
+/// The default is a gate that always says yes: then the Keychain's own
+/// password is the only thing in the way. The app's own gate is the finger
+/// (see Cha7App/Biometrics.swift).
+public protocol SeedGate: Sendable {
+    /// Whether there is a gate here at all: a Mac without a finger has none.
+    var available: Bool { get }
+    /// Asks the person. Throws SeedNotOpened when the answer was no.
+    func open() async throws -> SeedGrant
+}
+
+/// Where an item of this app lives in the system's Keychain.
+public enum KeychainHome: String, Sendable {
+    /// The login keychain: the system's own file, unlocked with the password
+    /// of the user. It is what an app without a special signature uses.
+    case login
+    /// The data protection keychain: unlocked with the passcode of this
+    /// device or with the finger on it, and it never asks for the login
+    /// keychain. macOS only lets an app in when its signature carries a
+    /// keychain access group that the system authorises (a provisioning
+    /// profile, or a Developer ID); without one the system refuses
+    /// (errSecMissingEntitlement).
+    case dataProtection
 }
 
 /// An item of this app's own in the system's Keychain.
@@ -34,8 +79,13 @@ public struct KeychainItem: Sendable {
     public static let service = "app.cha7.mac"
     /// The item's account: what says which one it is.
     public let account: String
+    /// Which Keychain it is in.
+    public let home: KeychainHome
 
-    public init(account: String) { self.account = account }
+    public init(account: String, home: KeychainHome = .login) {
+        self.account = account
+        self.home = home
+    }
 
     /// What the system said, as its own code.
     public enum Failure: Error, Equatable {
@@ -43,16 +93,25 @@ public struct KeychainItem: Sendable {
     }
 
     private func query() -> [String: Any] {
-        [
+        var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
             kSecAttrAccount as String: account,
         ]
+        if home == .dataProtection {
+            q[kSecUseDataProtectionKeychain as String] = true
+        }
+        return q
     }
 
     /// The bytes of the item, or nil when it is not there.
-    public func read() throws -> Data? {
+    ///
+    /// The grant is what the gate gave: it rides along in the query, so the
+    /// Keychain opens the item with the answer the person already gave (the
+    /// finger) instead of asking for the password of the Mac.
+    public func read(grant: SeedGrant? = nil) throws -> Data? {
         var q = query()
+        if let grant { for (key, value) in grant.query { q[key] = value } }
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
@@ -62,12 +121,35 @@ public struct KeychainItem: Sendable {
         return out as? Data
     }
 
+    /// Whether the item is there, without asking for the finger: when it is
+    /// behind the finger, the system says "it is there and it wants you"
+    /// instead of opening it.
+    public func existsWithoutAsking() -> Bool {
+        var q = query()
+        q[kSecReturnAttributes as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        q[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+        let status = SecItemCopyMatching(q as CFDictionary, nil)
+        // errSecInteractionNotAllowed: it is there, and it needs the person.
+        return status == errSecSuccess || status == errSecInteractionNotAllowed
+    }
+
     /// The item is (re)written with these bytes.
     public func write(_ data: Data) throws {
         var q = query()
         q[kSecValueData as String] = data
-        // Unlocked with the login keychain, and never on another Mac.
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        switch home {
+        case .login:
+            // Unlocked with the login keychain, and never on another Mac.
+            q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        case .dataProtection:
+            // The finger (or the passcode) opens it, and never on another Mac.
+            var error: Unmanaged<CFError>?
+            guard let access = SecAccessControlCreateWithFlags(
+                nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .userPresence, &error)
+            else { throw Failure.status(errSecParam) }
+            q[kSecAttrAccessControl as String] = access
+        }
         let status = SecItemAdd(q as CFDictionary, nil)
         if status == errSecDuplicateItem {
             let up = SecItemUpdate(query() as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -83,6 +165,55 @@ public struct KeychainItem: Sendable {
         if status == errSecItemNotFound { return }
         guard status == errSecSuccess else { throw Failure.status(status) }
     }
+
+    /// The app's own identity, as the system sees it: the fingerprint of the
+    /// certificate it is signed with.
+    ///
+    /// This is what tells the Keychain that this build is the same app as the
+    /// one that wrote the item: the certificate stays the same from build to
+    /// build, so the item does not have to be written again (and the person
+    /// is not asked for the password of the Mac after every change). The
+    /// hash of the code itself is no good for this: it changes with every
+    /// build.
+    ///
+    /// nil when there is no bundle to ask about (the dev build) or when the
+    /// app is signed ad-hoc: then there is no identity to keep, and the item
+    /// is left alone.
+    public static func identityFingerprint() -> String? {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &code) == errSecSuccess,
+              let code
+        else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation),
+                                            &info) == errSecSuccess,
+              let info
+        else { return nil }
+        let attrs = info as NSDictionary
+        guard let chain = attrs[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = chain.first
+        else { return nil }
+        let der = SecCertificateCopyData(leaf) as Data
+        return der.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Whether this app may use the data protection keychain at all.
+    ///
+    /// The system says no (errSecMissingEntitlement, -34018) when the
+    /// signature does not carry a keychain access group that it authorises,
+    /// and it kills the app when one claims a group it does not have. So the
+    /// answer is measured, not assumed: a throwaway item is written and
+    /// removed. The answer does not change while the app runs.
+    public static let dataProtectionAvailable: Bool = {
+        let probe = KeychainItem(account: "probe-\(UUID().uuidString)", home: .dataProtection)
+        do {
+            try probe.write(Data([0]))
+            try? probe.clear()
+            return true
+        } catch {
+            return false
+        }
+    }()
 }
 
 /// The Keychain, the system's own answer.
@@ -92,29 +223,128 @@ public struct KeychainSeeds: SeedKeeping {
     /// The item's account: the identity of this device.
     public static let account = "identity"
 
-    /// The item itself.
-    private let item = KeychainItem(account: account)
+    /// The item in the login keychain.
+    private let login = KeychainItem(account: account, home: .login)
+    /// The item behind the finger.
+    private let secure = KeychainItem(account: account, home: .dataProtection)
+    /// The copy that is left behind while the item is written again.
+    private let moved = KeychainItem(account: account + "-moved", home: .login)
+    /// The finger, when there is one.
+    private let gate: SeedGate?
+    /// Whether there is a seed in this Mac's Keychain at all.
+    public static func storedSeedExists() -> Bool {
+        KeychainItem(account: account, home: .login).existsWithoutAsking()
+            || KeychainItem(account: account, home: .dataProtection).existsWithoutAsking()
+    }
 
-    public init() {}
+    /// - Parameter gate: what has to say yes before the seed is read. nil
+    ///   means the Keychain's own password is the only thing in the way.
+    public init(gate: SeedGate? = nil) { self.gate = gate }
 
     /// What the system said, as its own code.
     public enum Failure: Error, Equatable {
         case status(Int32)
+        /// The person did not open the item with the finger (or the system
+        /// could not ask). The seed is still there.
+        case notOpened
     }
 
-    public func seed() throws -> Data? {
-        do { return try item.read() }
+    public func seed() async throws -> Data? {
+        if KeychainItem.dataProtectionAvailable {
+            do {
+                if let data = try secure.read() {
+                    // The item behind the finger has just been read: the copy
+                    // in the login keychain goes away now.
+                    try? login.clear()
+                    return data
+                }
+            } catch let KeychainItem.Failure.status(code)
+                where code == errSecUserCanceled || code == errSecAuthFailed
+                    || code == errSecInteractionNotAllowed {
+                // The finger was not accepted. The account is NOT lost.
+                throw SeedNotOpened()
+            }
+            // The copy in the login keychain: the finger opens it, and the
+            // answer goes with the read.
+            let grant = try await openGate()
+            if let data = try login.read(grant: grant) {
+                // It moves to the item behind the finger. The old copy stays
+                // until the new one has been read once, so nothing is ever
+                // lost in the move.
+                try? secure.write(data)
+                refreshIdentityIfNeeded(data)
+                return data
+            }
+            // A move that was interrupted: the copy that was left behind.
+            if let data = try? moved.read(grant: grant) { return data }
+            return nil
+        }
+        let grant = try await openGate()
+        do {
+            guard let data = try login.read(grant: grant) else {
+                // A move that was interrupted: the copy that was left behind.
+                return try? moved.read(grant: grant)
+            }
+            refreshIdentityIfNeeded(data)
+            return data
+        }
         catch let KeychainItem.Failure.status(code) { throw Failure.status(code) }
     }
 
+    /// The gate says yes, or the finger was not put on it.
+    ///
+    /// It is not asked when there is nothing behind it: a first run has no
+    /// seed yet, and asking for the finger before there is anything to open
+    /// would be asking for nothing.
+    private func openGate() async throws -> SeedGrant? {
+        guard let gate, gate.available, Self.storedSeedExists() else { return nil }
+        return try await gate.open()
+    }
+
     public func put(_ seed: Data) throws {
-        do { try item.write(seed) }
+        if KeychainItem.dataProtectionAvailable {
+            do { try secure.write(seed) }
+            catch let KeychainItem.Failure.status(code) { throw Failure.status(code) }
+            try? login.clear()
+            return
+        }
+        do { try login.write(seed) }
         catch let KeychainItem.Failure.status(code) { throw Failure.status(code) }
     }
 
     public func clear() throws {
-        do { try item.clear() }
+        do { try secure.clear() } catch { /* it may never have been there */ }
+        do { try login.clear() }
         catch let KeychainItem.Failure.status(code) { throw Failure.status(code) }
+    }
+
+    /// The item written again under the app's current identity.
+    ///
+    /// The item of the Keychain belongs to the app that wrote it, so when the
+    /// app is built again macOS asks for the password once more ("cha7 wants
+    /// to use your confidential information") and the user has to answer it
+    /// after every change. So when the identity has changed, the item is
+    /// written again: the copy that is written first is the one that stays
+    /// if anything goes wrong, and the old item goes only when the new one
+    /// is there.
+    ///
+    /// The identity is the certificate, so this happens once (when the app
+    /// starts being signed with it) and not on every build.
+    private func refreshIdentityIfNeeded(_ data: Data) {
+        guard let now = KeychainItem.identityFingerprint() else { return }
+        let marker = "cha7-keychain-identity"
+        if UserDefaults.standard.string(forKey: marker) == now { return }
+        guard (try? moved.write(data)) != nil else { return }
+        try? login.clear()
+        try? login.write(data)
+        try? moved.clear()
+        UserDefaults.standard.set(now, forKey: marker)
+    }
+
+    /// Whether the seed is behind the finger right now.
+    public var guardedByFingerprint: Bool {
+        if gate?.available == true { return true }
+        return KeychainItem.dataProtectionAvailable && secure.existsWithoutAsking()
     }
 }
 
@@ -126,9 +356,8 @@ public final class MemorySeeds: SeedKeeping, @unchecked Sendable {
 
     public init(seed: Data? = nil) { self.bytes = seed }
 
-    public func seed() throws -> Data? {
-        lock.lock(); defer { lock.unlock() }
-        return bytes
+    public func seed() async throws -> Data? {
+        lock.withLock { bytes }
     }
 
     public func put(_ seed: Data) throws {
@@ -144,6 +373,12 @@ public final class MemorySeeds: SeedKeeping, @unchecked Sendable {
 
 /// This device had an account and its key can no longer be read.
 public struct SeedLost: Error, Equatable {
+    public init() {}
+}
+
+/// The key is there, behind the fingerprint, and the person did not put the
+/// finger on it. The account is NOT lost: asking again is all it takes.
+public struct SeedNotOpened: Error, Equatable {
     public init() {}
 }
 
@@ -175,8 +410,14 @@ public enum Account {
             return (identity, name)
         }
         // The seed's home.
-        if let seed = (try? seeds.seed()) ?? nil, let identity = try? Identity(seed: seed) {
-            return (identity, name)
+        do {
+            if let seed = try await seeds.seed(), let identity = try? Identity(seed: seed) {
+                return (identity, name)
+            }
+        } catch is SeedNotOpened {
+            // It is behind the finger and the finger was not put on it: the
+            // account is not lost, and the app asks again.
+            throw SeedNotOpened()
         }
         // The row says this device had an account, and the key is nowhere.
         if row != nil { throw SeedLost() }
@@ -204,7 +445,7 @@ public enum Account {
     /// The seed of this device's account, wherever it is: the seed's home
     /// first, then the row (an install from before the Keychain).
     public static func seed(store: Store, seeds: SeedKeeping) async -> Data? {
-        if let seed = (try? seeds.seed()) ?? nil { return seed }
+        if let seed = (try? await seeds.seed()) ?? nil { return seed }
         let row = await store.get(rowKey)
         if let text = row?["seed"]?.stringValue { return Base64URL.decode(text) }
         return nil

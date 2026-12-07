@@ -78,6 +78,9 @@ final class AppModel: ObservableObject {
     /// device whose account was never joined to the server's registry cannot
     /// read a single message (the inbox refuses the upgrade with a 401).
     @Published var needsWelcome = false
+    /// The finger was asked for and not given: the seed is still there, and
+    /// the app waits for the person to try again. The account is NOT lost.
+    @Published var needsFingerprint = false
     /// Whether the view-once hint was already shown. The web shows it the
     /// first time the toggle is switched on, and then never again.
     @Published var onceHintShown = false
@@ -464,6 +467,12 @@ final class AppModel: ObservableObject {
             let (identity, name): (Identity, String)
             do {
                 (identity, name) = try await Self.loadIdentity(store)
+            } catch is FingerprintNeeded {
+                // The finger was not put on: the seed is still there, and the
+                // screen asks for it again. The account is NOT lost.
+                needsFingerprint = true
+                statusText = "Waiting for the fingerprint"
+                return
             } catch is SeedLost {
                 // The key is gone: this device cannot talk to its account, and
                 // it does NOT become a new one (that would be a different
@@ -473,140 +482,153 @@ final class AppModel: ObservableObject {
                 statusText = "This device's key is gone"
                 return
             }
-            await loadOnceHint()
-            // This device's own settings (the web's kv rows).
-            await loadSettings()
-            // And the text size: this one is outside the database, so it is
-            // known before the window is drawn.
-            loadTextSize()
-            // And the auto-download rule, which is this device's own too.
-            loadAutoDownload()
-            // And the clock's correction, remembered from last time: a device
-            // whose clock was wrong signs right from the first request.
-            await restoreClockCorrection()
-            // The app's lock first: a device that has a record opens into the
-            // lock screen, with nothing running behind it — the socket is
-            // created only after the PIN is right (the web client reloads into
-            // the lock screen for the same reason). Until this check the
-            // window shows the lock screen, because `locked` starts true.
-            let record = await Self.loadLockRecord(store)
-            lockRecord = record
-            autoCleanDays = await Self.loadAutoCleanDays(store)
-            if record != nil {
-                locked = true
-                statusText = "Locked"
-                NSLog("cha7: locked at start")
-                return
-            }
-            locked = false
-            // The membership certificate: the API calls carry it, and the
-            // server refuses the ones without it (403). It comes with the
-            // account — from the join, or from the bundle of another device's
-            // link — and it is per account, not per device.
-            //
-            // An account that was never joined has no certificate: it is not a
-            // member of the server's registry, and the app has to ask for one
-            // (an invitation) or for the account of another device (a link).
-            let identityRow = await store.get("identity")
-            let cert = identityRow?["cert"]?.stringValue ?? ""
-            needsWelcome = cert.isEmpty
             self.identity = identity
             myPub = identity.publicKeyB64
             myName = name
-            // The server's address: what the app remembers, unless this run
-            // was told otherwise (`--origin=`, which is how the app is tried
-            // against a server of one's own without touching the live one).
-            var origin = await Self.loadOrigin(store)
-            if let given = CommandLine.arguments.first(where: { $0.hasPrefix("--origin=") }) {
-                origin = String(given.dropFirst("--origin=".count))
-            }
-            self.origin = origin
-            let deviceId = await Self.loadDeviceId(store)
-            // The network and the files: both are the app's own, and both are
-            // here from the first run.
-            let net = Net(origin: URL(string: origin) ?? URL(string: AppModel.defaultOrigin)!)
-            self.net = net
-            self.mediaStore = try? MediaStore(folder: try MediaStore.defaultFolder())
-
-            let ring = KeyRing(me: identity, store: store)
-            await ring.load()
-            // Rotating keys that did not come from a backup or a link: every
-            // backup file made before cannot bring them back, so the row
-            // forgets that a backup was made (the web's `keys.onNew`). An
-            // automatic backup is then due.
-            await ring.setOnNew { [weak store] in
-                guard let store else { return }
-                Task {
-                    guard let row = await store.get("identity"), var pairs = row.object else { return }
-                    guard pairs.contains(where: { $0.key == "backedUpAt" }) else { return }
-                    pairs.removeAll { $0.key == "backedUpAt" }
-                    await store.set("identity", .object(pairs))
-                }
-            }
-            self.ring = ring
-
-            let socket = InboxSocket(me: identity, origin: origin, deviceId: deviceId)
-            let driver = InboxDriver(socket: socket)
-            // The certificate the API calls carry, and the network they go
-            // over.
-            await driver.setCert(cert)
-            await driver.setNet(net)
-            await driver.setKeyRing(ring)
-            await driver.setIncomingStore(store)
-            // The app is in front and nothing is open yet: the first messages
-            // are unread, and the pop-ups wait for the app to be in the
-            // background.
-            await driver.setBatchInputs(active: nil, hidden: false, autoOk: { _ in true })
-            await driver.setOnStored { [weak self] in
-                Task { @MainActor in self?.reload() }
-            }
-            await driver.setOnEffects { [weak self] effects in
-                Task { @MainActor in self?.apply(effects) }
-            }
-            await driver.setOnStatus { [weak self] status in
-                Task { @MainActor in self?.show(status) }
-            }
-            await driver.setOnHello { [weak self] frame in
-                Task { @MainActor in self?.applyHello(frame) }
-            }
-            self.driver = driver
-            reload()
-            // The receipts that were waiting when the app was closed: what
-            // was due meanwhile goes at once, and the rest waits where it was
-            // (the web's `restorePending`).
-            await restorePendingReceipts()
-            // The sweep: a view-once message nobody opened in fourteen days
-            // expires. The web does it at most once a day; here it is one
-            // query, and it runs at the start and then once a day (and again
-            // when the app comes back to the front).
-            await sweepOnce()
-            Task { await self.sweepOnceEveryDay() }
-            // The old-media clean-up runs at the start (the web does it the
-            // same), for the persisted choice only.
-            if autoCleanDays > 0 {
-                Task { await self.cleanOldMedia(days: autoCleanDays) }
-            }
-            // The server's time, before anything is signed with it: a device
-            // whose clock is off would be refused by everything it sends, and
-            // the connect is the first thing signed (the web's syncClock).
-            await net.syncClock()
-            // The inbox runs for as long as the app does.
-            Task { await driver.run() }
-            // The rows that were already waiting when this run started get
-            // another try — whether a chat is open or not: the web's queue is
-            // global, and a message that waited overnight does not wait for
-            // the person to open a chat.
-            Task { await self.resumeOutbox() }
-            // And the group states that did not go out: they are in the kv
-            // table, and they go out now.
-            Task { await self.flushGroupPayloads() }
-            // The lock's deferred deletes: a `del` that failed offline is
-            // retried on the next start (the web's dropOldLocks).
-            Task { await self.retryLockDrops() }
+            try await continueAfterIdentity(store, identity: identity, name: name)
         } catch {
             errorText = "Could not open the app's database: \(error)"
             statusText = "Not running"
         }
+    }
+
+    /// What this device does once its account is open.
+    ///
+    /// The account is the seed; everything else is the app's own life: the
+    /// settings, the lock, the inbox. It is apart from `start` because the
+    /// finger can be asked for again: the account is opened by the person,
+    /// and the rest follows.
+    private func continueAfterIdentity(_ store: Store, identity: Identity, name: String) async throws {
+        await loadOnceHint()
+        // This device's own settings (the web's kv rows).
+        await loadSettings()
+        // And the text size: this one is outside the database, so it is
+        // known before the window is drawn.
+        loadTextSize()
+        // And the auto-download rule, which is this device's own too.
+        loadAutoDownload()
+        // And the clock's correction, remembered from last time: a device
+        // whose clock was wrong signs right from the first request.
+        await restoreClockCorrection()
+        // The app's lock first: a device that has a record opens into the
+        // lock screen, with nothing running behind it — the socket is
+        // created only after the PIN is right (the web client reloads into
+        // the lock screen for the same reason). Until this check the
+        // window shows the lock screen, because `locked` starts true.
+        let record = await Self.loadLockRecord(store)
+        lockRecord = record
+        autoCleanDays = await Self.loadAutoCleanDays(store)
+        if record != nil {
+            locked = true
+            statusText = "Locked"
+            NSLog("cha7: locked at start")
+            return
+        }
+        locked = false
+        // The membership certificate: the API calls carry it, and the
+        // server refuses the ones without it (403). It comes with the
+        // account — from the join, or from the bundle of another device's
+        // link — and it is per account, not per device.
+        //
+        // An account that was never joined has no certificate: it is not a
+        // member of the server's registry, and the app has to ask for one
+        // (an invitation) or for the account of another device (a link).
+        let identityRow = await store.get("identity")
+        let cert = identityRow?["cert"]?.stringValue ?? ""
+        needsWelcome = cert.isEmpty
+        self.identity = identity
+        myPub = identity.publicKeyB64
+        myName = name
+        // The server's address: what the app remembers, unless this run
+        // was told otherwise (`--origin=`, which is how the app is tried
+        // against a server of one's own without touching the live one).
+        var origin = await Self.loadOrigin(store)
+        if let given = CommandLine.arguments.first(where: { $0.hasPrefix("--origin=") }) {
+            origin = String(given.dropFirst("--origin=".count))
+        }
+        self.origin = origin
+        let deviceId = await Self.loadDeviceId(store)
+        // The network and the files: both are the app's own, and both are
+        // here from the first run.
+        let net = Net(origin: URL(string: origin) ?? URL(string: AppModel.defaultOrigin)!)
+        self.net = net
+        self.mediaStore = try? MediaStore(folder: try MediaStore.defaultFolder())
+
+        let ring = KeyRing(me: identity, store: store)
+        await ring.load()
+        // Rotating keys that did not come from a backup or a link: every
+        // backup file made before cannot bring them back, so the row
+        // forgets that a backup was made (the web's `keys.onNew`). An
+        // automatic backup is then due.
+        await ring.setOnNew { [weak store] in
+            guard let store else { return }
+            Task {
+                guard let row = await store.get("identity"), var pairs = row.object else { return }
+                guard pairs.contains(where: { $0.key == "backedUpAt" }) else { return }
+                pairs.removeAll { $0.key == "backedUpAt" }
+                await store.set("identity", .object(pairs))
+            }
+        }
+        self.ring = ring
+
+        let socket = InboxSocket(me: identity, origin: origin, deviceId: deviceId)
+        let driver = InboxDriver(socket: socket)
+        // The certificate the API calls carry, and the network they go
+        // over.
+        await driver.setCert(cert)
+        await driver.setNet(net)
+        await driver.setKeyRing(ring)
+        await driver.setIncomingStore(store)
+        // The app is in front and nothing is open yet: the first messages
+        // are unread, and the pop-ups wait for the app to be in the
+        // background.
+        await driver.setBatchInputs(active: nil, hidden: false, autoOk: { _ in true })
+        await driver.setOnStored { [weak self] in
+            Task { @MainActor in self?.reload() }
+        }
+        await driver.setOnEffects { [weak self] effects in
+            Task { @MainActor in self?.apply(effects) }
+        }
+        await driver.setOnStatus { [weak self] status in
+            Task { @MainActor in self?.show(status) }
+        }
+        await driver.setOnHello { [weak self] frame in
+            Task { @MainActor in self?.applyHello(frame) }
+        }
+        self.driver = driver
+        reload()
+        // The receipts that were waiting when the app was closed: what
+        // was due meanwhile goes at once, and the rest waits where it was
+        // (the web's `restorePending`).
+        await restorePendingReceipts()
+        // The sweep: a view-once message nobody opened in fourteen days
+        // expires. The web does it at most once a day; here it is one
+        // query, and it runs at the start and then once a day (and again
+        // when the app comes back to the front).
+        await sweepOnce()
+        Task { await self.sweepOnceEveryDay() }
+        // The old-media clean-up runs at the start (the web does it the
+        // same), for the persisted choice only.
+        if autoCleanDays > 0 {
+            Task { await self.cleanOldMedia(days: autoCleanDays) }
+        }
+        // The server's time, before anything is signed with it: a device
+        // whose clock is off would be refused by everything it sends, and
+        // the connect is the first thing signed (the web's syncClock).
+        await net.syncClock()
+        // The inbox runs for as long as the app does.
+        Task { await driver.run() }
+        // The rows that were already waiting when this run started get
+        // another try — whether a chat is open or not: the web's queue is
+        // global, and a message that waited overnight does not wait for
+        // the person to open a chat.
+        Task { await self.resumeOutbox() }
+        // And the group states that did not go out: they are in the kv
+        // table, and they go out now.
+        Task { await self.flushGroupPayloads() }
+        // The lock's deferred deletes: a `del` that failed offline is
+        // retried on the next start (the web's dropOldLocks).
+        Task { await self.retryLockDrops() }
     }
 
     /// What the connection is doing.
@@ -1121,7 +1143,14 @@ final class AppModel: ObservableObject {
 
     /// Where this device's seed is kept: the Keychain, in the app. The tests
     /// and the picture mode put their own there.
-    static var seeds: SeedKeeping = KeychainSeeds()
+    /// Where the seed of this device's account is kept.
+    ///
+    /// The finger is in front of it: the person answers with the finger and
+    /// the Keychain never asks for the password of the Mac. The gate only
+    /// opens when there is something behind it (a first run has no seed
+    /// yet), so the app does not ask for the finger before there is anything
+    /// to open.
+    static var seeds: SeedKeeping = KeychainSeeds(gate: BiometricGate())
 
     /// What the first screen says, when the app has something to say about
     /// why this device has no account (a key that can no longer be read).
@@ -1133,7 +1162,43 @@ final class AppModel: ObservableObject {
     /// Keychain is a later stage: until then this file is the account, and it
     /// is worth protecting with the file system's own permissions.
     static func loadIdentity(_ store: Store) async throws -> (Identity, String) {
-        try await Account.load(store: store, seeds: seeds)
+        // The key can be behind the finger. Then the system asks, and asking
+        // again is all it takes when the person does not put it on: the
+        // account is not lost.
+        do {
+            return try await Account.load(store: store, seeds: seeds)
+        } catch is SeedNotOpened {
+            throw FingerprintNeeded()
+        }
+    }
+
+    /// The finger was asked for and not given.
+    ///
+    /// The seed is still there: nothing was lost, and the person can try
+    /// again. It is not SeedLost: that one means the key is gone for good.
+    struct FingerprintNeeded: Error {}
+
+    /// The finger, asked for again.
+    ///
+    /// What the screen of the waiting finger calls. It opens the account and
+    /// starts the inbox, the same way the first run does.
+    func unlockWithFingerprint() async {
+        guard let store, !needsFingerprint else { return }
+        statusText = "Asking for the fingerprint…"
+        do {
+            let (identity, name) = try await Self.loadIdentity(store)
+            self.identity = identity
+            myPub = identity.publicKeyB64
+            myName = name
+            needsFingerprint = false
+            try await continueAfterIdentity(store, identity: identity, name: name)
+        } catch is SeedLost {
+            needsWelcome = true
+            welcomeNote = "This device's key can no longer be read. Link this device again, or restore it from a backup file."
+            statusText = "This device's key is gone"
+        } catch {
+            statusText = "The fingerprint was not accepted"
+        }
     }
 
     /// The name other people see.

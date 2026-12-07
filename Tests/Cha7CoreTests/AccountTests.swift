@@ -25,7 +25,8 @@ final class AccountTests: XCTestCase {
         let seeds = MemorySeeds()
         let (identity, name) = try await Account.load(store: store, seeds: seeds)
         XCTAssertFalse(name.isEmpty)
-        let kept = try XCTUnwrap(try seeds.seed())
+        let read = try await seeds.seed()
+        let kept = try XCTUnwrap(read)
         XCTAssertEqual(try Identity(seed: kept).publicKeyB64, identity.publicKeyB64)
         let row = await store.get("identity")
         XCTAssertNotNil(row)
@@ -43,7 +44,8 @@ final class AccountTests: XCTestCase {
         let (identity, name) = try await Account.load(store: store, seeds: seeds)
         XCTAssertEqual(name, "Sam")
         XCTAssertEqual(identity.publicKeyB64, try Identity(seed: seed).publicKeyB64)
-        XCTAssertEqual(try seeds.seed(), seed, "the seed moved to its home")
+        let moved = try await seeds.seed()
+        XCTAssertEqual(moved, seed, "the seed moved to its home")
         let row = await store.get("identity")
         XCTAssertNil(row?["seed"]?.stringValue, "the seed left the database")
         XCTAssertEqual(row?["name"]?.stringValue, "Sam", "the rest of the row stayed")
@@ -88,12 +90,98 @@ final class AccountTests: XCTestCase {
         let seed = cha7RandomBytes(32)
         await Account.adopt(store: store, seeds: seeds, seed: seed, name: "Ann",
                             cert: "cert", admin: true, created: 42)
-        XCTAssertEqual(try seeds.seed(), seed)
+        let kept = try await seeds.seed()
+        XCTAssertEqual(kept, seed)
         let row = await store.get("identity")
         XCTAssertEqual(row?["name"]?.stringValue, "Ann")
         XCTAssertEqual(row?["cert"]?.stringValue, "cert")
         XCTAssertEqual(row?["admin"]?.boolValue, true)
         XCTAssertEqual(row?["created"]?.numberValue, 42)
         XCTAssertNil(row?["seed"]?.stringValue)
+    }
+    /// A gate that says yes: the seed is read without anything else.
+    private struct YesGate: SeedGate {
+        var available: Bool { true }
+        func open() async throws -> SeedGrant { SeedGrant() }
+    }
+
+    /// A gate that says no: the finger was not put on.
+    private struct NoGate: SeedGate {
+        var available: Bool { true }
+        func open() async throws -> SeedGrant { throw SeedNotOpened() }
+    }
+
+    /// A gate that is not asked, because this Mac has no finger.
+    private struct NoFingerGate: SeedGate {
+        var available: Bool { false }
+        func open() async throws -> SeedGrant { SeedGrant() }
+    }
+
+    /// The finger was not put on: the account is not lost, and the app asks
+    /// again.
+    func testASeedThatWasNotOpenedIsNotLost() async throws {
+        let store = try Store(path: ":memory:")
+        let seed = cha7RandomBytes(32)
+        let seeds = MemorySeeds(seed: seed)
+        // A store whose seed is behind a gate that says no.
+        struct Gated: SeedKeeping {
+            let inner: SeedKeeping
+            let gate: SeedGate
+            func seed() async throws -> Data? {
+                _ = try await gate.open()
+                return try await inner.seed()
+            }
+            func put(_ seed: Data) throws { try inner.put(seed) }
+            func clear() throws { try inner.clear() }
+        }
+        let gated = Gated(inner: seeds, gate: NoGate())
+        do {
+            _ = try await Account.load(store: store, seeds: gated)
+            XCTFail("a finger that was not put on is not an open account")
+        } catch is SeedNotOpened {
+            // The seed is still there: nothing was lost.
+            let still = try await seeds.seed()
+            XCTAssertEqual(still, seed)
+        }
+    }
+
+    /// The gate that says yes: the account opens.
+    func testTheGateThatSaysYesOpensTheAccount() async throws {
+        let store = try Store(path: ":memory:")
+        let seed = cha7RandomBytes(32)
+        let seeds = MemorySeeds(seed: seed)
+        struct Gated: SeedKeeping {
+            let inner: SeedKeeping
+            let gate: SeedGate
+            func seed() async throws -> Data? {
+                _ = try await gate.open()
+                return try await inner.seed()
+            }
+            func put(_ seed: Data) throws { try inner.put(seed) }
+            func clear() throws { try inner.clear() }
+        }
+        let gated = Gated(inner: seeds, gate: YesGate())
+        let (identity, _) = try await Account.load(store: store, seeds: gated)
+        XCTAssertEqual(identity.publicKeyB64, try Identity(seed: seed).publicKeyB64)
+    }
+
+    /// A Mac without a finger: the gate is not asked, and the account opens.
+    func testWithoutAFingerTheGateIsNotAsked() async throws {
+        let store = try Store(path: ":memory:")
+        let seed = cha7RandomBytes(32)
+        let seeds = MemorySeeds(seed: seed)
+        struct Gated: SeedKeeping {
+            let inner: SeedKeeping
+            let gate: SeedGate
+            func seed() async throws -> Data? {
+                _ = try await gate.open()
+                return try await inner.seed()
+            }
+            func put(_ seed: Data) throws { try inner.put(seed) }
+            func clear() throws { try inner.clear() }
+        }
+        let gated = Gated(inner: seeds, gate: NoFingerGate())
+        let (identity, _) = try await Account.load(store: store, seeds: gated)
+        XCTAssertEqual(identity.publicKeyB64, try Identity(seed: seed).publicKeyB64)
     }
 }

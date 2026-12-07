@@ -43,10 +43,68 @@ fi
 # The app is signed (ad-hoc): the Keychain keeps the seed under this app's
 # identity, and an unsigned bundle would ask the user for permission every
 # time it is opened.
+# The signature: the app's identity, and the Keychain's memory of it.
+#
+# The item of the Keychain that holds this device's key belongs to the app
+# that made it. With an ad-hoc signature every build is a different app to
+# the Keychain, so macOS asks for the password again ("cha7 wants to use
+# your confidential information") and the user has to answer it once more
+# after every change. So the app is signed with an identity of this Mac when
+# there is one (a Developer ID first, then the development ones), and only
+# ad-hoc when there is none.
+#
+# The keychain access group (and the profile that authorises it) are what
+# let the seed live in the data protection keychain, where the fingerprint
+# opens it. They are only used when the profile is there: an entitlement the
+# system does not authorise gets the app killed at launch.
+SIGN_IDENTITY="${CHA7_SIGN_IDENTITY:-}"
+if [ -z "$SIGN_IDENTITY" ] && command -v security >/dev/null 2>&1; then
+  SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+    | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' | head -1)"
+  if [ -z "$SIGN_IDENTITY" ]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+      | sed -n 's/.*"\(Apple Development[^"]*\)".*/\1/p' | head -1)"
+  fi
+fi
+# A certificate whose key is not in this Mac's keychain cannot sign: the
+# build would fall back to ad-hoc, and the Keychain would ask for the
+# password of the Mac after every change. So the identity is checked before
+# it is used.
+if [ -n "$SIGN_IDENTITY" ]; then
+  CAN_SIGN="$(security find-identity -v -p codesigning 2>/dev/null \
+    | grep -c -F "$SIGN_IDENTITY")"
+  if [ "$CAN_SIGN" = "0" ]; then
+    echo "warning: '$SIGN_IDENTITY' cannot sign on this Mac; signing ad-hoc" >&2
+    SIGN_IDENTITY=""
+  fi
+fi
+
+PROFILE="Resources/cha7.provisionprofile"
+ENTITLEMENTS="Resources/cha7.entitlements"
+USE_GROUP=0
+if [ -f "$PROFILE" ] && [ -f "$ENTITLEMENTS" ]; then
+  USE_GROUP=1
+  # The profile is a file, right where the system looks for it.
+  cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+fi
+
 if command -v codesign >/dev/null 2>&1; then
-  codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 \
-    && echo "signed (ad-hoc)" \
-    || echo "warning: the bundle could not be signed; the Keychain may ask for permission" >&2
+  if [ -n "$SIGN_IDENTITY" ]; then
+    if [ "$USE_GROUP" = "1" ]; then
+      codesign --force --sign "$SIGN_IDENTITY" --timestamp=none \
+        --entitlements "$ENTITLEMENTS" "$APP" >/dev/null 2>&1 \
+        && echo "signed ($SIGN_IDENTITY, with the keychain access group)" \
+        || echo "warning: the bundle could not be signed; the Keychain may ask for permission" >&2
+    else
+      codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP" >/dev/null 2>&1 \
+        && echo "signed ($SIGN_IDENTITY)" \
+        || echo "warning: the bundle could not be signed; the Keychain may ask for permission" >&2
+    fi
+  else
+    codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 \
+      && echo "signed (ad-hoc: no identity of this Mac, so the Keychain may ask for permission)" \
+      || echo "warning: the bundle could not be signed; the Keychain may ask for permission" >&2
+  fi
 fi
 
 echo "built $APP"

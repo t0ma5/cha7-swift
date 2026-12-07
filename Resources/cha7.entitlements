@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The group this app's items live in, in the data protection keychain:
+	     the one the fingerprint opens. macOS only honours it when the
+	     signature carries a provisioning profile that says so (the profile
+	     expands $(AppIdentifierPrefix) with the team of the certificate), so
+	     the entitlements are only used when Resources/cha7.provisionprofile
+	     is there. Without it the app is killed at launch, so make-app.sh
+	     leaves them out. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)app.cha7.mac</string>
+	</array>
+</dict>
+</plist>

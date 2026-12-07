@@ -398,6 +398,18 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
 ## Done
 
 - [x] The account's seed in the Keychain (`Account.swift`, `KeychainSeeds`).
+- [x] The seed behind the fingerprint (`Biometrics.swift`, `SeedGate`,
+      `SeedGrant`): the system asks for the finger (or the face, or the
+      password of the Mac) and the answer is what the Keychain gets, so the
+      person never types the password of the Mac for cha7. A finger that is
+      not put on is not a lost account: the app waits and asks again
+      (`FingerprintView.swift`).
+- [x] The Keychain item written once per identity, not once per build
+      (`KeychainItem.identityFingerprint`): the item belongs to the
+      certificate the app is signed with, and that does not change with
+      every build, so the Mac is not asked for its password after every
+      change of the code.
+
 - [x] The safety number and its QR (`Safety.swift`, `SafetyNumberView.swift`).
 - [x] The clock corrected by the server (`Clock.swift`, `AppModel+Clock.swift`).
 - [x] The export of a chat, the text size, the QR of the contact link, the

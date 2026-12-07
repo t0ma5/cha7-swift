@@ -56,7 +56,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Usage.swift` | "Usage today" for the admin: the GraphQL queries, reading the answers, the thresholds, TURN, the Pages projects and what the inboxes hold (shared/src/usage.ts). `
 | `Sources/Cha7Core/Clock.swift` | The device clock and the correction that makes it agree with the server's: the estimate (how far off, learned from the answers the app gets anyway), the refusal counter, the pace, and `DeviceClock` — the clock everything is signed with. The port of `shared/src/clock.ts` and of the app's half of `web/src/lib/clock.ts`. |
 | `Sources/Cha7Core/Safety.swift` | The safety number: the sixty digits that two people compare out loud (SHA-512 over the two account keys, twelve groups of five), the text the QR code carries (`cha7-safety-v1:` plus the sixty digits) and what a scanned code says about my own number (the web's `safety.ts` and `safetyqr.ts`). The two keys are ordered by their base64url TEXT, the way the browser sorts, not by their bytes. |
-| `Sources/Cha7Core/Account.swift` | The account and where its seed lives: `SeedKeeping` (the seed's home), `KeychainSeeds` (the system's item: unlocked with the login keychain, never on another Mac), `MemorySeeds` (the tests', and the picture's), `SeedLost` (this device had an account and its key can no longer be read) and `Account` (load, adopt, and the row that keeps only what is not secret). |
+| `Sources/Cha7Core/Account.swift` | The account and where its seed lives: `SeedKeeping` (the seed's home), `SeedGate` and `SeedGrant` (what has to say yes before the seed is read, and what the answer is), `KeychainSeeds` (the system's item: unlocked with the login keychain, never on another Mac), `MemorySeeds` (the tests', and the picture's), `SeedLost` (this device had an account and its key can no longer be read) and `Account` (load, adopt, and the row that keeps only what is not secret). |
 | `Sources/Cha7Core/PayloadDecode.swift` | `Payload.decode` — `decodePayload` and its validators, three-way like the TypeScript: clean copy, refusal, or "a type from a newer cha7". |
 | `Sources/Cha7Core/EnvelopeJSON.swift` | `Envelope.parse`, the strict eleven-field envelope parser (`parseEnvelope`), and the wire JSON of an envelope. |
 | `Sources/Cha7Core/Config.swift` | `ServerConfig` and `parse`: unknown keys dropped, missing ones defaulted, every number clamped to its range (`shared/src/config.ts`). |
@@ -204,7 +204,7 @@ bytes.
 | 1 | payload codec (the 19 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. The codec follows the upstream's new payloads (the disappearing messages, the albums, the shared contacts and places, the pinned message) and the vectors prove them byte for byte. Out: the screens that draw them |
 | 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. The safety number is in too: the sixty digits, the QR code, the camera that reads the other person's code and the mark with its tick next to the name. And the clock: a device whose clock is off signs with the server's time instead of its own. The group chats are in too (creating a group, its members, the invitation, the per-member ticks). Out: calls, Nearby, the calls of a group, starred |
-| 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done: the notifications, the badge and the backup file (with its scrypt) are in, and the seed of the account lives in the Keychain (the system's login keychain, unlocked with it, never on another Mac) instead of in a line of the app's own folder |
+| 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done: the notifications, the badge and the backup file (with its scrypt) are in, and the seed of the account lives in the Keychain (the system's login keychain, unlocked with it, never on another Mac) instead of in a line of the app's own folder. The seed is behind the fingerprint: the system asks for the finger and the answer opens the item, so the password of the Mac is never typed for cha7 |
 | 5 | P2P chat and voice calls, WebRTC through SPM | not started: it needs a dependency, and the calls are the one thing the browser had for free |
 
 ### Who consumes which vector section
@@ -793,6 +793,16 @@ install from before the Keychain has its seed moved out of the row the first
 time it opens; a row that says there was an account but no seed anywhere says
 the key is gone, and the app then asks to link this device again instead of
 making a different account (whose messages would stay unreadable for ever).
+
+And the finger is in front of it: the system asks for the fingerprint (or
+the face, or the password of the Mac) and the answer is what the Keychain
+gets, so the person never types the password of the Mac for cha7
+(`Biometrics.swift`, `SeedGate`, `SeedGrant`). A finger that is not put
+on is not a lost account: the app shows the screen that asks again
+(`FingerprintView.swift`). The item belongs to the certificate the app is
+signed with, and that certificate does not change from build to build, so
+the Mac is not asked for its password after every change of the code
+(`make-app.sh` signs with a real identity when this Mac has one).
 
 And what upstream added after this app was written, which the native does not
 have yet:

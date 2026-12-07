@@ -33,7 +33,9 @@ struct Cha7App: App {
             // invitation) or for the account of another device (a link). Until
             // then there is nothing to show but that.
             Group {
-                if model.needsWelcome {
+                if model.needsFingerprint {
+                    FingerprintView()
+                } else if model.needsWelcome {
                     WelcomeView()
                 } else {
                     RootView()
