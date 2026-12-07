@@ -67,6 +67,11 @@ public final class InboxSocket: @unchecked Sendable {
     /// The task URLSession gives us; nil once the connection has died. The
     /// delegate callbacks all come back here.
     var task: URLSessionWebSocketTask?
+    /// The frames waiting to go out, and the flag that says a writer is
+    /// already putting them on the wire (one writer, in order).
+    private let writeLock = NSLock()
+    private var writeQueue: [(URLSessionWebSocketTask, String)] = []
+    private var writing = false
     /// Bumped by `end()`; every `run` remembers the value it started with and
     /// hangs up when the world moved on without it.
     var generation = 0
@@ -477,8 +482,43 @@ public final class InboxSocket: @unchecked Sendable {
     public func send(_ frame: ClientFrame) {
         guard let task else { return }
         unconfirmed.sent(frame)
-        let text = frame.jsonString
-        Task { try? await task.send(.string(text)) }
+        enqueueWrite(task, frame.jsonString)
+    }
+
+    /// The frame goes on the wire, behind the ones already queued.
+    ///
+    /// One writer, so the frames go out in the order they were sent: a task
+    /// per frame would let two of them overtake each other, and the order
+    /// matters (the opening move is the contacts frame and then the deferred
+    /// ones, so a removal made while offline beats the stale full list).
+    /// The browser's `WebSocket.send` is ordered too.
+    private func enqueueWrite(_ task: URLSessionWebSocketTask, _ text: String) {
+        let start: Bool = writeLock.withLock {
+            writeQueue.append((task, text))
+            let wasWriting = writing
+            writing = true
+            return !wasWriting
+        }
+        guard start else { return }
+        Task { await drainWrites() }
+    }
+
+    /// The queue goes out, in order, one frame at a time.
+    ///
+    /// A write that hangs does not hold the rest forever: the watchdog
+    /// hangs the line up, and the write that was stuck fails with it.
+    private func drainWrites() async {
+        while true {
+            let next: (URLSessionWebSocketTask, String)? = writeLock.withLock {
+                guard !writeQueue.isEmpty else {
+                    writing = false
+                    return nil
+                }
+                return writeQueue.removeFirst()
+            }
+            guard let next else { return }
+            try? await next.0.send(.string(next.1))
+        }
     }
 
     /// The app is away (hidden, or the OS put it in the background): the

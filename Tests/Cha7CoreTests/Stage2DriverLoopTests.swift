@@ -277,6 +277,37 @@ final class Stage2DriverLoopTests: XCTestCase {
         XCTAssertEqual(sock.unconfirmed.queue.count, 0)
     }
 
+    /// Two frames sent one after the other go out in that order.
+    ///
+    /// The socket used to give every frame its own task, and two of them
+    /// could overtake each other: the opening move (the contacts list and
+    /// then the deferred frames) could come out backwards. The browser's
+    /// `WebSocket.send` is ordered, and so is this one now.
+    func testFramesGoOutInOrder() async throws {
+        let server = startServer()
+        let (_, driver, _, session) = driverFor(server)
+        let runTask = Task { await driver.run() }
+        let gate_open = await server.awaitOpen()
+        XCTAssertTrue(gate_open, "the client never finished the HTTP upgrade")
+        let first = String(repeating: "a", count: 43)
+        let second = String(repeating: "b", count: 43)
+        await driver.send(.contact(pub: first, state: .blocked))
+        await driver.send(.contact(pub: second, state: .accepted))
+        let gate_frames = await server.waitFrames(2)
+        XCTAssertTrue(gate_frames, "the two frames never reached the server")
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        await endDriver(driver, session)
+
+        let sent = server.sentTexts()
+        let a = sent.firstIndex { $0.contains(first) }
+        let b = sent.firstIndex { $0.contains(second) }
+        XCTAssertNotNil(a, "the first frame never went out: \(sent)")
+        XCTAssertNotNil(b, "the second frame never went out: \(sent)")
+        XCTAssertLessThan(a ?? 0, b ?? 0, "the frames went out in the wrong order: \(sent)")
+    }
+
     /// onopen's opening move: the contacts frame goes out, and the frames
     /// deferred while the socket was down follow it — a removal made offline
     /// must not lose to the stale full list. The driver owns this order now

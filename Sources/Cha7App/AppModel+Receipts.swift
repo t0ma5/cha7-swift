@@ -45,6 +45,8 @@ final class ReceiptState {
     /// The web's `RETRY_MIN_MS` and `RETRY_MAX_MS`, in milliseconds.
     static let retryFloor: Double = 5000
     static let retryCeiling: Double = 60_000
+    /// The writes of the queue, one after the other (the web's `pendingSave`).
+    var save: Task<Void, Never>?
 }
 
 @MainActor
@@ -197,7 +199,11 @@ extension AppModel {
         guard let store else { return }
         let value = receipts.pending.json()
         let empty = receipts.pending.isEmpty
-        Task {
+        let previous = receipts.save
+        // One write after the other: two saves that finish out of order would
+        // leave a queue that is not the one (the web's `pendingSave`).
+        receipts.save = Task { @MainActor in
+            _ = await previous?.value
             // Nothing waits: the row goes (the web's `kvDel`).
             if empty { await store.del("pendingReceipts") }
             else { await store.set("pendingReceipts", value) }

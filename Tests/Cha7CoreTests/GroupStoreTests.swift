@@ -86,6 +86,30 @@ final class GroupStoreTests: XCTestCase {
         XCTAssertEqual(try db.contact(pub: gid)?.name, "Familia (2)")
     }
 
+    /// The unread rows of a group say who wrote them: a read receipt of a
+    /// group goes to whoever wrote the message (the web's `readAll`), so the
+    /// author has to be known before the rows are marked seen.
+    func testTheUnreadRowsSayWhoWroteThem() throws {
+        let db = try store()
+        var c = Contact(pub: gid, name: "Familia", status: .accepted, added: 100)
+        c.group = group()
+        try db.save(c)
+        try db.save(Message(peer: gid, id: "m1", out: false, sender: alice, ts: 10,
+                          status: .received, type: "text", kind: .text, text: "hola"))
+        try db.save(Message(peer: gid, id: "m2", out: false, sender: bob, ts: 20,
+                          status: .received, type: "text", kind: .text, text: "que tal"))
+        try db.save(Message(peer: gid, id: "m3", out: true, ts: 30,
+                          status: .sent, type: "text", kind: .text, text: "yo"))
+
+        let rows = try db.unreadRows(peer: gid)
+        XCTAssertEqual(rows.map { $0.id }, ["m1", "m2"])
+        XCTAssertEqual(rows.map { $0.sender }, [alice, bob])
+
+        // And once they are seen there is nobody left to tell.
+        XCTAssertEqual(try db.markRead(peer: gid), ["m1", "m2"])
+        XCTAssertEqual(try db.unreadRows(peer: gid).count, 0)
+    }
+
     // ---------- the message's row ----------
 
     /// A message of mine in a group keeps how far it got with each member.
