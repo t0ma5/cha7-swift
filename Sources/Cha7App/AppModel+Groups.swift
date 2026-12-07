@@ -149,7 +149,7 @@ extension AppModel {
     private func groupNames(for members: [String]) -> [(key: String, value: String)] {
         var out: [(key: String, value: String)] = []
         for pub in members {
-            guard let contact = chats.first(where: { $0.pub == pub }) else { continue }
+            guard let contact = storedContact(pub) else { continue }
             let name = contact.alias.isEmpty ? contact.name : contact.alias
             guard !name.isEmpty else { continue }
             out.append((key: pub, value: name))
@@ -162,14 +162,14 @@ extension AppModel {
     /// The group of a chat, when it is one and I am its owner (the web's
     /// `owned`).
     func ownedGroup(_ gid: String) -> GroupChat? {
-        guard let identity, let contact = chats.first(where: { $0.pub == gid }),
+        guard let identity, let contact = storedContact(gid),
               let group = contact.group, group.out == nil, group.owner == myPub else { return nil }
         return GroupChat(contact: contact, group: group)
     }
 
     /// Whether I am the owner of this group (and still in it).
     func isGroupOwner(_ gid: String) -> Bool {
-        guard let contact = chats.first(where: { $0.pub == gid }),
+        guard let contact = storedContact(gid),
               let group = contact.group, group.out == nil else { return false }
         return group.owner == myPub
     }
@@ -255,7 +255,7 @@ extension AppModel {
     /// the state drops me.
     func leaveGroup(gid: String) async {
         guard let store else { return }
-        guard let contact = chats.first(where: { $0.pub == gid }), var group = contact.group,
+        guard let contact = storedContact(gid), var group = contact.group,
               group.out == nil else { return }
         let others = Groups.otherMembers(group, me: myPub)
         // The owner leaves only when there is nobody to leave it to.
@@ -288,7 +288,7 @@ extension AppModel {
     /// Whether this person is blocked (the web's `isBlocked`). A blocked member
     /// of a group does not count for the ticks.
     func isBlocked(_ pub: String) -> Bool {
-        chats.first { $0.pub == pub }?.status == .blocked
+        storedContact(pub)?.status == .blocked
     }
 
     /// Are read receipts sent, and theirs shown, in this kind of chat? The
@@ -302,8 +302,11 @@ extension AppModel {
     // MARK: - An invitation
 
     /// The group of a chat, with its row: what an invitation lives in.
+    ///
+    /// The row comes from the store, not from the list on screen: a group that
+    /// waits for my answer is in the requests, not in the chats.
     func groupChat(of peer: String) -> GroupChat? {
-        guard let contact = chats.first(where: { $0.pub == peer }), let group = contact.group else { return nil }
+        guard let contact = storedContact(peer), let group = contact.group else { return nil }
         return GroupChat(contact: contact, group: group, early: group.early, invite: group.invite,
                          declined: group.declined, via: group.via)
     }
@@ -345,7 +348,7 @@ extension AppModel {
     /// `ignoreInvite`).
     func ignoreInvite(gid: String) async {
         guard let store else { return }
-        guard let contact = chats.first(where: { $0.pub == gid }), var group = contact.group,
+        guard let contact = storedContact(gid), var group = contact.group,
               let invite = group.invite else { return }
         if group.out == "invited" {
             // Never was in it: the row was only the invitation.

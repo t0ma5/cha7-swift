@@ -200,4 +200,94 @@ final class GroupInviteTests: XCTestCase {
         await store.store([joinFrame(from: xena.pub)], ctx: ctx())
         XCTAssertEqual(try store.contact(pub: gid)?.group?.early, [xena.pub])
     }
+
+    // ---------- lo que el planificador avisa ----------
+
+    /// Los miembros del grupo han cambiado: mi inbox tiene que saber quien
+    /// esta en el, para que sus mensajes no se tombolen como los de un
+    /// desconocido (the web's `members`).
+    func testTheMembersAreTold() async throws {
+        let store = try Store(path: ":memory:")
+        try store.save(Contact(pub: ann.pub, name: "Ann", status: .accepted, added: now))
+        let answer = await store.store([stateFrame(state(ver: 1))], ctx: ctx())
+        let told = answer.effects.compactMap { effect -> [String]? in
+            if case .members(let pubs) = effect { return pubs }
+            return nil
+        }
+        // Sin yo: los demas son los que mi inbox tiene que conocer.
+        XCTAssertEqual(told.first, [ann.pub, cara.pub].sorted())
+    }
+
+    /// El aviso de la invitacion: la app esta en segundo plano, y un pop-up
+    /// dice quien me anadio y pregunta.
+    func testTheInvitationSaysSo() async throws {
+        let store = try Store(path: ":memory:")
+        try store.save(Contact(pub: ann.pub, name: "Ann", status: .accepted, added: now))
+        let answer = await store.store([stateFrame(state(ver: 2))], ctx: ctx(hidden: true))
+        let notes = answer.effects.compactMap { effect -> String? in
+            if case .notify(let title, let body, _) = effect { return title + ": " + body }
+            return nil
+        }
+        XCTAssertEqual(notes.first, "Trip: Ann added you. Join?")
+        // Con la app delante no hay pop-up: la invitacion se ve en la barra.
+        let front = await store.store([stateFrame(state(ver: 3))], ctx: ctx(hidden: false))
+        let none = front.effects.filter { if case .notify = $0 { return true } else { return false } }
+        XCTAssertTrue(none.isEmpty)
+    }
+
+    /// El temporizador del grupo no es parte del estado firmado: el dueno le
+    /// dice a quien entra (the web's `gtimer`).
+    func testTheTimerOfTheGroupIsTold() async throws {
+        let store = try Store(path: ":memory:")
+        // Un grupo mio, con temporizador, y un miembro esperando.
+        var group = GroupInfo(id: gid, name: "Trip", members: [beto.pub, cara.pub],
+                              owner: beto.pub, ver: 2, sig: "s")
+        group.pending = [cara.pub]
+        var c = Contact(pub: gid, name: "Trip", status: .accepted, added: now)
+        c.group = group
+        try store.save(c)
+        try store.setChatState(gid, [("ttl", .number(3600)), ("ttlAt", .number(now))])
+
+        let answer = await store.store([joinFrame(from: cara.pub)], ctx: ctx())
+        let timers = answer.effects.compactMap { effect -> (String, String)? in
+            if case .groupTimer(let g, let who) = effect { return (g, who) }
+            return nil
+        }
+        XCTAssertEqual(timers.first?.0, gid)
+        XCTAssertEqual(timers.first?.1, cara.pub)
+    }
+
+    /// El temporizador de un grupo que no es mio: no se avisa a nadie (el
+    /// dueno es el que lo cuenta).
+    func testTheTimerOfAnotherGroupIsNotTold() async throws {
+        let store = try Store(path: ":memory:")
+        var group = GroupInfo(id: gid, name: "Trip", members: [ann.pub, beto.pub, cara.pub],
+                              owner: ann.pub, ver: 2, sig: "s")
+        group.pending = [cara.pub]
+        var c = Contact(pub: gid, name: "Trip", status: .accepted, added: now)
+        c.group = group
+        try store.save(c)
+        try store.setChatState(gid, [("ttl", .number(3600)), ("ttlAt", .number(now))])
+
+        let answer = await store.store([joinFrame(from: cara.pub)], ctx: ctx())
+        let timers = answer.effects.filter { if case .groupTimer = $0 { return true } else { return false } }
+        XCTAssertTrue(timers.isEmpty)
+    }
+
+    /// Alguien que ya dijo que se iba no vuelve con un "si".
+    func testTheYesOfSomeoneWhoLeft() async throws {
+        let store = try Store(path: ":memory:")
+        var group = GroupInfo(id: gid, name: "Trip", members: [ann.pub, beto.pub, cara.pub],
+                              owner: ann.pub, ver: 2, sig: "s")
+        group.pending = [cara.pub]
+        group.gone = [cara.pub]
+        var c = Contact(pub: gid, name: "Trip", status: .accepted, added: now)
+        c.group = group
+        try store.save(c)
+
+        await store.store([joinFrame(from: cara.pub)], ctx: ctx())
+        let chat = try XCTUnwrap(store.contact(pub: gid))
+        XCTAssertEqual(chat.group?.pending, [cara.pub], "siguen esperando a su si")
+        XCTAssertTrue(try store.listMessages(peer: gid).isEmpty, "y el chat no dice nada")
+    }
 }

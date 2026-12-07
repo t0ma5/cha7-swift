@@ -123,6 +123,22 @@ extension AppModel {
         reload()
     }
 
+    /// A member of one of my groups is in: it has to be told the group's timer
+    /// (the web's `tellTimer`).
+    ///
+    /// The timer is not part of the group's signed state: the owner tells
+    /// whoever comes in.
+    func tellGroupTimer(gid: String, who: String) async {
+        guard let store else { return }
+        let state = store.chatState(gid)
+        guard let at = state["ttlAt"]?.numberValue, at > 0 else { return }
+        guard let group = groupInfo(of: gid), group.out == nil, group.owner == myPub else { return }
+        guard Groups.activeMembers(group).contains(who) else { return }
+        let payload = Payload.timer(.init(ttl: Int(state["ttl"]?.numberValue ?? 0),
+                                          at: Int(at), g: gid))
+        await sendControl(to: who, payload: payload)
+    }
+
     // ---------- the sweep ----------
 
     /// The messages whose hour has come, gone from this device (the web's

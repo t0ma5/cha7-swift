@@ -252,7 +252,11 @@ private extension AppModel {
         objc_setAssociatedObject(self, &searchBoxKey, box, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return box
     }
+}
 
+// MARK: - The rows of the chats
+
+extension AppModel {
     /// A chat as the store has it, whole. Reading it first is not a formality:
     /// `Store.save` writes the whole row, so changing one field means having
     /// the other ten, and a contact built from the list on screen could carry a
@@ -282,5 +286,27 @@ private extension AppModel {
         let id = Base64URL.encode(cha7RandomBytes(16))
         _ = await driver.send(to: myPub, id: id, ts: DeviceClock.now(),
                               payload: .sync(.remove(peer: pub)))
+    }
+}
+
+// MARK: - The members of a group
+
+extension AppModel {
+    /// The members of a group changed: my inbox has to know who is in it, so
+    /// their messages are not taken as a stranger's (the web's `tellMembers`).
+    ///
+    /// A contact of mine keeps its own state; the others are "group" while we
+    /// share a group, and strangers again when that ends.
+    func tellMembers(_ pubs: [String]) async {
+        for pub in Set(pubs) where pub != myPub {
+            if let chat = storedContact(pub), chat.status == .accepted || chat.status == .blocked {
+                continue
+            }
+            let shared = chats.contains { row in
+                guard let group = row.group, group.out == nil else { return false }
+                return group.members.contains(pub)
+            }
+            await tellServer(pub: pub, state: shared ? .group : nil)
+        }
     }
 }

@@ -105,6 +105,9 @@ final class AppModel: ObservableObject {
             Task { await saveNotifySettings() }
         }
     }
+    /// The message whose menu is open (the `…` button's own panel). nil when
+    /// no menu is open.
+    @Published var menuFor: String?
     /// Whether a pop-up says what the message says (the web's
     /// `notify.preview`). Off by default: the text would sit on the lock
     /// screen in plain sight.
@@ -627,6 +630,10 @@ final class AppModel: ObservableObject {
             case .deleteFile(let id):
                 // A deleted message's file goes with it.
                 mediaStore?.remove(id)
+            case .members(let pubs):
+                Task { await tellMembers(pubs) }
+            case .groupTimer(let gid, let who):
+                Task { await tellGroupTimer(gid: gid, who: who) }
             case .frame, .share, .syncContact, .p2p:
                 break
             }
@@ -863,6 +870,15 @@ final class AppModel: ObservableObject {
         main?.setContentSize(NSSize(width: 560, height: 900))
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okGroupNarrow = Snapshot.window(to: dir + "/group-narrow.png")
+        // El menu de mi mensaje del grupo: las lineas que dicen cuantos lo leyeron
+        // y cada miembro con su hora. Es un panel de su propio, asi que su
+        // picture es la prueba de que esas lineas se dibujan.
+        var okGroupMenu = false
+        menuFor = Sample.groupId + "/g3"
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        okGroupMenu = Snapshot.popover(to: dir + "/group-menu.png")
+        menuFor = nil
+        try? await Task.sleep(nanoseconds: 400_000_000)
         main?.setContentSize(NSSize(width: 1000, height: 1000))
         // And the group's own page: its members, and what its owner can do
         // with them.
@@ -876,6 +892,11 @@ final class AppModel: ObservableObject {
         openPeer = Sample.inviteGroupId
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okInvite = Snapshot.window(to: dir + "/invite.png")
+        // Y en una ventana estrecha: la barra tiene que caber ahi tambien.
+        main?.setContentSize(NSSize(width: 560, height: 900))
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okInviteNarrow = Snapshot.window(to: dir + "/invite-narrow.png")
+        main?.setContentSize(NSSize(width: 1000, height: 1000))
         openPeer = Sample.peerAKey
         try? await Task.sleep(nanoseconds: 500_000_000)
         // The composer with a file ready to go: the pending panel REPLACES the
@@ -951,9 +972,9 @@ final class AppModel: ObservableObject {
         // tick next to the name.
         try? await Task.sleep(nanoseconds: 500_000_000)
         let okHeader = Snapshot.wholeWindow(to: dir + "/header.png")
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + invite.png + settings-privacy.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

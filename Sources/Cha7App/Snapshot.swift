@@ -101,4 +101,17 @@ enum Snapshot {
             return false
         }
     }
+
+    /// The popover that is open, if it is one: the menu of a message is a
+    /// panel of its own, and its picture is the proof that its lines draw.
+    @discardableResult
+    static func popover(to path: String) -> Bool {
+        let main = NSApp.mainWindow
+        let panels = NSApp.windows.filter { $0 !== main && $0.isVisible && $0.contentView != nil }
+        guard let panel = panels.last else {
+            print("snapshot: no popover is open")
+            return false
+        }
+        return capture(panel, to: path)
+    }
 }

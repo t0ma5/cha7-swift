@@ -47,8 +47,10 @@ struct MessageBubble: View {
     /// reveals every spoiler in the bubble.
     @State private var revealedSpoilers = false
     @State private var hovering = false
-    /// The menu is open: the `…` button's own panel.
-    @State private var menuOpen = false
+    /// The menu is open: the `…` button's own panel. It is the model's,
+    /// because a menu belongs to the chat and not to one bubble (and the
+    /// picture of the app can open it, like a person does).
+    private var menuOpen: Bool { model.menuFor == MessageBubble.menuKey(message) }
     /// The panel's own two-step for "delete for everyone": the first tap arms
     /// it, the second one does it.
     @State private var confirmingDeleteForAll = false
@@ -618,7 +620,7 @@ struct MessageBubble: View {
     /// button, which is beside the bubble and never inside it.
     private var options: some View {
         Button {
-            menuOpen = true
+            model.menuFor = MessageBubble.menuKey(message)
         } label: {
             Image(systemName: "ellipsis")
                 .font(Cha7Type.bodyMedium)
@@ -633,13 +635,15 @@ struct MessageBubble: View {
         .accessibilityLabel("Message options")
         // The web's menu, drawn as a panel of its own: its first item is a ROW
         // of six emoji, and a native menu cannot lay items out side by side.
-        .popover(isPresented: $menuOpen, arrowEdge: .top) {
+        .popover(isPresented: Binding(
+            get: { menuOpen },
+            set: { if !$0 { model.menuFor = nil } }), arrowEdge: .top) {
             MessageMenuPanel(message: message,
                              frozen: chatFrozen,
                              pinned: model.pinnedMessageId == message.id,
                              stamps: deliveryStamps,
                              confirmingDeleteForAll: $confirmingDeleteForAll,
-                             close: { menuOpen = false })
+                             close: { model.menuFor = nil })
                 .environmentObject(model)
         }
     }
@@ -783,6 +787,12 @@ struct MessageBubble: View {
         return out
     }
 
+    /// The key of a message's menu: the chat and the message, so the same id
+    /// in two chats is not the same menu.
+    static func menuKey(_ message: Message) -> String {
+        message.peer + "/" + message.id
+    }
+
     /// The bubble's look, chosen by whose message it is.
     private var palette: BubblePalette { message.out ? .mine : .theirs }
 
@@ -830,6 +840,10 @@ struct MessageMenuPanel: View {
         }
         .padding(6)
         .frame(width: 268)
+        // The panel's own background: the popover's is the system's, which in a
+        // Mac in light mode is white, and the text here is the app's own
+        // colour (light on dark).
+        .background(Cha7Palette.bg)
     }
 
     // ---------- the items ----------

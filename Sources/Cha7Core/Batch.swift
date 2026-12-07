@@ -80,6 +80,12 @@ public enum BatchEffect: Sendable {
     case share(peer: String, id: String)
     /// Tell my other devices about this contact.
     case syncContact(pub: String)
+    /// The members of a group changed: my inbox has to know who is in it, so
+    /// their messages are not taken as a stranger's (the web's `members`).
+    case members(pubs: [String])
+    /// A member of one of my groups is in: it has to be told the group's timer
+    /// (the web's `gtimer`).
+    case groupTimer(gid: String, who: String)
     /// A P2P chat or a call is being set up. `age`: how long ago the server
     /// took it, ms. `late`: too old to act on, passed on only so a call that
     /// rang while this device was away shows as missed.
@@ -386,6 +392,15 @@ public final class BatchPlanner {
                   [.text(key), .text(JSONValue.stringify(.object(pairs)))])
     }
 
+    /// A chat's own row (the kv table's "chat:<peer>"), as fields.
+    private func chatStateOf(_ peer: String) throws -> [String: JSONValue] {
+        guard let stored = try w.scalar("SELECT v FROM kv WHERE k = ?", [.text("chat:" + peer)]),
+              let text = stored.textValue, let json = JSONValue.tryParse(text) else { return [:] }
+        var out: [String: JSONValue] = [:]
+        for pair in json.object ?? [] { out[pair.key] = pair.value }
+        return out
+    }
+
     /// A profile photo: the newest change wins (`at`), never one from this
     /// device's future. It lives on the chat's row (the web keeps it on the
     /// contact's row): it is a fact about the person, not a message.
@@ -467,9 +482,13 @@ public final class BatchPlanner {
                 return
             }
         }
+        let before = old?.group.members ?? []
         let update = GroupFlow.applyState(old, next: next, me: ctx.me, now: at,
                                           out: out, names: p.names, pending: p.pending)
         try save(update.chat.contact)
+        // The members of the group changed: my inbox has to know who is in it.
+        let members = Set(before + next.members).subtracting([ctx.me]).sorted()
+        effects.append(.members(pubs: members))
         // The lines about the group itself: one row each, with an id made
         // from the version and the line, so the same state gives the same
         // rows on every device.
@@ -544,6 +563,15 @@ public final class BatchPlanner {
             row.lastTs = at
         }
         try save(row)
+        // The app is in the background: a pop-up says who added me, and asks.
+        if ctx.hidden, !row.muted {
+            let who = Groups.memberName(pub: item.from, alias: nil,
+                                         name: try contact(item.from)?.name, group: nil)
+            // "added you back": the row was a group I was in before.
+            let back = (c?.group?.out != nil && c?.group?.out != "invited") ? " back" : ""
+            effects.append(.notify(title: next.name,
+                                   body: "\(who) added you\(back). Join?", pub: next.id))
+        }
     }
 
     /// An invitation is gone (taken back, or ignored on another device of
@@ -582,6 +610,8 @@ public final class BatchPlanner {
         c.lastText = Groups.sysPreview(.leave(who: ctx.me))
         c.lastOut = false
         try save(c)
+        // The members of the group changed: my inbox has to know who is in it.
+        effects.append(.members(pubs: Set(g.members).subtracting([ctx.me]).sorted()))
     }
 
     /// A member said yes (or wrote to the group, which says the same): they
@@ -597,6 +627,9 @@ public final class BatchPlanner {
             // holds is accepted here too.
             guard let done = GroupFlow.acceptInvite(chat, me: me, now: at) else { return }
             try save(done.chat.contact)
+            // The members of the group changed: my inbox has to know who is in it.
+            let members = Set(done.chat.contact.group?.members ?? []).subtracting([me]).sorted()
+            effects.append(.members(pubs: members))
             for line in done.lines {
                 let row = GroupFlow.sysRow(gid: p.g, ver: done.chat.contact.group?.ver ?? chat.group.ver,
                                            tag: Groups.joinTag(me), line: line, ts: at)
@@ -628,6 +661,8 @@ public final class BatchPlanner {
             try save(c)
             return
         }
+        // Someone who already said they left does not come back with a "yes".
+        if chat.group.gone?.contains(item.from) == true { return }
         // A member of the group said yes: they are in, and the chat says so.
         let next = GroupFlow.memberJoined(chat, who: item.from)
         guard next.group.pending != chat.group.pending else { return }
@@ -641,6 +676,11 @@ public final class BatchPlanner {
         let row = GroupFlow.sysRow(gid: p.g, ver: next.group.ver, tag: Groups.joinTag(item.from),
                                     line: line, ts: at)
         try Store.put(w, row)
+        // The group has a timer and it is mine: the member that just came in
+        // has to be told (the web's `gtimer`).
+        if next.group.owner == me, (try chatStateOf(p.g)["ttlAt"]?.numberValue ?? 0) > 0 {
+            effects.append(.groupTimer(gid: p.g, who: item.from))
+        }
     }
 
     /// The members a payload names with @, when it is a message that can name
