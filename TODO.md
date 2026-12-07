@@ -229,6 +229,11 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
   - Checked: `scripts/swipe-parity` runs the web's own `swipe.ts` inside
     node and compares it with this port, case by case, over 849 cases frozen
     in `SwipeVectors.json`.
+  - What is left: the web does not let a swipe start on a link (a link has a
+    drag of its own). Here the links are part of the drawn text, so a drag
+    that starts on one moves the bubble too. The double click is not affected
+    (it is on the row, never on the bubble, so the links of the bubble are
+    out of it, as in the web).
 
 - [ ] **Push notifications.** — NOT DONE, ON PURPOSE.
   - The user decided against it: the app shows local notifications and the

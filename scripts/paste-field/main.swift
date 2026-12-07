@@ -141,6 +141,20 @@ if let editor = field.currentEditor() as? NSTextView {
     print("FAIL  the field editor exists")
 }
 
+// ---------- the path of the menu ----------
+
+// Edit -> Paste goes through the responder chain, not through the view.
+put("a b", "<p>a <strong>b</strong></p>")
+composer(.message)
+let menuBox = freshBox()
+// The menu sends its action to the responder (the first one of the key
+// window); here the responder is named, because this harness has no GUI
+// session and no key window.
+let responder = win.firstResponder
+let sent = NSApp.sendAction(#selector(NSText.paste(_:)), to: responder, from: nil)
+check("the paste of the menu goes through the responder", menuBox.string, "a **b**")
+check("and the responder took it", sent ? "yes" : "no", "yes")
+
 // ---------- another field is not touched ----------
 
 put("PLAIN", nil)

@@ -117,12 +117,15 @@ struct MessageBubble: View {
             // middle of the window — as the web's `…` button is: beside the
             // bubble, never in it. So a row is the same three pieces, mirrored.
             if message.out {
-                Spacer(minLength: 0)
-                    // The double click of the web's desktop rule, on the row
-                    // and never on the bubble: `rowDblClick` returns as soon
-                    // as the click is inside the bubble, where the double
-                    // click selects the word.
-                    .background(Color.clear)
+                // The double click of the web's desktop rule, on the row
+                // and never on the bubble: `rowDblClick` returns as soon
+                // as the click is inside the bubble, where the double
+                // click selects the word. The empty space of the row is a
+                // colour and not a spacer: a spacer is not drawn, and a
+                // gesture on what is not drawn never fires.
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                     .onTapGesture(count: 2) { doubleTapReply() }
             }
             column
@@ -132,8 +135,9 @@ struct MessageBubble: View {
                 // message.
                 .frame(maxWidth: bubbleMaxWidth, alignment: .leading)
             if !message.out {
-                Spacer(minLength: 0)
-                    .background(Color.clear)
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                     .onTapGesture(count: 2) { doubleTapReply() }
             }
         }
