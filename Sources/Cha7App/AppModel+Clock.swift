@@ -37,6 +37,27 @@ extension AppModel {
         await saveSetting("clockOffset", .number(offset))
     }
 
+    /// A person did something: the app may try again the requests the server
+    /// keeps refusing (the web’s `resumeSigned`).
+    ///
+    /// It is called when the app comes back to the front and when a message
+    /// goes out: a request that a person caused is never the one that waits.
+    func resumeSignedRequests() {
+        guard let net else { return }
+        if net.refusals.resume(now: DeviceClock.now()) {
+            Task { await net.syncClock() }
+        }
+    }
+
+    /// The words when the server keeps refusing this device.
+    ///
+    /// nil when it does not: the notice is the web’s own, and it is worth
+    /// saying only when the app has really given up asking.
+    var refusalNotice: String? {
+        guard let net, net.refusals.stopped else { return nil }
+        return "The server keeps refusing this device. cha7 tries again by itself later."
+    }
+
     /// What the person is told about their clock: nil when it is right (or
     /// when nothing is known yet), the web's own words otherwise.
     ///

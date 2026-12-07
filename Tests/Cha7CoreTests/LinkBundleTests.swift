@@ -6,6 +6,13 @@
 // of those four is off by a byte, the bundle does not open and the other
 // device says "Wrong code (or the link was changed)" — a message that is
 // really about the derivation.
+//
+// The web client raised the link's scrypt to N = 2^17 (its commit a56a896),
+// and this fixture is made with those parameters. It was regenerated with
+// `macos/scripts/regen-link-fixture.py`, which opens the old bundle (N =
+// 2^15), takes its text and writes it back with the current ones. That script
+// uses hashlib's scrypt and pycryptodome's cipher: implementations of its
+// own, not the app's, so the fixture is a second opinion.
 
 import XCTest
 @testable import Cha7Core
@@ -16,7 +23,7 @@ final class LinkBundleTests: XCTestCase {
     private let id = "IErMWGR4rGkVT7Nc3mTxYw"
     private let secret = "kAkREox0nhuIqxXaHJsP-fXlhpaqouv8QGRY8pCJWeI"
     private let code = "K3M7QX2P"
-    private let download = "lzMT2T-aXp95q5TNPpMHwDilr2Buhslzx8x_NctVPgL_CK_JEikXUPzJcGjt6zZ0wOkt_9y80GiYARkau9hY13sdHwCzZGiT-8HoNRHHhcjPsi2pNA0p6s6dVQ38c5pu_G20NAcTCtPAi-XA0ubyruyPU_qdsYh6N0rXcew5zK9ZnZOALH2EAs2DHw5ygmuykuhz3SyNwSUyleOWS42scMT6t9jkVlTLeMp51Rs3QC4BpR4FsJ96PiC5AYmiZRRnSHSY6OM0DoZmHb3N8YuDnQtIjsxGaIBgdXpu7_nqUgg4r-eM-lbeCEtGX5R6tqPY_HheMw1BZ088LKruEE4afol6xk_zVFATqrHtGMSYaS1POvlPHTVbMpR9DQrxbpzTELJOHPp6cIDVZH6OfylAkY-VTd1oqiI0tmIEr8c0FIBtUm6Dw5q_WsULhYn6BtC54GjiYkgTXDKsuVGRDp8dlC3l1S6EZJP1rtbwKhv2ANAP"
+    private let download = "f8JLo85gwKZ_89VQOiQPEWZMZdGZZH500fN8dqnnXC9Z2MBWnNCDe0U_oQQ3q0WerOV7PQtKtCEu7N_h54x2KyYvRO4dUDa0HBJ3g_GiuRSANQO-Te1arnb6-VBcntaLtE3uuLviZjyX_E1OlN4zZWrHvykTPWOEReTaBq4hHQ4Zm8vNyCZu3-LxK1Q1diIaChUmiUTWlNRDGHPbKOPiQYDWuZ-rd2uIel7fYWGgJMFaxsdMZt2C_rsXk5XTLrGGCErRuNjxKgwJSkSARwOqeuGWPjOKunufGhEVSv1bswhIhX4GpTYJaQGWHjQ-brrrFcvfmvVpn4kpysih862PzoyldggDz4HdBb1RXUdjfPXxITWVSvR4EMAol0WPyfKp8flEBCgoLer8CmNBbL5Tr9R1iA689ocEVOO4CdaYOBLJ_kC2YJwruweoPM-UejGx_xxFXRAViNvijVsBHNafJ1NFqbLuYoft21ZXdwPfR5_Q"
 
     /// The bundle opens: the seed, the name, the chain.
     func testTheBundleOpens() throws {
@@ -63,6 +70,6 @@ final class LinkBundleTests: XCTestCase {
     /// scrypt gives.
     func testTheKeyIsTheWebClients() throws {
         let key = try XCTUnwrap(DeviceLink.key(id: id, secret: secret, code: code))
-        XCTAssertEqual(Base64URL.encode(key), "0zuxLvGn6p2t-FRVrY70PiVaY_3-cutvFZl-n1nDShE")
+        XCTAssertEqual(Base64URL.encode(key), "3kD9PHlqgIx_EG_Yofq1RJybtauPspsnZdVep0Cj1rs")
     }
 }

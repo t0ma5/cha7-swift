@@ -180,6 +180,35 @@ public final class Store: Sendable {
             // off.
             "ALTER TABLE contacts ADD COLUMN verified INTEGER NOT NULL DEFAULT 0",
         ],
+        [
+            // A disappearing message: the timer it was sent under (`ttl`) and
+            // the hour this device deletes it (`exp`).
+            //
+            // They are two columns and not a column of JSON because the sweep
+            // asks one question of the whole table (`which rows are due?`) and
+            // an index answers it without opening any of the other rows — the
+            // web's `byExp` index does the same over its object store.
+            "ALTER TABLE messages ADD COLUMN ttl INTEGER",
+            "ALTER TABLE messages ADD COLUMN exp REAL",
+            "CREATE INDEX messages_by_exp ON messages (exp) WHERE exp IS NOT NULL",
+        ],
+        [
+            // A shared contact and a shared place: the two messages that are
+            // not text and not media, and whose content IS the row.
+            //
+            // They are columns of JSON (the web keeps them on the message
+            // object, `db.ts:139`) and not text: the bubble draws them, and
+            // nothing else reads them.
+            "ALTER TABLE messages ADD COLUMN card TEXT",
+            "ALTER TABLE messages ADD COLUMN loc TEXT",
+        ],
+        [
+            // An archived chat: out of the list, behind its "Archived" entry.
+            //
+            // It is a column of the chat's row, like the pin and the mute, and
+            // it travels to my other devices as a sync frame.
+            "ALTER TABLE contacts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+        ],
     ]
 
     /// Opens the database at `path` (a file, or ":memory:") and brings the
@@ -294,9 +323,52 @@ public final class Store: Sendable {
         return out
     }
 
+    /// Every row of one chat, oldest first — the whole chat, not a page.
+    ///
+    /// The chat window asks for pages (the tail, then what is older); a file
+    /// that says what a chat holds needs all of it, and in the order the
+    /// messages were written. One statement, ascending, with the id as the
+    /// tiebreak so two messages of the same millisecond keep a stable order.
+    public func allMessages(peer: String) throws -> [Message] {
+        var out: [Message] = []
+        try db.query("SELECT \(Self.columns) FROM messages WHERE peer = ? ORDER BY ts ASC, id ASC",
+                     [.text(peer)]) { out.append(Self.row($0)) }
+        return out
+    }
+
     /// How many rows of one chat are kept.
     public func messageCount(peer: String) throws -> Int {
         Int(try db.scalar("SELECT count(*) FROM messages WHERE peer = ?", [.text(peer)])?.integerValue ?? 0)
+    }
+
+    /// The disappearing messages that are due, deleted from this device.
+    ///
+    /// The web's `takeExpired` (db.ts:750): the rows whose hour has come go,
+    /// with their files, and it says which they were so the caller can let go
+    /// of the bytes and fix the counters. Here it is one statement over the
+    /// `exp` column and the index over it, so the sweep does not open a single
+    /// row that is not due.
+    @discardableResult
+    public func takeExpired(now: Double, limit: Int = 500) throws -> [ExpiredMessage] {
+        var out: [ExpiredMessage] = []
+        try db.transaction { w in
+            try w.query("""
+                SELECT peer, id, out, status, media FROM messages
+                WHERE exp IS NOT NULL AND exp <= ?
+                ORDER BY exp LIMIT ?
+                """, [.real(now), .integer(Int64(limit))]) { row in
+                out.append(ExpiredMessage(peer: row.text(0) ?? "", id: row.text(1) ?? "",
+                                          out: row.bool(2), unread: row.text(3) == "received",
+                                          mediaId: ExpiredMessage.mediaId(row.text(4))))
+            }
+            for m in out {
+                _ = try w.run("DELETE FROM messages WHERE peer = ? AND id = ?",
+                              [.text(m.peer), .text(m.id)])
+                // The file itself is on disk, not in the database: the caller
+                // removes it (it knows the media folder).
+            }
+        }
+        return out
     }
 
     /// The received view-once messages that nobody opened.
@@ -386,7 +458,13 @@ public final class Store: Sendable {
     /// arrived last. A chat waiting for an answer (`request`) is not in it —
     /// `requestList` is the other list (`chats.svelte.ts:293`).
     public func chatList(limit: Int? = nil) throws -> [Contact] {
-        try contacts(where: "status <> 'request'", limit: limit)
+        try contacts(where: "status <> 'request' AND archived = 0", limit: limit)
+    }
+
+    /// The archived chats, newest first: out of the list, behind its
+    /// "Archived" entry (the web's `archived`).
+    public func archivedList(limit: Int? = nil) throws -> [Contact] {
+        try contacts(where: "status <> 'request' AND archived = 1", limit: limit)
     }
 
     /// The requests: people who messaged without being accepted. Same clock,
@@ -571,10 +649,10 @@ public final class Store: Sendable {
     /// not among them: it is the whole payload, and 500 of them is a lot of JSON
     /// to decode in order to draw a list of bubbles.
     static let columns = "peer, id, out, sender, ts, sts, rcv, status, ptype, kind, text, media, have, "
-        + "reply, once, edited, deleted, starred, fwd, react_me, react_them"
+        + "reply, once, edited, deleted, starred, fwd, react_me, react_them, ttl, exp, card, loc"
 
     static let contactColumns = "pub, name, alias, status, added, last_ts, last_text, last_out, unread, "
-        + "pinned, muted, verified"
+        + "pinned, muted, verified, archived"
 
     /// Which column holds what, as the same constants the SELECT list uses: a
     /// reader that counts by hand and a column list that grow apart is the classic
@@ -583,6 +661,7 @@ public final class Store: Sendable {
         static let peer = 0, id = 1, out = 2, sender = 3, ts = 4, sts = 5, rcv = 6, status = 7
         static let type = 8, kind = 9, text = 10, media = 11, have = 12, reply = 13, once = 14
         static let edited = 15, deleted = 16, starred = 17, fwd = 18, reactMe = 19, reactThem = 20
+        static let ttl = 21, exp = 22, card = 23, loc = 24
     }
 
     static func row(_ r: Row) -> Message {
@@ -611,7 +690,11 @@ public final class Store: Sendable {
             text: r.text(Column.text) ?? "", media: media, reply: reply, once: once,
             edited: r.optDouble(Column.edited), deleted: r.bool(Column.deleted),
             starred: r.bool(Column.starred), fwd: r.bool(Column.fwd),
-            reactMe: r.text(Column.reactMe), reactThem: r.text(Column.reactThem)
+            reactMe: r.text(Column.reactMe), reactThem: r.text(Column.reactThem),
+            ttl: r.optInt(Column.ttl).flatMap { $0 == 0 ? nil : Int($0) },
+            exp: r.optDouble(Column.exp),
+            card: cardOf(r.text(Column.card)),
+            loc: locOf(r.text(Column.loc))
         )
     }
 
@@ -620,7 +703,7 @@ public final class Store: Sendable {
                 status: ContactStatus(rawValue: r.text(3) ?? "") ?? .request,
                 added: r.double(4), lastTs: r.double(5), lastText: r.text(6) ?? "",
                 lastOut: r.bool(7), unread: r.int(8), pinned: r.bool(9), muted: r.bool(10),
-                verified: r.bool(11))
+                verified: r.bool(11), archived: r.bool(12))
     }
 
     static func put(_ w: Runner, _ m: Message, body: String? = nil) throws {
@@ -629,26 +712,29 @@ public final class Store: Sendable {
 
     static let putMessage = """
         INSERT INTO messages (peer, id, out, sender, ts, sts, rcv, status, ptype, kind, text, media,
-                              have, reply, once, edited, deleted, starred, fwd, react_me, react_them, body)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              have, reply, once, edited, deleted, starred, fwd, react_me, react_them,
+                              ttl, exp, card, loc, body)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (peer, id) DO UPDATE SET
             out = excluded.out, sender = excluded.sender, ts = excluded.ts, sts = excluded.sts,
             rcv = excluded.rcv, status = excluded.status, ptype = excluded.ptype, kind = excluded.kind,
             text = excluded.text, media = excluded.media, have = excluded.have, reply = excluded.reply,
             once = excluded.once, edited = excluded.edited, deleted = excluded.deleted,
             starred = excluded.starred, fwd = excluded.fwd, react_me = excluded.react_me,
-            react_them = excluded.react_them, body = COALESCE(excluded.body, messages.body)
+            react_them = excluded.react_them, ttl = excluded.ttl, exp = excluded.exp,
+            card = excluded.card, loc = excluded.loc,
+            body = COALESCE(excluded.body, messages.body)
         """
 
     static let putContact = """
         INSERT INTO contacts (pub, name, alias, status, added, last_ts, last_text, last_out, unread,
-                              pinned, muted, verified)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              pinned, muted, verified, archived)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (pub) DO UPDATE SET
             name = excluded.name, alias = excluded.alias, status = excluded.status,
             added = excluded.added, last_ts = excluded.last_ts, last_text = excluded.last_text,
             last_out = excluded.last_out, unread = excluded.unread, pinned = excluded.pinned,
-            muted = excluded.muted, verified = excluded.verified
+            muted = excluded.muted, verified = excluded.verified, archived = excluded.archived
         """
 
     /// The bindings of a row. A nil `body` means "the row keeps the one it has"
@@ -665,6 +751,9 @@ public final class Store: Sendable {
             .optText(m.once.map { JSONValue.stringify($0.json()) }),
             .optReal(m.edited), .integer(m.deleted ? 1 : 0), .integer(m.starred ? 1 : 0),
             .integer(m.fwd ? 1 : 0), .optText(m.reactMe), .optText(m.reactThem),
+            .optInteger(m.ttl), .optReal(m.exp),
+            .optText(m.card.map { JSONValue.stringify($0.json()) }),
+            .optText(m.loc.map { JSONValue.stringify($0.json()) }),
             .optText(body),
         ]
     }
@@ -672,7 +761,8 @@ public final class Store: Sendable {
     static func params(_ c: Contact) -> [SQLValue] {
         [.text(c.pub), .text(c.name), .text(c.alias), .text(c.status.rawValue), .real(c.added),
          .real(c.lastTs), .text(c.lastText), .integer(c.lastOut ? 1 : 0), .integer(Int64(c.unread)),
-         .integer(c.pinned ? 1 : 0), .integer(c.muted ? 1 : 0), .integer(c.verified ? 1 : 0)]
+         .integer(c.pinned ? 1 : 0), .integer(c.muted ? 1 : 0), .integer(c.verified ? 1 : 0),
+         .integer(c.archived ? 1 : 0)]
     }
 }
 
@@ -748,4 +838,44 @@ extension Store: IncomingStore {
             return BatchResult(taken: taken, effects: planner.plannedEffects)
         }
     }
+}
+
+// MARK: - What the sweep of the disappearing messages says
+
+/// A disappearing message that the sweep deleted, and what the caller has
+/// to do about it (the web's `ExpiredRow`, db.ts:735).
+public struct ExpiredMessage: Sendable, Equatable {
+    /// The chat it was in.
+    public var peer: String
+    /// Its id.
+    public var id: String
+    /// Mine, or theirs.
+    public var out: Bool
+    /// It was still unread (it counted in the chat's badge).
+    public var unread: Bool
+    /// Its file: the id, if it had one here.
+    public var mediaId: String?
+
+    public init(peer: String, id: String, out: Bool, unread: Bool, mediaId: String?) {
+        self.peer = peer; self.id = id; self.out = out; self.unread = unread; self.mediaId = mediaId
+    }
+
+    /// The file's id, read out of the media record of the row.
+    static func mediaId(_ json: String?) -> String? {
+        guard let json, let value = JSONValue.tryParse(json) else { return nil }
+        return value["id"]?.stringValue
+    }
+}
+// MARK: - The shared contact and the shared place
+
+/// A shared contact, read back out of a row (the web's `cleanCard`).
+private func cardOf(_ json: String?) -> Payload.CardInfo? {
+    guard let json, let value = JSONValue.tryParse(json) else { return nil }
+    return Payload.parseCard(pub: value["pub"], name: value["name"])
+}
+
+/// A shared place, read back out of a row (the web's `parseLoc`).
+private func locOf(_ json: String?) -> Payload.LocInfo? {
+    guard let json, let value = JSONValue.tryParse(json) else { return nil }
+    return Payload.parseLoc(lat: value["lat"], lon: value["lon"], acc: value["acc"])
 }

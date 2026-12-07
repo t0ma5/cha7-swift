@@ -314,7 +314,7 @@ struct MessageBubble: View {
             // and no file — only what kind of thing it was, and what became of it.
             // The icon is the kind's for one of mine and for the ones whose
             // content never reached this device; theirs, once it is here, is an
-            // eye: what it says is that someone looked (§3, onceIcon).
+            // eye: what it says is that someone looked (`3, onceIcon).
             let openable = OnceWords.canOpen(message, now: Date().millisSinceEpoch)
             let shown = OnceWords.label(for: message, now: Date().millisSinceEpoch)
             let label = Label(opening ? "Opening…" : shown, systemImage: OnceWords.onceIcon(message))
@@ -345,6 +345,15 @@ struct MessageBubble: View {
             BubbleMedia(message: shown, palette: palette, folder: mediaFolder,
                         load: { Task { await model.fetchMedia(shown) } },
                         revealed: $revealedSpoilers)
+        } else if let card = message.card {
+            // A shared contact: a card with the name and the key, and an
+            // "Add" button that never adds anyone by itself (the web's
+            // `card`).
+            SharedContactCard(card: card)
+        } else if let place = message.loc {
+            // A shared place: the coordinates as text, and a link to a maps
+            // app. Nothing is loaded from anywhere (the web's `loc`).
+            SharedPlaceCard(place: place)
         } else if !message.text.isEmpty {
             text(message.text)
         } else if message.kind == .image {
@@ -416,7 +425,7 @@ struct MessageBubble: View {
     }
 
     /// Under the bubble: when, whether it was edited, and how far one of mine
-    /// got (§3.5). Outside the bubble, on the window's own colour, where the
+    /// got (`3.5). Outside the bubble, on the window's own colour, where the
     /// muted colour reads in either appearance.
     @ViewBuilder
     private var footer: some View {
@@ -650,7 +659,7 @@ struct MessageBubble: View {
 
 // MARK: - The per-message menu
 
-/// The web's per-message menu, drawn as a panel of its own (WEB-UI-SPEC §5).
+/// The web's per-message menu, drawn as a panel of its own (WEB-UI-SPEC `5).
 ///
 /// The order is the web's, word for word: the reaction row, then Reply, Copy
 /// text, Forward, Edit, Select, Pin, the delivery stamps, and the two deletes
@@ -1007,7 +1016,7 @@ struct BubbleMedia: View {
     }
 }
 
-/// The ticks of a message of mine: how far it got (§3.5).
+/// The ticks of a message of mine: how far it got (`3.5).
 ///
 /// One check for the server, two for their device taking it off the server, and
 /// the SAME two in the accent colour once it has been read — `read` is a colour,

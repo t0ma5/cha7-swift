@@ -53,6 +53,13 @@ struct ComposerView: View {
     /// Whether the view-once hint is on screen. It is shown once, the first
     /// time the toggle is switched on.
     @State private var showHint = false
+    /// The sheet that asks which contact to share as a card.
+    @State private var sharingContact = false
+    /// The photo open in the editor (the web's `photoInEdit`).
+    @State private var photoInEdit: PhotoEditItem?
+    /// The recording that runs, and the drafts of the chats (the web's
+    /// `voiceRec` and `voiceDraft`).
+    @ObservedObject private var voice = VoiceSession.shared
     /// The width of the window: the composer's own margin reads it.
     @Environment(\.cha7WindowWidth) private var windowWidth
 
@@ -82,7 +89,11 @@ struct ComposerView: View {
         VStack(alignment: .leading, spacing: Cha7Metrics.gap) {
             statusNote
             onceHint
-            if !attachment.album.isEmpty {
+            if voice.live, voice.peer == peer {
+                recordingPanel
+            } else if let draft = voice.draft(for: peer) {
+                voiceDraftPanel(draft)
+            } else if !attachment.album.isEmpty {
                 albumPanel
             } else if attachment.media != nil {
                 pendingPanel
@@ -93,6 +104,7 @@ struct ComposerView: View {
                     // are left (the web's rule).
                     if !words.editing {
                         attachButton
+                        micButton
                         if canOnce {
                             onceButton
                         }
@@ -117,6 +129,20 @@ struct ComposerView: View {
             ownDraft = model.draft(for: peer)
         }
         .onDisappear { stopWatchingReturn() }
+        // The photo being edited before it goes (the web's editor).
+        .sheet(item: $photoInEdit) { item in
+            PhotoEditorView(source: item.data,
+                           onDone: { data, steps in
+                               photoInEdit = nil
+                               applyEdit(data, steps: steps, of: item)
+                           },
+                           onCancel: { photoInEdit = nil })
+        }
+        // The contact to share as a card (the web's "Contact" item).
+        .sheet(isPresented: $sharingContact) {
+            ShareContactSheet(peer: peer)
+                .environmentObject(model)
+        }
         // Picking Edit puts that message's own words in the box, the way the web
         // client fills its textarea; picking Reply leaves the box as it is.
         .onChange(of: model.draft.editing?.id) { _, id in
@@ -179,8 +205,14 @@ struct ComposerView: View {
     /// The attach button: the web's `+`, which opens the file picker. It is
     /// dead in a blocked chat (nothing can be sent there) and says `…` while
     /// the file is being read, which is the web's own way of saying so.
+    ///
+    /// It is a menu, like the web's: a file, a place, a contact.
     private var attachButton: some View {
-        Button(action: pickFile) {
+        Menu {
+            Button("Photo, audio or file") { pickFile() }
+            Button("Place") { model.sendLocation() }
+            Button("Contact") { sharingContact = true }
+        } label: {
             if attachment.preparing {
                 Text("…")
                     .font(Cha7Type.smallMedium)
@@ -191,7 +223,9 @@ struct ComposerView: View {
                     .foregroundStyle(Cha7Palette.text)
             }
         }
-        .buttonStyle(.plain)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
         .disabled(words.blocked || attachment.preparing)
         .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         .contentShape(Circle())
@@ -199,6 +233,154 @@ struct ComposerView: View {
         .help("Attach photo, audio or file")
     }
 
+    /// The microphone: the button that records a voice note.
+    ///
+    /// It is the web's own mic button (`ChatView.svelte`'s `micbtn`): the
+    /// same glyph, and the same rule — while a note is being recorded the
+    /// box is replaced by the recorder.
+    private var micButton: some View {
+        Button {
+            Task { await voice.start(peer: peer) }
+        } label: {
+            Image(systemName: "mic.fill")
+                .font(.custom(Cha7Font.family, size: 16.8))
+                .foregroundStyle(Cha7Palette.text)
+        }
+        .buttonStyle(.plain)
+        .disabled(words.blocked)
+        .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+        .contentShape(Circle())
+        .accessibilityLabel("Record a voice note")
+        .help("Record a voice note")
+    }
+
+    /// The recorder: the time, the stop button, and the way out.
+    ///
+    /// The web shows the time and a stop button while it records.
+    private var recordingPanel: some View {
+        HStack(spacing: Cha7Metrics.gap) {
+            Circle()
+                .fill(Cha7Palette.danger)
+                .frame(width: 10, height: 10)
+            Text(VoiceTimes.text(voice.seconds))
+                .font(Cha7Type.digits(13.6, .medium))
+                .foregroundStyle(Cha7Palette.text)
+                .monospacedDigit()
+            Spacer(minLength: 8)
+            Button {
+                voice.finish(peer: peer)
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.custom(Cha7Font.family, size: 15))
+                    .foregroundStyle(Cha7Palette.accentInk)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Cha7Palette.accent))
+            }
+            .buttonStyle(.plain)
+            .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+            .contentShape(Circle())
+            .accessibilityLabel("Stop recording")
+            .help("Stop recording")
+            Button {
+                voice.cancel()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.custom(Cha7Font.family, size: 18))
+                    .foregroundStyle(Cha7Palette.muted)
+            }
+            .buttonStyle(.plain)
+            .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+            .contentShape(Circle())
+            .accessibilityLabel("Cancel recording")
+            .help("Cancel")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Capsule().fill(Cha7Palette.panel2))
+        .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+    }
+
+    /// The note that was recorded and not sent: it waits in the player of
+    /// this chat, with Send and Delete (the web's `voicedraft` panel).
+    private func voiceDraftPanel(_ draft: VoiceRecording) -> some View {
+        VStack(alignment: .leading, spacing: Cha7Metrics.gap) {
+            HStack(spacing: Cha7Metrics.gap) {
+                VoicePlayerView(bytes: draft.bytes, dur: draft.dur, wave: draft.wave)
+                Spacer(minLength: 8)
+            }
+            HStack(spacing: Cha7Metrics.gap) {
+                Spacer(minLength: 0)
+                Button {
+                    voice.discardDraft(for: peer)
+                } label: {
+                    Text("Delete")
+                        .font(Cha7Type.smallMedium)
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete the voice note")
+                Button {
+                    voice.discardDraft(for: peer)
+                    Task { await model.sendVoiceNote(draft, peer: peer) }
+                } label: {
+                    Text("Send")
+                        .font(Cha7Type.smallMedium)
+                        .foregroundStyle(Cha7Palette.accent)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send the voice note")
+            }
+        }
+        .padding(Cha7Metrics.gap)
+        .background(Cha7Palette.panel)
+        .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            .strokeBorder(Cha7Palette.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+    }
+    /// The photo waiting in the editor.
+    ///
+    /// The picture as it was picked, and the steps done so far: a second
+    /// visit goes on from there (the web's `photoInEdit`).
+    struct PhotoEditItem: Identifiable {
+        let id: String = UUID().uuidString
+        /// The picture as it is now.
+        var data: Data
+        /// The steps done so far.
+        var steps: [EditStep]
+        /// Which photo of the album it is (nil: the single one).
+        var index: Int?
+    }
+
+    /// Opens the editor with the photo that is waiting.
+    private func editPending() {
+        guard let pending = attachment.media, pending.kind == .image else { return }
+        photoInEdit = PhotoEditItem(data: pending.bytes, steps: [], index: nil)
+    }
+
+    /// The edited photo goes back where it was.
+    private func applyEdit(_ data: Data, steps: [EditStep], of item: PhotoEditItem) {
+        // The edited picture is prepared again, exactly as a picked one:
+        // it is shrunk, its preview is made, and it is what goes out.
+        Task {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("cha7-edit-\(UUID().uuidString).jpg")
+            do {
+                try data.write(to: url)
+                let prepared = try await model.prepareMedia(from: url)
+                try? FileManager.default.removeItem(at: url)
+                if let index = item.index {
+                    if index < attachment.album.count {
+                        attachment.album[index] = prepared
+                    }
+                } else {
+                    attachment.media = prepared
+                }
+            } catch {
+                model.errorText = (error as? MediaSendError)?.message
+                    ?? "That photo cannot be sent."
+            }
+        }
+    }
     /// The view-once toggle: the eye.
     ///
     /// It applies to the NEXT message only, and then switches itself off (the
@@ -268,6 +450,15 @@ struct ComposerView: View {
             .accessibilityLabel(pendingTitle)
             HStack(spacing: Cha7Metrics.gap) {
                 captionField()
+                if attachment.media?.kind == .image {
+                    Button { editPending() } label: {
+                        Label("Edit", systemImage: "crop")
+                            .font(Cha7Type.smallMedium)
+                            .foregroundStyle(Cha7Palette.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Edit the photo")
+                }
                 Button(action: cancelPending) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.custom(Cha7Font.family, size: 18))
@@ -626,7 +817,7 @@ struct ComposerView: View {
     }
 
     /// What the box and its button say, worked out in the web client's own
-    /// priority (WEB-UI-SPEC §4): a blocked chat beats everything, rewriting a
+    /// priority (WEB-UI-SPEC `4): a blocked chat beats everything, rewriting a
     /// message beats a caption, and only then the caller's placeholder or the
     /// plain `Message`.
     private var words: Words {
@@ -795,7 +986,7 @@ struct ComposerView: View {
 /// `Not sent · retry`, a warn icon and the words, as a link under the bubble.
 ///
 /// It is its own view so the chat window can put it wherever the bubble's time
-/// line goes — the web client puts it there, and nothing else (WEB-UI-SPEC §3).
+/// line goes — the web client puts it there, and nothing else (WEB-UI-SPEC `3).
 /// It says nothing for a message that is not a failed one of mine, and for
 /// `.sending` the clock glyph is already there, so it is inert by design: a
 /// caller can lay it down beside the ticks and it disappears when it has

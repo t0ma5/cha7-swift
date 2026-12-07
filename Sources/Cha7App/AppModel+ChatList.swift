@@ -110,6 +110,9 @@ extension AppModel {
         // And my other devices: a contact I changed is the same contact on all
         // of them, which is what the web's `syncContact` is for.
         await syncContact(chat)
+        // A chat that begins on this device starts with the default timer (the
+        // web's `startTimer`).
+        await startTimer(peer: pub)
     }
 
     /// Blocks someone: their messages stop arriving, and this chat stops
@@ -139,16 +142,52 @@ extension AppModel {
         await syncContact(chat)
     }
 
-    /// Pins a chat to the top of the list. This device only: no frame, no sync.
+    /// Pins a chat to the top of the list.
+    ///
+    /// My other devices follow: the web's `setPinned` sends the pin with
+    /// the archive, in one sync frame.
     func setPinned(pub: String, pinned: Bool) {
         guard var chat = storedContact(pub) else { return }
         chat.pinned = pinned
+        // A pinned chat is in the list: pinning takes it out of the archive.
+        if pinned { chat.archived = false }
         writeContact(chat)
         // The row MOVES — the order is `pinned DESC, last_ts DESC` — so the
         // list is re-read rather than patched in place.
         reload()
+        Task { await syncFlags(chat) }
     }
 
+    /// Archives a chat: out of the list, behind its "Archived" entry.
+    ///
+    /// It stays there when a new message comes (the entry shows the unread
+    /// count), and archiving unpins: a pinned chat is in the list. My other
+    /// devices follow (the web's `setArchived`).
+    func setArchived(pub: String, archived: Bool) async {
+        guard var chat = storedContact(pub) else { return }
+        guard chat.status != .request, chat.archived != archived else { return }
+        chat.archived = archived
+        // Archiving takes the pin away: a pinned chat is in the list.
+        if archived { chat.pinned = false }
+        writeContact(chat)
+        reload()
+        // My other devices follow: the web's `saveFlags` sends the two flags
+        // in one sync frame.
+        await syncFlags(chat)
+    }
+
+    /// The two flags of a chat, on my other devices (the web's `saveFlags`).
+    ///
+    /// The pin and the archive travel in one sync frame, so a device that
+    /// gets it shows the chat in the same place this one does.
+    func syncFlags(_ chat: Contact) async {
+        await syncToSelf(.chat(peer: chat.pub, pin: chat.pinned, arch: chat.archived))
+    }
+
+    /// The archived chats, newest first.
+    var archivedChats: [Contact] {
+        ((try? store?.archivedList()) ?? []).sorted { $0.lastTs > $1.lastTs }
+    }
     /// Mutes a chat: no pop-ups, and it stops counting in the badge. This
     /// device only; the badge itself is `unreadTotal`'s rule, not this screen's.
     func setMuted(pub: String, muted: Bool) {

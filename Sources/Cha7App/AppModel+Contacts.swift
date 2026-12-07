@@ -40,6 +40,9 @@ extension AppModel {
         // And my other devices, so the contact is the same on all of them.
         await syncContact(c)
         reload()
+        // A chat that begins on this device starts with the default timer (the
+        // web's `startTimer`).
+        await startTimer(peer: pub)
         return pub
     }
 

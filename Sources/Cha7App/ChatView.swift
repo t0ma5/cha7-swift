@@ -67,6 +67,15 @@ struct ChatView: View {
     @State private var paging = false
     /// The day of the separator at the top of the log.
     @State private var floatDay: Double?
+    /// The date picker of the header (the web's Calendar tool): the day the
+    /// person picked, or nil when the picker is closed.
+    @State private var pickingDay = false
+    /// The gallery of this chat, open.
+    @State private var galleryOpen = false
+    /// The importer, open.
+    @State private var importOpen = false
+    /// The day in the picker.
+    @State private var pickedDay = Date()
     /// Bumped when the log must show its newest message: the chat opens
     /// there, and the jump button goes there.
     @State private var bottomTick = 0
@@ -111,7 +120,7 @@ struct ChatView: View {
         // the name with the tick of a contact whose safety number I compared,
         // and the sub-line under it (the web's header, ChatView.svelte:2650).
         .navigationTitle(title)
-        .toolbar { headerTitle; selectionTools }
+        .toolbar { headerTitle; selectionTools; dateTools; timerTools; galleryTools; importTools }
         .onAppear {
             // A quote picked in another chat belongs to that chat.
             model.draft.clear()
@@ -127,6 +136,19 @@ struct ChatView: View {
         // what makes it go.
         .sheet(item: $model.onceContent) { content in
             OnceViewer(content: content)
+        }
+        // The importer of a WhatsApp or Telegram history.
+        .sheet(isPresented: $importOpen) {
+            ImportChatSheet(peer: peer)
+                .environmentObject(model)
+        }
+        // The gallery of the chat (the web's "Media" button).
+        .sheet(isPresented: $galleryOpen) {
+            ChatGalleryView(peer: peer, onShow: { id in
+                galleryOpen = false
+                model.showInChat(peer: peer, messageId: id)
+            })
+            .environmentObject(model)
         }
     }
 
@@ -173,6 +195,114 @@ struct ChatView: View {
         }
     }
 
+    /// The calendar (the web's Calendar tool): pick a day and the log
+    /// goes to it.
+    @ToolbarContentBuilder
+    private var dateTools: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                pickingDay.toggle()
+            } label: {
+                Image(systemName: "calendar")
+                    .foregroundStyle(pickingDay ? Cha7Palette.accent : Cha7Palette.muted)
+            }
+            .help("Jump to a date")
+            .accessibilityLabel("Jump to a date")
+            .popover(isPresented: $pickingDay, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Jump to a date")
+                        .font(Cha7Type.note.weight(.semibold))
+                        .foregroundStyle(Cha7Palette.text)
+                    DatePicker("",
+                               selection: $pickedDay,
+                               displayedComponents: .date)
+                        .datePickerStyle(.field)
+                        .labelsHidden()
+                    HStack(spacing: 8) {
+                        Button("Today") {
+                            pickedDay = Date()
+                            model.jumpToDay(pickedDay)
+                            pickingDay = false
+                        }
+                        .buttonStyle(.plain)
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.accent)
+                        Spacer(minLength: 0)
+                        Button("Go") {
+                            model.jumpToDay(pickedDay)
+                            pickingDay = false
+                        }
+                        .buttonStyle(.plain)
+                        .font(Cha7Type.note.weight(.semibold))
+                        .foregroundStyle(Cha7Palette.text)
+                    }
+                }
+                .padding(12)
+                .frame(width: 220)
+                .background(Cha7Palette.bg)
+            }
+        }
+    }
+
+    /// The disappearing-messages timer of this chat (the web's timer
+    /// segment in the chat's info page).
+    ///
+    /// The icon says that a timer is on; the menu says which one.
+    @ToolbarContentBuilder
+    private var timerTools: some ToolbarContent {
+        let current = model.timer(of: peer)
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                ForEach(Cha7Expire.choices, id: \.ttl) { choice in
+                    Button {
+                        Task { await model.setTimer(peer: peer, ttl: choice.ttl) }
+                    } label: {
+                        if choice.ttl == current {
+                            Label(choice.label, systemImage: "checkmark")
+                        } else {
+                            Text(choice.label)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: current > 0 ? "timer" : "timer")
+                    .foregroundStyle(current > 0 ? Cha7Palette.accent : Cha7Palette.muted)
+            }
+            .help(current > 0 ? "Disappearing messages: \(Cha7Expire.label(current))" : "Disappearing messages: off")
+            .accessibilityLabel("Disappearing messages")
+        }
+    }
+
+    /// The gallery of this chat (the web's "Media" button of the header).
+    ///
+    /// It is a sheet of the window: the four tabs, the counts, and the
+    /// grouping by month.
+    /// The import of a WhatsApp or Telegram history (the web's two buttons
+    /// in the chat's info page).
+    @ToolbarContentBuilder
+    private var importTools: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                importOpen = true
+            } label: {
+                Image(systemName: "square.and.arrow.down")
+            }
+            .help("Import a chat history")
+            .accessibilityLabel("Import a chat history")
+        }
+    }
+    @ToolbarContentBuilder
+    private var galleryTools: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                galleryOpen = true
+            } label: {
+                Image(systemName: "photo.on.rectangle.angled")
+            }
+            .help("Media shared in this chat")
+            .accessibilityLabel("Media shared in this chat")
+        }
+    }
     /// The selection mode's three buttons: forward, copy, delete.
     @ToolbarContentBuilder
     private var selectionTools: some ToolbarContent {

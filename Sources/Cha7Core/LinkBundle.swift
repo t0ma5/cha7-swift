@@ -55,9 +55,10 @@ public enum DeviceLink {
 
     /// The bundle's key: scrypt of the secret and the code.
     ///
-    /// The parameters are the link's own: N = 2^15, r = 8, p = 1 — thirty-two
-    /// megabytes of work, which is a moment on a Mac and a nuisance on a
-    /// phone.
+    /// The parameters are the link's own: N = 2^17, r = 8, p = 1 — the same
+    /// work the web client does (its commit a56a896 raised it from 2^15 to
+    /// 2^17): about 128 MiB and a second or so, once per link on each of the
+    /// two devices.
     public static func key(id: String, secret: String, code: String) -> Data? {
         let clean = normalizeCode(code)
         guard clean.count == 8 else { return nil }
@@ -66,7 +67,7 @@ public enum DeviceLink {
         guard secret.count == 43 else { return nil }
         let password = Data("\(secret):\(clean)".utf8)
         let salt = Data("cha7-link:\(id)".utf8)
-        return Scrypt.derive(password: password, salt: salt, N: 32768, r: 8, p: 1, dkLen: 32)
+        return Scrypt.derive(password: password, salt: salt, N: 1 << 17, r: 8, p: 1, dkLen: 32)
     }
 
     /// The bundle, opened: the download (the parts, together) and the code.

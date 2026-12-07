@@ -277,11 +277,15 @@ public enum Payload: Sendable, Equatable {
         /// Album: photos picked and sent together carry the same id, and the
         /// app draws them as one grid. Photos only, never with a view-once.
         public var al: String?
+        /// A recorded voice note's waveform (48 bars). Only for an audio with
+        /// no name: a recorded note, not a file that happens to be audio.
+        public var wave: String?
 
-        public init(kind: MediaKind, name: String, blob: BlobRef, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil, thumb: String? = nil, fname: String? = nil, caption: String? = nil, reply: Quote? = nil, fwd: Bool? = nil, g: String? = nil, mentions: [String]? = nil, once: Bool? = nil, ttl: Int? = nil, al: String? = nil) {
+        public init(kind: MediaKind, name: String, blob: BlobRef, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil, thumb: String? = nil, fname: String? = nil, caption: String? = nil, reply: Quote? = nil, fwd: Bool? = nil, g: String? = nil, mentions: [String]? = nil, once: Bool? = nil, ttl: Int? = nil, al: String? = nil, wave: String? = nil) {
             self.kind = kind; self.name = name; self.blob = blob; self.mime = mime; self.w = w; self.h = h; self.dur = dur
             self.thumb = thumb; self.fname = fname; self.caption = caption; self.reply = reply; self.fwd = fwd; self.g = g
             self.mentions = mentions; self.once = once; self.ttl = ttl; self.al = al
+            self.wave = wave
         }
         func json() -> JSONValue {
             var kv: [(key: String, value: JSONValue)] = [
@@ -291,6 +295,7 @@ public enum Payload: Sendable, Equatable {
             if let w { kv.append(("w", .number(w))) }
             if let h { kv.append(("h", .number(h))) }
             if let dur { kv.append(("dur", .number(dur))) }
+            if let wave { kv.append(("wave", .string(wave))) }
             if let thumb { kv.append(("thumb", .string(thumb))) }
             if let fname { kv.append(("fname", .string(fname))) }
             if let caption { kv.append(("caption", .string(caption))) }
@@ -316,10 +321,13 @@ public enum Payload: Sendable, Equatable {
         public var dur: Double?
         public var thumb: String?
         public var fname: String?
+        /// A recorded voice note's waveform (48 bars).
+        public var wave: String?
 
-        public init(kind: MediaKind, blob: BlobRef, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil, thumb: String? = nil, fname: String? = nil) {
+        public init(kind: MediaKind, blob: BlobRef, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil, thumb: String? = nil, fname: String? = nil, wave: String? = nil) {
             self.kind = kind; self.blob = blob; self.mime = mime
             self.w = w; self.h = h; self.dur = dur; self.thumb = thumb; self.fname = fname
+            self.wave = wave
         }
 
         func json() -> JSONValue {
@@ -327,6 +335,7 @@ public enum Payload: Sendable, Equatable {
             if let w { kv.append(("w", .number(w))) }
             if let h { kv.append(("h", .number(h))) }
             if let dur { kv.append(("dur", .number(dur))) }
+            if let wave { kv.append(("wave", .string(wave))) }
             if let thumb { kv.append(("thumb", .string(thumb))) }
             if let fname { kv.append(("fname", .string(fname))) }
             return .object(kv)

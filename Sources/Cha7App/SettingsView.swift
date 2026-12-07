@@ -25,6 +25,12 @@ import SwiftUI
 import UserNotifications
 import Cha7Core
 
+/// The photo in the editor, waiting (the sheet's own item).
+struct AvatarEdit: Identifiable {
+    let data: Data
+    var id: String { "avatar" }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var account = AppModel.settingsState
@@ -42,6 +48,80 @@ struct SettingsView: View {
     /// Which thing went on the pasteboard, so the button says so for a moment
     /// and a person knows their click did something.
     @State private var copied: String?
+    // ---------- the devices ----------
+
+    /// The account's devices: the list, the "forget" of another one, and
+    /// the link that brings a new device in (the web's `Devices.svelte`).
+    private var devicesSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                Text("Devices")
+                    .font(Cha7Type.body)
+                    .foregroundStyle(Cha7Palette.text)
+                Spacer(minLength: 0)
+                Button {
+                    devicesOpen = true
+                } label: {
+                    Text("Manage…").cha7Button(.ghost)
+                }
+                .buttonStyle(.plain)
+            }
+            notes("Every device of this account holds every message, sealed to its own key. A device can be forgotten here, and a new one can be brought in with a link and its code.",
+                  nil)
+        }
+    }
+    // ---------- deleting the account ----------
+
+    /// The web's "Delete my account": the words, the word to type, and the
+    /// button that only comes alive when the word is right.
+    private var deleteAccountSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if isAdmin {
+                Text("The admin account can't be deleted: nobody could invite new members after that.")
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
+            } else {
+                Text("Ends your membership, wipes your inbox on the server, and erases your account and all chats from this Mac. Contacts can't message you any more. This can't be undone; a backup file won't bring the account back.")
+                    .font(Cha7Type.small)
+                    .lineSpacing(3)
+                    .foregroundStyle(Cha7Palette.text)
+                TextField("Type DELETE to confirm", text: $deleteText)
+                    .cha7Field()
+                    .frame(maxWidth: 220, alignment: .leading)
+                HStack(spacing: 8) {
+                    Button(action: deleteAccount) {
+                        Text(deleteBusy ? "Deleting…" : "Delete my account")
+                            .cha7Button(.danger)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(deleteText != "DELETE" || deleteBusy)
+                    Spacer(minLength: 0)
+                }
+                if let deleteError {
+                    Text(deleteError)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.danger)
+                }
+            }
+        }
+    }
+
+    /// Whether this account is the admin's (the web's `me.admin`).
+    private var isAdmin: Bool { account.isAdmin }
+
+    /// Deletes the account: the server's half, and then this device's.
+    private func deleteAccount() {
+        guard !deleteBusy else { return }
+        deleteBusy = true
+        deleteError = nil
+        Task {
+            if let failure = await model.deleteAccount() {
+                deleteError = failure
+                deleteBusy = false
+            }
+            // The account is gone: the settings window goes with it.
+        }
+    }
     // ---------- the lock ----------
     /// The PIN and its confirmation, shown while the lock is off or while
     /// changing it — the web's two fields.
@@ -54,6 +134,14 @@ struct SettingsView: View {
     @State private var lockDone = ""
     /// What the system said about the notifications, when it refused them.
     @State private var notifyNote: String?
+    /// What is typed in the delete box: the word DELETE, or something else.
+    @State private var deleteText: String = ""
+    /// While the account is being deleted.
+    @State private var deleteBusy = false
+    /// What the server said when it refused.
+    @State private var deleteError: String?
+    /// The devices screen, open.
+    @State private var devicesOpen = false
 
     var body: some View {
         ScrollView {
@@ -62,11 +150,16 @@ struct SettingsView: View {
                 group("Backup") { BackupSection() }
                 group("Notifications") { notificationsSection }
                 group("Privacy") { privacySection }
+                group("Text size") { textSizeSection }
+                group("Photos, audio and files") { autoDownloadSection }
+                group("Disappearing messages") { defaultTimerSection }
                 group("App lock") { lockSection }
                 group("Storage") { StorageView() }
                 group("Usage") { UsageView() }
                 group("Server") { serverSection }
                 group("This device") { deviceSection }
+                group("Delete my account") { deleteAccountSection }
+                group("Devices") { devicesSection }
             }
             .padding(16)
         }
@@ -75,6 +168,22 @@ struct SettingsView: View {
         // screen: the cards scroll when there is more than that.
         .frame(minWidth: 460, idealWidth: 520, minHeight: 520, maxHeight: 900)
         .task { await load() }
+        // The devices screen (the list, the link, and the log).
+        .sheet(isPresented: $devicesOpen) {
+            DevicesView()
+                .environmentObject(model)
+        }
+        // The photo editor: the square crop of a profile photo.
+        .sheet(item: Binding(
+            get: { editingAvatar.map { AvatarEdit(data: $0) } },
+            set: { if $0 == nil { editingAvatar = nil } })) { item in
+            PhotoEditorView(source: item.data, avatar: true,
+                           onAvatar: { encoded in
+                               editingAvatar = nil
+                               Task { await model.setAvatar(encoded) }
+                           },
+                           onCancel: { editingAvatar = nil })
+        }
     }
 
     // ---------- the cards ----------
@@ -136,6 +245,9 @@ struct SettingsView: View {
             }
             copyRow("This device's key", model.myPub, mono: true)
             copyRow("My contact link", contactLink, mono: true)
+            // The code of my own link, as the web's "My link" tab draws it:
+            // a friend scans it with their phone's camera.
+            contactQR
             row("Made") {
                 Text(when(account.createdMs))
                     .font(Cha7Type.small)
@@ -148,16 +260,93 @@ struct SettingsView: View {
                         .foregroundStyle(Cha7Palette.muted)
                 }
             }
+            // The profile photo: a small square that everybody who knows me
+            // sees. The web has it in the same place.
+            avatarRow
             notes("The name is what other people see, on their screen. It is kept to \(Names.maxNameChars) characters with no line breaks and it travels inside every message, so a name the protocol cannot say is refused here rather than in someone's chat.",
                   nameNote)
         }
     }
+
+    /// The profile photo: the picture on the left, and the two buttons.
+    private var avatarRow: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(Cha7Palette.panel2)
+                    .frame(width: 64, height: 64)
+                if let img = model.myAvatar, let data = Base64URL.decode(img),
+                   let ns = NSImage(data: data) {
+                    Image(nsImage: ns)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 64, height: 64)
+                        .clipShape(Circle())
+                } else {
+                    Text(String(model.myName.prefix(1)).uppercased())
+                        .font(Cha7Type.avatar)
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+            }
+            .frame(width: 64, height: 64)
+            HStack(spacing: 8) {
+                Button("Change photo…") { pickAvatar() }
+                    .buttonStyle(.plain)
+                    .font(Cha7Type.body)
+                    .foregroundStyle(Cha7Palette.accent)
+                if model.myAvatar != nil {
+                    Button("Remove") {
+                        Task { await model.removeAvatar() }
+                    }
+                    .buttonStyle(.plain)
+                    .font(Cha7Type.body)
+                    .foregroundStyle(Cha7Palette.danger)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 72)
+    }
+
+    /// The file of the new photo.
+    private func pickAvatar() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Set"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // The editor: a square crop and a turn, the web's own two tools for
+        // a profile photo.
+        guard let data = try? Data(contentsOf: url) else { return }
+        editingAvatar = data
+    }
+
+    /// The avatar in the editor, waiting.
+    @State private var editingAvatar: Data?
 
     /// My contact link, as the web writes it: this server, this key, this name.
     /// It is what a friend pastes to add me.
     private var contactLink: String {
         guard !model.myPub.isEmpty else { return "" }
         return "\(model.origin)/#\(ContactLink.contactFragment(pub: model.myPub, name: model.myName))"
+    }
+
+    /// My contact link, as a picture: the system's own generator
+    /// (`Cha7QR`), the same code the safety number's screen uses.
+    @ViewBuilder
+    private var contactQR: some View {
+        if let image = Cha7QR.image(for: contactLink) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.none)
+                .scaledToFit()
+                .frame(width: 180, height: 180)
+                .padding(8)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                .accessibilityLabel("My contact link as a code")
+        }
     }
 
     // ---------- the notifications ----------
@@ -240,8 +429,106 @@ struct SettingsView: View {
             row("Hide message previews in the chat list") {
                 Cha7Switch(isOn: $model.hidePreviews)
             }
+            row("Hide cha7 in the app switcher") {
+                Cha7Switch(isOn: Binding(
+                    get: { SwitcherState.shared.hideInSwitcher },
+                    set: { SwitcherState.shared.set($0) }))
+            }
+            notes("On: while cha7 is in the background, the system keeps no picture of its chats. Kept on this device.",
+                  nil)
             notes("On: the chat list shows names, \u{201C}New message\u{201D} and unread counts only: no text, no \u{201C}Photo\u{201D}, no file names. Kept on this device.",
                   nil)
+        }
+    }
+
+    // ---------- the text size ----------
+
+    /// The three sizes, each written at the size it gives (the web's
+    /// `.sizes`): the current choice must not change how the choices look.
+    private var textSizeSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 4) {
+                ForEach(Cha7TextSize.allCases, id: \.rawValue) { size in
+                    Button {
+                        model.setTextSize(size)
+                    } label: {
+                        Text(size.label)
+                            .font(.custom(Cha7Font.family, size: size.buttonSize).weight(.semibold))
+                            .foregroundStyle(model.textSize == size ? Cha7Palette.text : Cha7Palette.muted)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Cha7Metrics.controlHeight)
+                            .background(model.textSize == size ? Cha7Palette.panel2 : Color.clear)
+                            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .background(Cha7Palette.panel)
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                .strokeBorder(Cha7Palette.border, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            notes("The size of text in the whole app. Kept on this device.", nil)
+        }
+    }
+
+    // ---------- the automatic download ----------
+
+    /// The three choices, as the web's own: a radio each, and the one that
+    /// is in force is the one marked.
+    private var autoDownloadSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Download received files by themselves:")
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.text)
+            ForEach(AutoDownload.allCases, id: \.rawValue) { choice in
+                Button {
+                    model.setAutoDownload(choice)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: model.autoDownload == choice ? "largecircle.fill.circle" : "circle")
+                            .font(.system(size: 16))
+                            .foregroundStyle(model.autoDownload == choice ? Cha7Palette.accent : Cha7Palette.muted)
+                        Text(choice.label)
+                            .font(Cha7Type.body)
+                            .foregroundStyle(Cha7Palette.text)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: Cha7Metrics.rowHeight)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            notes("Files that wait show their size; tap to load them. Useful on a metered connection: a Mac should not be made to pull a 20 MB video without being asked. A waiting file stays on the server as long as the server keeps it, and then it is gone.",
+                  nil)
+        }
+    }
+
+    // ---------- the disappearing messages ----------
+
+    /// The timer a new chat starts with (the web's "Default timer for new
+    /// chats"): the four choices, as radios.
+    private var defaultTimerSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(Cha7Expire.choices, id: \.ttl) { choice in
+                Button {
+                    model.setDefaultTimer(choice.ttl)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: model.defaultTimer == choice.ttl ? "largecircle.fill.circle" : "circle")
+                            .font(.system(size: 16))
+                            .foregroundStyle(model.defaultTimer == choice.ttl ? Cha7Palette.accent : Cha7Palette.muted)
+                        Text(choice.label)
+                            .font(Cha7Type.body)
+                            .foregroundStyle(Cha7Palette.text)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: Cha7Metrics.rowHeight)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            notes("New chats start with this timer. The messages of a chat with a timer are deleted by every device that holds them, one hour, one day or one week after they were sent. Chats that already exist keep the timer they have. Kept on this device.", nil)
         }
     }
 
@@ -321,6 +608,11 @@ struct SettingsView: View {
             if let notice = model.clockNotice {
                 notes(notice, nil)
             }
+            // The server that keeps refusing this device: the app stops
+            // asking by itself for a quarter of an hour.
+            if let notice = model.refusalNotice {
+                notes(notice, nil)
+            }
             notes("The chats go with the keys: every message on disk was sealed to this device, so without its key the chat can never be opened again. The server is told too (the `unlink` frame), and from then on it stops keeping messages for a forgotten device.",
                   nil)
         }
@@ -352,7 +644,7 @@ struct SettingsView: View {
     /// Off: the web's picture of what this buys, and the two fields.
     private var lockOffView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Off. With the lock on, cha7 asks for a PIN when it is opened, and what it keeps on this device is encrypted: message text, photos and files, names, your account key.")
+            Text("Off. With the lock on, cha7 asks for a PIN when it is opened, and the window is covered while it is locked. The database on this Mac is not encrypted yet: this build keeps the messages in a plain file, like the web client does before its lock is on.")
                 .font(Cha7Type.small)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
@@ -374,7 +666,7 @@ struct SettingsView: View {
     /// On: the lock now button, the background-time choice, change/remove.
     private func lockOnView(_ rec: LockRecord) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("On. What cha7 keeps on this device is encrypted and opens with your PIN.")
+            Text("On. cha7 asks for your PIN when it is opened, and the window is covered while it is locked. The messages on this Mac are not encrypted yet: this build keeps them in a plain file.")
                 .font(Cha7Type.small)
                 .foregroundStyle(Cha7Palette.muted)
             Button(action: lockNow) {

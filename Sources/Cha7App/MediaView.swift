@@ -76,7 +76,7 @@ struct MediaView: View {
         }
         // ESC closes the topmost layer of the media stage: the open video
         // player. One layer, exactly as the web's ESC unwinds only the topmost
-        // (§4 of the spec) — a photo has no layer of its own here.
+        // (`4 of the spec) — a photo has no layer of its own here.
         .onExitCommand { closeVideo() }
         // The Escape key unwinds the open preview from the composer's chain
         // too (search, selection, media preview, edit, reply): the layer is
@@ -377,16 +377,26 @@ struct MediaView: View {
             .accessibilityLabel(playing ? "Pause" : "Play")
             .help(playing ? "Pause" : "Play")
 
-            Slider(value: Binding(
-                get: { audioPos },
-                set: { newPos in
-                    if let player = audioPlayer { seekAudio(newPos, player: player) }
-                }),
-                in: 0...sliderMax(media),
-                step: 0.1)
-                .frame(maxWidth: 140)
-                .tint(Cha7Palette.muted)
-                .accessibilityLabel("Position")
+            // A recorded note draws its waveform; an audio file draws the
+            // plain bar. The slider lies on top of the bars, invisible, for
+            // the taps and the keyboard (the web's own rule).
+            ZStack {
+                if let wave = media.wave, !wave.isEmpty {
+                    WaveBars(wave: wave, progress: audioProgress(media))
+                        .frame(height: 26)
+                }
+                Slider(value: Binding(
+                    get: { audioPos },
+                    set: { newPos in
+                        if let player = audioPlayer { seekAudio(newPos, player: player) }
+                    }),
+                    in: 0...sliderMax(media),
+                    step: 0.1)
+                    .frame(maxWidth: 140)
+                    .tint(Cha7Palette.muted)
+                    .opacity(media.wave.map { !$0.isEmpty } == true ? 0 : 1)
+                    .accessibilityLabel("Position")
+            }
 
             Text(fmtDur(playing || audioPos > 0 ? audioPos : (audioLength > 0 ? audioLength : (media.dur ?? 0))))
                 .font(Cha7Type.digits(11.52))
@@ -409,6 +419,13 @@ struct MediaView: View {
             .help("Playback speed")
         }
         .onAppear { ensureAudioPlayer(media) }
+    }
+
+    /// How much of the note has been played, from 0 to 1.
+    private func audioProgress(_ media: MediaMeta) -> Double {
+        let total = audioLength > 0 ? audioLength : (media.dur ?? 0)
+        guard total > 0 else { return 0 }
+        return max(0, min(1, audioPos / total))
     }
 
     @ViewBuilder private func audioWaitingRow(_ media: MediaMeta) -> some View {

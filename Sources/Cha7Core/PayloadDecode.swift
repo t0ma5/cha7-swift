@@ -301,6 +301,13 @@ extension Payload {
         if let w = o["w"], w != .null, isNum(w, max: 20_000) == nil { return nil }
         if let h = o["h"], h != .null, isNum(h, max: 20_000) == nil { return nil }
         if let dur = o["dur"], dur != .null, isNum(dur, max: 24 * 3600) == nil { return nil }
+        // A waveform belongs to a recorded note: an audio with no name.
+        var wave: String?
+        if let w = o["wave"], w != .null {
+            guard kind == .audio, o["fname"] == nil,
+                  case .string(let s) = w, Cha7Wave.isWellFormed(s) else { return nil }
+            wave = s
+        }
         if let thumb = o["thumb"], thumb != .null {
             guard let s = isStr(thumb, max: Cha7Protocol.maxThumbChars), FieldPattern.isBase64URL(s) else { return nil }
         }
@@ -314,8 +321,9 @@ extension Payload {
         guard let once = parseOnce(o["once"], fwd: o["fwd"]) else { return nil }
         guard let ttl = parseTtl(o["ttl"]) else { return nil }
         guard let al = parseAl(o["al"], kind: Payload.MediaOrTextKind(rawValue: kind.rawValue)!, once: once == true) else { return nil }
-        // View once: no preview picture travels with it.
+        // View once: no preview picture and no waveform travel with it.
         if once == true, o["thumb"] != nil { return nil }
+        if once == true, wave != nil { return nil }
 
         let fname: String? = o["fname"].flatMap { $0 == .null ? nil : $0.stringValue }.map { stripInvisible($0) }
         let caption: String? = o["caption"].flatMap { $0 == .null ? nil : $0.stringValue }
@@ -336,7 +344,8 @@ extension Payload {
             mentions: mentions,
             once: once,
             ttl: ttl,
-            al: al
+            al: al,
+            wave: wave
         ))
     }
 
@@ -636,7 +645,7 @@ extension Payload {
                 let wrapped = JSONValue.object(kv)
                 guard case .media(let mp)? = mediaPayload(wrapped) else { return nil }
                 if mp.once == true { return nil } // the copy of a view-once message has no media at all
-                media = SyncMedia(kind: mp.kind, blob: mp.blob, mime: mp.mime, w: mp.w, h: mp.h, dur: mp.dur, thumb: mp.thumb, fname: mp.fname)
+                media = SyncMedia(kind: mp.kind, blob: mp.blob, mime: mp.mime, w: mp.w, h: mp.h, dur: mp.dur, thumb: mp.thumb, fname: mp.fname, wave: mp.wave)
             }
             guard let al = parseAl(m["al"], kind: kind, once: false) else { return nil }
             return .sync(.msg(peer: peer, msg: SyncMessage(

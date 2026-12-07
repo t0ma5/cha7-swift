@@ -47,6 +47,9 @@ final class SettingsState: ObservableObject {
     /// The account is gone from this device: what is left on screen is the
     /// memory of it, until cha7 is started again.
     @Published var forgotten = false
+    /// Whether this account is the admin's (the web's `me.admin`): the
+    /// admin's account cannot be deleted.
+    @Published var isAdmin = false
 }
 
 extension AppModel {
@@ -58,14 +61,13 @@ extension AppModel {
     /// The driver is told what the window knows: which chat is on the screen,
     /// and whether anyone is looking at it.
     ///
-    /// `setBatchInputs` takes the media rule along with the two, so it is
-    /// handed back unchanged — everything downloads without a tap, which is
-    /// what `start()` chose and what the web's "Photos, audio and files"
-    /// setting will replace when that setting is ported.
+    /// `setBatchInputs` takes the media rule along with the two: it is the
+    /// web's own rule, the choice of "Photos, audio and files" in Settings
+    /// (always, only the small ones, or never).
     func updateBatchInputs() async {
         guard let driver else { return }
         await driver.setBatchInputs(active: openPeer, hidden: inBackground,
-                                    autoOk: downloadsEverything)
+                                    autoOk: { media in cha7AutoDownload.current.allows(media) })
     }
 
     /// The app went to the background, or came back: the web's
@@ -80,9 +82,19 @@ extension AppModel {
     func setBackground(_ hidden: Bool) {
         guard inBackground != hidden else { return }
         inBackground = hidden
+        // The cover of the app switcher goes up and comes down with it
+        // (the web’s `watchCover`).
+        if hidden {
+            SwitcherState.shared.backgrounded()
+        } else {
+            SwitcherState.shared.foregrounded()
+        }
         Task { await updateBatchInputs() }
         guard !hidden else { return }
         Task { await driver?.poke() }
+        // A person came back: the requests the server keeps refusing may
+        // be tried again (the web’s `resumeSigned`).
+        resumeSignedRequests()
         reload()
     }
 
@@ -119,6 +131,44 @@ extension AppModel {
     /// The web's own rows and the web's own defaults: `notify` holds the
     /// two notification switches (off), and `readReceipts`, `hidePreviews`
     /// and `blurPhotos` hold one boolean each (on, off, off).
+    /// The text size: this device's own, read before the window is drawn.
+    ///
+    /// It is applied here and not in the view, because every font in the app
+    /// asks for it: the app has to be drawn at the right size from its first
+    /// frame, like the web's page.
+    /// The auto-download rule, read from this device's own settings.
+    ///
+    /// It is the rule the driver is handed (`setBatchInputs`): the web's
+    /// `autoOk`, which asks whether a file may come down without a tap.
+    func loadAutoDownload() {
+        autoDownload = AutoDownload.load()
+        cha7AutoDownload.set(autoDownload)
+    }
+
+    /// The rule, changed. The driver is told at once: a file that was
+    /// waiting for a tap is not waiting any more.
+    func setAutoDownload(_ value: AutoDownload) {
+        guard value != autoDownload else { return }
+        autoDownload = value
+        value.save()
+        cha7AutoDownload.set(value)
+        Task { await updateBatchInputs() }
+    }
+
+    func loadTextSize() {
+        let size = Cha7TextSize.load()
+        textSize = size
+        cha7TextScale.set(size.factor)
+    }
+
+    /// The size of the text, changed. It is kept and the whole app is drawn
+    /// at it from now on.
+    func setTextSize(_ size: Cha7TextSize) {
+        guard size != textSize else { return }
+        textSize = size
+        size.save()
+    }
+
     func loadSettings() async {
         guard let store else { return }
         loadingSettings = true
@@ -159,6 +209,7 @@ extension AppModel {
         // null until a backup file has been saved, like the web's `backedUpAt`.
         state.backedUpAtMs = row["backedUpAt"]?.numberValue
         state.deviceId = await AppModel.loadDeviceId(store)
+        state.isAdmin = row["admin"]?.boolValue == true
     }
 
     /// The name, cleaned and saved. Returns nothing when it was taken, or the
@@ -276,4 +327,35 @@ extension AppModel {
 /// it plans a batch, and a rule that is a constant is not a fact about the
 /// window. (Swift will not hand out a `@Sendable` reference to a `MainActor`
 /// static, so this could not be `AppModel.downloadsEverything`.)
-func downloadsEverything(_ media: MediaMeta) -> Bool { true }
+/// The media rule the app hands the driver: whether a file may come down
+/// without a tap.
+///
+/// It is the web's own rule (`autoOk`): always, only the small ones (up to a
+/// megabyte) or never. The choice lives on this device, so it is kept in a
+/// box with a lock: the driver calls this from its own actor while it plans
+/// a batch, and a rule that is a constant is not a fact about the window.
+///
+/// (Swift will not hand out a `@Sendable` reference to a `@MainActor` static,
+/// so the choice cannot be read from the model itself.)
+final class AutoDownloadRule: @unchecked Sendable {
+    private var choice: AutoDownload = .always
+    private let lock = NSLock()
+
+    /// The choice in force.
+    var current: AutoDownload {
+        lock.lock()
+        defer { lock.unlock() }
+        return choice
+    }
+
+    /// Sets it.
+    func set(_ value: AutoDownload) {
+        lock.lock()
+        choice = value
+        lock.unlock()
+    }
+}
+
+/// The one rule of the app.
+let cha7AutoDownload = AutoDownloadRule()
+

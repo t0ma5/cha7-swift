@@ -141,6 +141,18 @@ final class AppModel: ObservableObject {
             Task { await saveSetting("blurPhotos", .bool(blurPhotos)) }
         }
     }
+    /// The size of the text in the whole app (the web's `textSize`). It is
+    /// this device's own choice, kept outside the database, so it is known
+    /// before the window is drawn — and with the lock on, before the unlock.
+    /// Whether a received file downloads without a tap (the web's
+    /// `autoDownload`): always, only the small ones, or never.
+    @Published var autoDownload: AutoDownload = .always
+    @Published var textSize: Cha7TextSize = .normal
+    /// The timer a chat that begins on this device starts with (the web's
+    /// `defaultTtl`): 0 (off), or one of the timers.
+    @Published var defaultTimer: Int = 0
+    /// Whether my profile photo changed: the screen asks for it again.
+    @Published var avatarChanged: Bool = false
     /// While the settings are being read, a change is not a change: the
     /// values that came from the store are not written back to it.
     var loadingSettings = false
@@ -204,6 +216,8 @@ final class AppModel: ObservableObject {
     /// the record's own limit.
     private var hiddenAt: TimeInterval?
     private var autoLockTimer: Timer?
+    /// The clock of the sweep of the disappearing messages (every minute).
+    var sweepTimer: Timer?
 
     /// The chat list, the requests, the badge and the open chat: one read of
     /// each, and one refresh when something arrived.
@@ -373,6 +387,11 @@ final class AppModel: ObservableObject {
             }
             let store = try Store(path: path)
             self.store = store
+            // The timer a new chat starts with, and the clock that deletes the
+            // messages whose hour has come.
+            loadDefaultTimer()
+            startExpirySweep()
+            sweepExpired()
             let (identity, name): (Identity, String)
             do {
                 (identity, name) = try await Self.loadIdentity(store)
@@ -388,6 +407,11 @@ final class AppModel: ObservableObject {
             await loadOnceHint()
             // This device's own settings (the web's kv rows).
             await loadSettings()
+            // And the text size: this one is outside the database, so it is
+            // known before the window is drawn.
+            loadTextSize()
+            // And the auto-download rule, which is this device's own too.
+            loadAutoDownload()
             // And the clock's correction, remembered from last time: a device
             // whose clock was wrong signs right from the first request.
             await restoreClockCorrection()
@@ -642,10 +666,18 @@ final class AppModel: ObservableObject {
         draft.onceArmed = false
         let id = Base64URL.encode(cha7RandomBytes(16))
         let ts = Date().millisSinceEpoch
-        let payload = Payload.text(.init(text: body, name: myName, once: once ? true : nil))
+        // A chat with a disappearing-messages timer: the message goes out
+        // under it, so the other side knows when to delete it (the web sends
+        // the timer with every message of a chat that has one).
+        let ttl = timer(of: peer)
+        let payload = Payload.text(.init(text: body, name: myName, once: once ? true : nil,
+                                          ttl: ttl > 0 ? ttl : nil))
+        // And this device deletes it at the same hour (the web's `exp`).
+        let exp = ttl > 0 ? Cha7Expire.expiry(sent: ts, ttl: ttl, now: DeviceClock.now()) : nil
         var row = Message(peer: peer, id: id, out: true, ts: ts, status: .sending,
                           type: "text", kind: .text, text: body,
-                          once: once ? OnceInfo(st: .out, k: .text) : nil)
+                          once: once ? OnceInfo(st: .out, k: .text) : nil,
+                          ttl: ttl > 0 ? ttl : nil, exp: exp)
         _ = try? store.save(row)
         loadMessages()
         let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)

@@ -49,6 +49,8 @@ struct ChatListView: View {
     /// The chat being renamed: the rename row of the web's chat panel is a
     /// field with a Save beside it, and a menu has no field in it.
     @State private var renaming: Contact?
+    /// The archived chats are behind their own entry, open or closed.
+    @State private var showingArchived = false
     /// The words typed in that field.
     @State private var renameText: String = ""
     /// The chat whose history is about to be cleared: the menu asks first
@@ -255,6 +257,16 @@ struct ChatListView: View {
                         chatRow(chat)
                     }
                 }
+                // The archived chats: behind their own entry, at the end of
+                // the list, and out of it while it is closed.
+                if !model.archivedChats.isEmpty {
+                    archivedEntry
+                    if showingArchived {
+                        ForEach(model.archivedChats) { chat in
+                            chatRow(chat)
+                        }
+                    }
+                }
                 if chatsShown.isEmpty && model.filteredRequests.isEmpty {
                     EmptyChatList(query: model.searchText)
                 }
@@ -277,6 +289,38 @@ struct ChatListView: View {
                 ($0.unread > 0 && $0.status != .blocked) || $0.pub == model.openPeer
             }
         }
+    }
+
+    /// The “Archived” entry: one row under the chats, with the unread
+    /// count of what is inside it (the web’s `.archrow`).
+    private var archivedEntry: some View {
+        let unread = model.archivedChats.reduce(0) { $0 + $1.unread }
+        return Button {
+            showingArchived.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: showingArchived ? "chevron.down" : "chevron.right")
+                    .font(.custom(Cha7Font.family, size: 11))
+                    .foregroundStyle(Cha7Palette.muted)
+                Text("Archived")
+                    .font(Cha7Type.body.weight(.semibold))
+                    .foregroundStyle(Cha7Palette.text)
+                Spacer(minLength: 0)
+                if unread > 0 {
+                    Text("\(unread)")
+                        .font(Cha7Type.badge)
+                        .foregroundStyle(Cha7Palette.bg)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Cha7Palette.accent))
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Archived chats")
     }
 
     /// A section's name: the web's `.section` — small, quiet, in capitals.
@@ -570,6 +614,18 @@ private struct ChatActions: View {
         // them in the chat's info page, which this app does not have.
         if chat.status != .request {
             Button("Safety number") { askSafety() }
+        }
+        // Export: the web's two buttons in the chat's info page ("Export .txt"
+        // and "Export .json"). This app has no chat info page, so they live in
+        // the chat's own menu.
+        Button("Export .txt") { model.exportChat(peer: chat.pub, kind: .text) }
+        Button("Export .json") { model.exportChat(peer: chat.pub, kind: .json) }
+        // Archive: out of the list, behind its "Archived" entry (the web’s
+        // own item, in the chat’s info page).
+        if chat.status != .request {
+            Button(chat.archived ? "Unarchive" : "Archive") {
+                Task { await model.setArchived(pub: chat.pub, archived: !chat.archived) }
+            }
         }
         Divider()
         // 5. Clear history: two steps, the web's way.

@@ -1,0 +1,203 @@
+# TODO — the native macOS client, and what is left to be 1:1
+
+The web client is the reference. Everything here is something the web does that
+this app does not do yet, or does differently. Ordered from small to large:
+the first group is a matter of days, the last one is a stage of its own.
+
+Each item says where the web keeps it (the file to read), what this port
+already has, and what is left. Nothing here is invented: every "in the web"
+line points at a file that exists in `web/` or `shared/`.
+
+Mark a box when it is done, and delete the line when it is. The README's
+"Where the 1:1 stands" section is the summary of this file.
+
+**State: 2026-12-07.** Everything in sections 1 and 2 is done, except the
+items marked as such below. Sections 3 and 4 are what is left, and they are a
+stage of their own. The handover note is **[HANDOVER.md](HANDOVER.md)**.
+
+## 1. Small — a screen or a setting
+
+- [x] **Text size.** Small / Normal / Large, for this device.
+  - Web: `lib/textsize.ts`, `app.css` (`--text-scale`: 0.9 / 1 / 1.15).
+  - Native: `TextSize.swift` (`Cha7TextSize`), `Cha7Type` reads the scale,
+    `SettingsView.swift` has the three buttons, and the choice is kept in
+    `UserDefaults` (`cha7-text-scale`).
+
+- [x] **The QR of my contact link.**
+  - Web: `components/LinkCard.svelte` (`components/Qr.svelte`).
+  - Native: `SettingsView.swift` draws it with `Cha7QR`, under the link.
+
+- [x] **Export a chat** as `.txt` and as `.json`.
+  - Web: `lib/export.ts`, the two buttons in the chat's info page.
+  - Native: `Cha7Core/ChatExport.swift` (pure, with tests), the
+    `NSSavePanel` in `AppModel+Export.swift`, and the two items in the chat's
+    menu (`ChatListView.swift`).
+  - Note: the native rows carry `card`, `loc`, `exp` and `ttl` too now, so
+    the export says what it has and what it does not.
+
+- [x] **Automatic download of files.**
+  - Web: `lib/chats.svelte.ts` (`autoOk`, `AUTO_DOWNLOAD_KEY`).
+  - Native: `cha7AutoDownload` (a box with a lock, the driver reads it), the
+    three choices in `SettingsView.swift` and the rule in `setBatchInputs`.
+
+- [x] **The disappearing-messages timer.**
+  - Web: `lib/expire.ts`, the timer segment in the chat's info page, the
+    "Disappearing messages" card in Settings.
+  - Native: `Cha7Core/Expire.swift` (the four choices, with tests), the menu
+    of the chat's toolbar (`ChatView.swift`), the default for new chats in
+    `SettingsView.swift` and `AppModel+Timer.swift`, and the sweep that
+    deletes what is due every minute.
+  - Left: the web's line in the chat saying who changed the timer (`sysPreview`)
+    has no home in the native yet.
+
+- [x] **The account's devices.**
+  - Web: `components/Devices.svelte`.
+  - Native: `AppModel+Devices.swift` (the list, the "forget", the link with
+    its code and QR) and `DevicesView.swift`, reached from Settings.
+
+- [x] **A link for another device, with its QR.**
+  - Web: `components/Devices.svelte` ("Show link and QR"), `lib/link.ts`.
+  - Native: `AppModel+Devices.swift` makes the link (`linkput`), the code
+    ("XXXX-XXXX") and the QR, and `DevicesView.swift` shows them.
+  - The bundle's key is scrypt with **N = 2^17**, the parameters of the web
+    since its commit `a56a896`. The core was still at `N = 2^15`, so a link
+    made in one side did not open in the other. Fixed in
+    `Cha7Core/LinkBundle.swift` (`DeviceLink.key`), and the fixture of
+    `LinkBundleTests` was regenerated with `macos/scripts/regen-link-fixture.py`.
+
+- [x] **Archive a chat.**
+  - Web: `lib/chatfilter.ts`, the "Archived" entry under the chat list.
+  - Native: the `archived` column of the contact's row (schema step 6), the
+    menu item in `ChatListView.swift`, the "Archived" entry with its unread
+    count, and the sync frame that carries it to my other devices.
+
+- [x] **Send a location.**
+  - Web: `lib/location.ts`, the "Place" item of the attach menu.
+  - Native: `AppModel+Place.swift` (CoreLocation, a system framework), the
+    permission in `Info.plist`, and the "Place" item of the attach menu.
+
+- [x] **Share a contact card.**
+  - Web: the "Contact" item of the attach menu.
+  - Native: `AppModel+Place.swift` and `ShareContactSheet.swift` — the web's
+    rule is that a card is one of MY contacts (a key and a name), not a
+    contact of the address book.
+
+- [x] **A date picker in the chat.**
+  - Web: the "Calendar" tool of the header (`components/ChatView.svelte`).
+  - Native: `AppModel+DateJump.swift` and the calendar button of the chat's
+    toolbar.
+
+- [x] **The connection log.**
+  - Web: `lib/diag.ts`, the "Connection log" panel of the devices page.
+  - Native: `AppModel+Diag.swift` writes the times and the events (no
+    messages, names or keys) and `DevicesView.swift` shows them with a Copy
+    button.
+
+- [x] **Hide cha7 in the app switcher.**
+  - Web: `lib/cover.ts`, the switch of the home page (`HIDE_SWITCHER_KEY`).
+  - Native: `AppModel+Switcher.swift` — while the app is in the background a
+    plain cover lies over everything, so the system keeps no picture of the
+    chats. The switch is in Settings > Privacy.
+
+- [x] **A gallery of one chat** ("Shared in this chat").
+  - Web: `components/MediaGallery.svelte`, the "Media" button of the header.
+  - Native: `AppModel+Gallery.swift` and `ChatGalleryView.swift` — the four
+    tabs (Photos / Audio / Files / Links), the counts, the grouping by month
+    and "Show in chat".
+
+## 2. Medium — a feature of its own
+
+- [x] **The profile photo.**
+  - Web: `components/Avatar.svelte`, `shared/src/avatar.ts`,
+    `lib/photoedit.ts`, `components/PhotoEditor.svelte`.
+  - Native: `AvatarEncoder.swift` (256 px, WebP or JPEG, under 10 KB), the
+    `avatar` payload going out to every accepted contact and to my other
+    devices (`AppModel+Avatar.swift`), and the photo in Settings.
+  - Note: the web keeps a photo on the *contact's* row; this port keeps it
+    on the chat's row. That is a deliberate difference (the port has no chat
+    with itself), and the photo another of my own devices changed is dropped
+    for the same reason.
+
+- [x] **Edit a photo before sending it.**
+  - Web: `lib/photoedit.ts`, `components/PhotoEditor.svelte`.
+  - Native: `Cha7Core/PhotoEdit.swift` (the geometry, pure) and
+    `Cha7Core/Pixelate.swift` (the blocks, pure), drawn with ImageIO in
+    `PhotoDraw.swift`, and the editor on screen in `PhotoEditorView.swift`
+    (crop, rotate, hide in black or pixelated, undo, reset).
+
+- [x] **Delete my account.**
+  - Web: the home page ("Delete my account", typing DELETE to confirm).
+  - Native: `AppModel+DeleteAccount.swift` (the `delete` action signed like
+    the web's, and the wipe of this device) and the card in Settings.
+
+- [x] **Import a WhatsApp or Telegram chat.**
+  - Web: `lib/importer.ts`, the two buttons in the chat's info page.
+  - Native: `Cha7Core/Importer.swift` (the reader, with tests),
+    `AppModel+Import.swift` (the write) and `ImportView.swift` (the screen,
+    with the "Which one is you?" step).
+  - Left: the media of an export is not attached (the port has no path to
+    upload the files of a zip), and an imported message has no `imported`
+    field, so editing or deleting one of mine would reach the server for a
+    message it never saw.
+
+- [x] **Voice notes.**
+  - Web: `lib/recorder.ts`, `lib/voicerec.svelte.ts`, `lib/voicedraft.ts`,
+    the mic button of the composer, the wave of 48 bars in the media
+    payload, and the player.
+  - Native: `Cha7Core/Cha7Wave.swift` (the 48 bars, with tests) and the
+    `wave` field of the media payload, `VoiceRecorder.swift` (AVFoundation,
+    AAC in an m4a), `AppModel+Voice.swift` (the one running recording, the
+    draft per chat), `VoicePlayerView.swift` (the player, the bars in the
+    accent colour) and the mic button of the composer.
+
+- [ ] **Push notifications.** — NOT DONE, ON PURPOSE.
+  - The user decided against it: the app shows local notifications and the
+    server does not push. Nothing in the native touches APNs.
+
+## 3. Large — a stage of its own
+
+- [ ] **Group chats.**
+  - Web: `lib/groups.ts`, `components/NewGroup.svelte`.
+  - Native: the rules are in (`Groups.swift`) but the state is not stored and
+    there are no screens: a group's payload is acknowledged and dropped.
+  - Left: the schema, the planner's group rules, the screens (the member
+    list, the @mentions, the per-member ticks), and the fan-out of a message
+    to every member.
+
+- [ ] **Calls.**
+  - Web: `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte`.
+  - Native: the `p2p` and `gcall` payloads are understood and dropped.
+  - Left: WebRTC, which is a dependency through SPM (the app has none on
+    purpose), and the camera and microphone permissions. The signalling is
+    already in.
+
+- [ ] **Nearby (P2P without a server).**
+  - Web: `lib/near.ts`, `components/P2PNear.svelte`.
+  - Native: nothing.
+  - Left: the QR decoder (Vision can do it, like the safety number's), the
+    compact SDP, and the sealing with the two account keys.
+
+## 4. Debts — not features
+
+- [x] **The settings screen promised encryption at rest.** The text changed:
+  Ajustes now says that the window is covered while the lock is on and that
+  the messages on the Mac are not encrypted yet. Encrypting the local SQLite
+  like the web's is still a job of its own.
+
+- [x] **The clock's refusal counter is wired into the app.**
+  `Cha7Core/Refusals.swift` counts the 401s of the requests this device
+  signed, `Net.perform` feeds it, and after five in a row the requests the
+  app makes by itself (the key lookups) wait a quarter of an hour. A person
+  doing something (coming back to the app) makes it try at once.
+
+## Done
+
+- [x] The account's seed in the Keychain (`Account.swift`, `KeychainSeeds`).
+- [x] The safety number and its QR (`Safety.swift`, `SafetyNumberView.swift`).
+- [x] The clock corrected by the server (`Clock.swift`, `AppModel+Clock.swift`).
+- [x] The export of a chat, the text size, the QR of the contact link, the
+      auto-download, the disappearing-messages timer, the devices, the device
+      link, the archive, the location, the contact card, the date picker, the
+      connection log, the switcher, the gallery.
+- [x] The profile photo, the photo editor, the account deletion, the import,
+      the voice notes.

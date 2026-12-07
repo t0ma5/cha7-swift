@@ -101,6 +101,9 @@ extension AppModel {
         var dur: Double?
         /// The tiny preview that travels inside the message.
         var thumb: String?
+        /// A recorded voice note's waveform (48 bars). Only for an audio with
+        /// no name.
+        var wave: String?
         /// The blob: its id, its key, its nonce prefix and its size.
         var blob: BlobRef
         /// The file's own bytes, as they are on this device.
@@ -386,13 +389,18 @@ extension AppModel {
                               n: prepared.blob.n, size: prepared.blob.size,
                               kind: prepared.kind, mime: prepared.mime,
                               w: prepared.w, h: prepared.h, dur: prepared.dur,
-                              thumb: prepared.thumb, fname: prepared.name,
+                              thumb: prepared.thumb, fname: prepared.name, wave: prepared.wave,
                               have: true, uploaded: false)
+        // A chat with a disappearing-messages timer: the file goes out
+        // under it, like every other message of that chat.
+        let ttl = timer(of: peer)
+        let exp = ttl > 0 ? Cha7Expire.expiry(sent: ts, ttl: ttl, now: DeviceClock.now()) : nil
         var row = Message(peer: peer, id: id, out: true, ts: ts, status: .sending,
                           type: prepared.kind.rawValue,
                           kind: MessageKind(rawValue: prepared.kind.rawValue),
                           text: body, media: media,
-                          once: once ? OnceInfo(st: .out, k: Once.kind(of: MessageKind(rawValue: prepared.kind.rawValue) ?? .text, fname: prepared.name)) : nil)
+                          once: once ? OnceInfo(st: .out, k: Once.kind(of: MessageKind(rawValue: prepared.kind.rawValue) ?? .text, fname: prepared.name)) : nil,
+                          ttl: ttl > 0 ? ttl : nil, exp: exp)
         _ = try? store.save(row)
         loadMessages()
         // The bytes go up before the message that announces them.

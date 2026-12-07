@@ -38,8 +38,13 @@ final class ScryptTests: XCTestCase {
         #endif
     }
 
-    /// The parameters the device link uses: N = 2^15, r = 8, p = 1. They must
+    /// The parameters the device link uses: N = 2^17, r = 8, p = 1. They must
     /// be accepted, and the result must be 32 bytes.
+    ///
+    /// The work here is done with N = 2^15, the same primitive with cheaper
+    /// parameters: this test only asks that the code is part of the key, and
+    /// the real parameters cost 128 MiB and a second each. The link's own
+    /// parameters are tested where they matter, in `LinkBundleTests`.
     func testTheDeviceLinksParametersAreAccepted() throws {
         let key = try XCTUnwrap(Scrypt.derive(password: Data("secret:ABCD1234".utf8),
                                                salt: Data("cha7-link:abc".utf8),

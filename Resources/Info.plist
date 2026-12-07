@@ -36,5 +36,16 @@
 	     code on the other person's screen (the web's SafetyScan). -->
 	<key>NSCameraUsageDescription</key>
 	<string>cha7 reads the safety number's QR code with the camera, to compare it with the number on your screen.</string>
+	<!-- The location is read once, when the user shares where they are; the
+	     system asks the user once. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>cha7 reads your location only when you share a place with a chat.</string>
+	<!-- The contacts are read only when the user shares a card with a chat. -->
+	<key>NSContactsUsageDescription</key>
+	<string>cha7 reads your contacts only when you share a contact card with a chat.</string>
+	<!-- The microphone records a voice note, and only while the user holds the
+	     record button. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>cha7 records a voice note when you record one in a chat.</string>
 </dict>
 </plist>

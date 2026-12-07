@@ -110,6 +110,29 @@ public enum ContactLink {
         return nil
     }
 
+    /// The key of a contact, out of any text that holds a link.
+    ///
+    /// A note of a contact of this Mac may hold the link that was pasted
+    /// there; this finds the key inside it (and nothing else: the key is 43
+    /// characters of base64url).
+    public static func key(in text: String) -> String? {
+        let words = text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" || $0 == "," || $0 == ";" })
+        for word in words {
+            // The link, whole or with the `c=` in front of it.
+            var candidate = String(word)
+            if let at = candidate.range(of: "c=") {
+                candidate = String(candidate[candidate.index(after: at.lowerBound)...])
+            }
+            if candidate.hasPrefix("#") { candidate.removeFirst() }
+            // The key may be followed by the name (a dot and base64url).
+            if let dot = candidate.firstIndex(of: ".") {
+                candidate = String(candidate[candidate.startIndex..<dot])
+            }
+            if let pub = canonicalPub(candidate) { return pub }
+        }
+        return nil
+    }
+
     /// The canonical spelling of a key: the only one that names an inbox.
     private static func canonicalPub(_ raw: String) -> String? {
         guard raw.count == 43, raw.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return nil }

@@ -486,13 +486,13 @@ extension AppModel {
             let syncMedia = Payload.SyncMedia(kind: media.kind, blob: media.blob,
                                                           mime: media.mime, w: media.w, h: media.h,
                                                           dur: media.dur, thumb: media.thumb,
-                                                          fname: media.fname)
+                                                          fname: media.fname, wave: media.wave)
             msg = .init(id: row.id, ts: Int(row.ts), kind: kind, text: text,
                         reply: row.reply, fwd: row.fwd ? true : nil,
-                        media: syncMedia, al: al)
+                        media: syncMedia, ttl: row.ttl, al: al)
         } else {
             msg = .init(id: row.id, ts: Int(row.ts), kind: kind, text: text,
-                        reply: row.reply, fwd: row.fwd ? true : nil)
+                        reply: row.reply, fwd: row.fwd ? true : nil, ttl: row.ttl)
         }
         await syncToSelf(.msg(peer: row.peer, msg: msg))
     }

@@ -27,6 +27,9 @@ public final class Net: Sendable {
 
     let session: URLSession
 
+    /// The refusals of this device (the web’s `signedRefusals`).
+    public let refusals = RefusalCounter()
+
     public init(origin: URL, sessionConfiguration: URLSessionConfiguration = .default) {
         self.origin = origin
         let config = sessionConfiguration
@@ -121,6 +124,14 @@ public final class Net: Sendable {
         let got = Date().millisSinceEpoch
         DeviceClock.noteAnswer(date: answer.2, cha7Now: answer.3, status: answer.1,
                                sent: sent, got: got)
+        // A 401 for a request this device signed: the server does not take
+        // this device’s signature (a clock that is off). Five in a row and
+        // the app stops asking by itself (the web’s `signedRefusals`).
+        if answer.1 == 401 {
+            refusals.refused(now: got)
+        } else if answer.1 != 0 {
+            refusals.accepted()
+        }
         return (answer.0, answer.1)
     }
 }
@@ -173,6 +184,11 @@ extension Net {
     }
 
     public func keyLookup(to: String, me: Identity, cert: String) async -> KeyLookup {
+        // A lookup the app makes by itself: while the server keeps refusing
+        // this device, it does not go out (the web’s `gated` requests).
+        guard refusals.mayTry(now: DeviceClock.now()) else {
+            return .error(SendError("The server keeps refusing this device. cha7 tries again by itself later.", retry: true))
+        }
         let ts = Int64(DeviceClock.now())
         let sig = me.signature(for: Signing.rkeyGetBytes(inbox: to, from: me.publicKeyB64, ts: ts)).base64URL
         let req = ApiRequest.keyLookup(to: to, from: me.publicKeyB64, ts: ts, sig: sig, cert: cert)

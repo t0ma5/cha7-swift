@@ -36,6 +36,10 @@ struct Cha7App: App {
                     RootView()
                 }
             }
+                // The text size changes every font in the app, and a font is
+                // read when a view is drawn: the whole window is drawn again
+                // when the size changes, so every size is the new one.
+                .id(model.textSize)
                 // The two things the browser knew by itself: which chat is on
                 // screen and whether the app is in front (the lifecycle), and
                 // where the account's own screen is (⌘,).
@@ -53,7 +57,14 @@ struct Cha7App: App {
                 .environmentObject(model)
                 // Dark, always: the web has no light appearance to fall back to.
                 .preferredColorScheme(.dark)
-                .task { await model.start() }
+                .task {
+                    await model.start()
+                    // The connection log: it is written from here on, so the
+                    // devices screen can show it (the web's `diag.ts`).
+                    await model.startConnectionLog()
+                    // The switcher’s cover: this device’s own choice.
+                    SwitcherState.shared.load()
+                }
                 .sheet(isPresented: $addingContact) {
                     AddContactView()
                         .environmentObject(model)
@@ -82,8 +93,16 @@ struct RootView: View {
 
     var body: some View {
         GeometryReader { geo in
-            split
-                .environment(\.cha7WindowWidth, geo.size.width)
+            ZStack {
+                split
+                    .environment(\.cha7WindowWidth, geo.size.width)
+                // The cover of the app switcher: while cha7 is in the
+                // background, the system keeps no picture of its chats.
+                if SwitcherState.shared.covered {
+                    AppCover()
+                        .transition(.opacity)
+                }
+            }
         }
     }
 

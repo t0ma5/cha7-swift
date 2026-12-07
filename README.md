@@ -146,7 +146,7 @@ bytes.
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 19 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. The codec follows the upstream's new payloads (the disappearing messages, the albums, the shared contacts and places, the pinned message) and the vectors prove them byte for byte. Out: the screens that draw them |
-| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. The safety number is in too: the sixty digits, the QR code, the camera that reads the other person's code and the mark with its tick next to the name. And the clock: a device whose clock is off signs with the server's time instead of its own. Out: groups, the mic button, starred, the profile photo's screen |
+| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. The safety number is in too: the sixty digits, the QR code, the camera that reads the other person's code and the mark with its tick next to the name. And the clock: a device whose clock is off signs with the server's time instead of its own. Out: groups, calls, Nearby, starred |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done: the notifications, the badge and the backup file (with its scrypt) are in, and the seed of the account lives in the Keychain (the system's login keychain, unlocked with it, never on another Mac) instead of in a line of the app's own folder |
 | 5 | P2P chat and voice calls, WebRTC through SPM | not started: it needs a dependency, and the calls are the one thing the browser had for free |
 
@@ -611,33 +611,47 @@ The chat 1:1 is nearly there. This is what is left, in the order that gives
 the most for the least, with the web's own file to read for each one. Every
 row says what the native already has and what it does not.
 
-| What | In the web | In the native | How much |
-|---|---|---|---|
-| Profile photo | `components/Avatar.svelte`, `shared/src/avatar.ts`, `lib/photoedit.ts` | the `avatar` payload is understood, checked and kept on the chat's row; no way to pick, send or show one | a screen, the sending, and the avatar in the list and the bubbles |
-| Voice notes | `lib/recorder.ts`, `lib/voicerec.svelte.ts`, `lib/voicedraft.ts`, the `wave` of the media payload (48 bars) | nothing: no mic, no permission, no recording | the recorder, the wave, the player |
-| Disappearing messages | `lib/expire.ts`, the timer in the chat panel (`ChatView.svelte:2741`) | the payload and the `ttl` are stored and honoured; there is no screen to set the timer, and no default for new chats | a small screen |
-| Export a chat | `lib/export.ts`, the two buttons in the chat panel | nothing | small (`.txt` and `.json`) |
-| The account's devices | `components/Devices.svelte` | only "this device" (`AppModel+Settings.swift`) | small: a list and "forget this one" |
-| Text size | `lib/textsize.ts`, the setting in the home page | nothing (the sizes are `Theme.swift`'s) | small: a scale |
-| The QR of my contact link | `components/LinkCard.svelte` | the link as text and a Copy button (`SettingsView.swift`) | small: `Cha7QR` is already there |
-| Delete my account | the home page (the server ends the membership) | only "forget this device" | medium |
-| Edit a photo before sending | `lib/photoedit.ts`, `components/PhotoEditor.svelte` | nothing | medium |
-| Auto-download of files | the setting in the home page | every file comes down at once | small |
-| Send a location | the `loc` payload | the payload is understood; there is no way to send one | small |
-| Push notifications | `lib/push.ts` (the service worker) | local notifications only: the app has to be running | large: APNs and a server that pushes |
-| Groups | `lib/groups.ts`, `components/NewGroup.svelte` | the rules are in (`Groups.swift`); the state is not stored and there are no screens | large: the schema (v3), the planner, the screens |
-| Calls | `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte` | the `gcall` payload is understood and dropped; the `p2p` one too | large: WebRTC is a dependency (SPM) |
-| Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | nothing | large |
+The full list, item by item, with the size of each one, is
+**[TODO.md](TODO.md)** — the working checklist, ordered from small to large.
 
-Two debts that are not features:
+| What | In the web | In the native |
+|---|---|---|
+| Profile photo | `components/Avatar.svelte`, `shared/src/avatar.ts` | done: the encoder, the sending to every accepted contact, the photo in Settings (`AvatarEncoder.swift`, `AppModel+Avatar.swift`) |
+| Voice notes | `lib/recorder.ts`, `lib/voicerec.svelte.ts` | done: the recorder, the wave of 48 bars (`Cha7Wave.swift`), the player and the draft (`VoiceRecorder.swift`, `VoicePlayerView.swift`) |
+| Disappearing messages | `lib/expire.ts` | done: the four choices per chat, the default for new chats, the sweep (`Expire.swift`, `AppModel+Timer.swift`) |
+| Export a chat | `lib/export.ts` | done: `.txt` and `.json` (`ChatExport.swift`, `AppModel+Export.swift`) |
+| The account’s devices | `components/Devices.svelte` | done: the list, the “forget”, the link with its code and QR (`AppModel+Devices.swift`, `DevicesView.swift`) |
+| Text size | `lib/textsize.ts` | done (`TextSize.swift`) |
+| The QR of my contact link | `components/LinkCard.svelte` | done (`Cha7QR` in `SettingsView.swift`) |
+| Delete my account | the home page | done (`AppModel+DeleteAccount.swift`) |
+| Edit a photo before sending | `lib/photoedit.ts`, `components/PhotoEditor.svelte` | done (`PhotoEdit.swift`, `Pixelate.swift`, `PhotoDraw.swift`, `PhotoEditorView.swift`) |
+| Auto-download of files | the setting in the home page | done (`cha7AutoDownload` and the three choices) |
+| Send a location | the `loc` payload | done (`AppModel+Place.swift`) |
+| Share a contact card | the `loc` payload | done (`ShareContactSheet.swift`) |
+| Archive a chat | `lib/chatfilter.ts` | done (the `archived` column, the menu item, the “Archived” entry) |
+| A date picker in the chat | the “Calendar” tool | done (`AppModel+DateJump.swift`) |
+| The connection log | `lib/diag.ts` | done (`AppModel+Diag.swift`) |
+| Hide cha7 in the app switcher | `lib/cover.ts` | done (`AppModel+Switcher.swift`) |
+| A gallery of one chat | `components/MediaGallery.svelte` | done (`AppModel+Gallery.swift`, `ChatGalleryView.swift`) |
+| Import WhatsApp / Telegram | `lib/importer.ts` | done (`Importer.swift`, `ImportView.swift`) |
+| Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |
+| Groups | `lib/groups.ts`, `components/NewGroup.svelte` | the rules are in (`Groups.swift`); the state is not stored and there are no screens |
+| Calls | `lib/call.svelte.ts`, `lib/rtc.ts` | the `p2p` and `gcall` payloads are understood and dropped; the media needs WebRTC (a dependency through SPM) |
+| Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | nothing |
 
-- The settings screen promises that the message text, the photos, the names and
-  the account key are encrypted at rest; the local SQLite is plain text. Either
-  the text changes (an hour) or the database is encrypted like the web's (a
-  job of its own).
-- The refusal counter of the clock exists in the core (`Clock.swift`) but is
-  not wired into the app: the web stops asking a server that keeps refusing
-  this device for a quarter of an hour, and the native does not.
+The two debts are settled:
+
+- The settings screen used to promise that the message text, the photos, the names
+  and the account key are encrypted at rest; the local SQLite is plain text. The
+  text now says what is true: the window is covered while the lock is on, and
+  the messages on the Mac are not encrypted yet. Encrypting the local database
+  like the web’s is still a job of its own.
+- The refusal counter of the clock is wired into the app (`Cha7Core/Refusals.swift`):
+  after five 401s in a row the requests the app makes by itself (the key lookups)
+  wait a quarter of an hour, and a person coming back to the app makes it try at
+  once.
+
+The handover note for the next team is **[HANDOVER.md](HANDOVER.md)**.
 
 ## Not here yet
 
@@ -649,8 +663,8 @@ ladder), the settings, and the lifecycle that tells the planner whether anyone
 is looking. A file goes out too: the attach button, the pending panel with its
 caption, the upload of the chunks and THEN the message that announces them.
 
-What it still cannot do is record a voice note (the mic button needs a
-permission prompt and a recorder). `starred` has no screen, and
+What it still cannot do is the group chats, the calls and Nearby (the three
+large ones of `TODO.md`). `starred` has no screen, and
 `Store.starMessage` has no test.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
@@ -718,16 +732,15 @@ have yet:
 - **Nearby.** The web's newest: a P2P chat with no server at all, set up by
   two QR codes on the same network (the QR decoder, the compact SDP and the
   sealing with the two account keys).
-- **The voice note's waveform.** The web's media payload now carries `wave`
-  (48 bars, one character each): the native records nothing yet and would
-  ignore it.
+- **The voice note’s waveform.** It is in: the web’s media payload carries `wave`
+  (48 bars, one character each), the native records a note and sends it with its
+  own wave (`Cha7Wave.swift`).
 - **The share target.** The web can be a target to share a photo into; on a
   Mac that is a share extension, not a web page.
-- **The profile photo.** The payload and its check are in (the `avatar` payload
-  is understood, checked and kept on the chat's row), but there is no way to
-  pick, send or show a photo yet. And only a contact's photo is kept: this app
-  has no chat with itself, so the photo another of my own devices changed is
-  dropped.
+- **The profile photo.** It is in: the photo is picked, cropped in a square,
+  encoded and sent to every accepted contact (`AvatarEncoder.swift`,
+  `AppModel+Avatar.swift`). Only a contact’s photo is kept: this app has no chat
+  with itself, so the photo another of my own devices changed is dropped.
 
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are

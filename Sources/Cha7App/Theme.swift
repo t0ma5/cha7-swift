@@ -75,50 +75,83 @@ enum Cha7Font {
     }
 }
 
+// MARK: - The text size
+
+/// The factor every size of the app is multiplied by: the web's
+/// `--text-scale` (app.css:94-99), which is 1 by default, 0.9 for "Small" and
+/// 1.15 for "Large".
+///
+/// It is a global because the fonts are: every size the app draws asks
+/// `Cha7Type` for it, and the type scale is read where the font is made —
+/// the same place the web reads it, the root element's own font size.
+final class Cha7TextScaleBox: @unchecked Sendable {
+    /// The factor in force. Written on the main thread (the window's), read
+    /// from wherever a font is made — so it needs its own lock.
+    private var factor: CGFloat = 1
+    private let lock = NSLock()
+
+    /// The factor in force now.
+    var current: CGFloat {
+        lock.lock()
+        defer { lock.unlock() }
+        return factor
+    }
+
+    /// Sets it: the whole app is drawn at this size from now on.
+    func set(_ value: CGFloat) {
+        lock.lock()
+        factor = value
+        lock.unlock()
+    }
+}
+
+/// The one box of the text size, and the only thing that holds it.
+let cha7TextScale = Cha7TextScaleBox()
+
 // MARK: - Type
 
 /// The type scale, at the web's sizes.
 enum Cha7Type {
     /// h1 — 1.75rem (28), 700.
-    static let title = font(28, .bold)
+    nonisolated(unsafe) static var title = font(28, .bold)
     /// h2 — 1rem (16), 650 (semibold on macOS).
-    static let heading = font(16, .semibold)
+    nonisolated(unsafe) static var heading = font(16, .semibold)
     /// The body — 1rem (16).
-    static let body = font(16, .regular)
+    nonisolated(unsafe) static var body = font(16, .regular)
     /// The body one step heavier: a label that has to be read.
-    static let bodyMedium = font(16, .medium)
+    nonisolated(unsafe) static var bodyMedium = font(16, .medium)
     /// A button's label — .92rem (14.7), 600.
-    static let button = font(14.7, .semibold)
+    nonisolated(unsafe) static var button = font(14.7, .semibold)
     /// Small text — .85rem (13.6).
-    static let small = font(13.6, .regular)
+    nonisolated(unsafe) static var small = font(13.6, .regular)
     /// Small text, one step heavier.
-    static let smallMedium = font(13.6, .medium)
+    nonisolated(unsafe) static var smallMedium = font(13.6, .medium)
     /// A note — .8rem (12.8).
-    static let note = font(12.8, .regular)
+    nonisolated(unsafe) static var note = font(12.8, .regular)
     /// A tag — .68rem (10.9), 600.
-    static let tag = font(10.9, .semibold)
+    nonisolated(unsafe) static var tag = font(10.9, .semibold)
     /// The state written in a square of an album's grid — .68rem (10.9).
-    static let tileState = font(10.9, .regular)
+    nonisolated(unsafe) static var tileState = font(10.9, .regular)
     /// The brand line — 1.2rem (19.2), 750 (bold is the nearest weight).
-    static let brand = font(19.2, .bold)
+    nonisolated(unsafe) static var brand = font(19.2, .bold)
     /// A row's preview — .9rem (14.4).
-    static let last = font(14.4, .regular)
+    nonisolated(unsafe) static var last = font(14.4, .regular)
     /// A row's time — .75rem (12).
-    static let time = font(12, .regular)
+    nonisolated(unsafe) static var time = font(12, .regular)
     /// A row's badge — .75rem (12), 700.
-    static let badge = font(12, .bold)
+    nonisolated(unsafe) static var badge = font(12, .bold)
     /// A section's name — .72rem (11.52), 600.
-    static let section = font(11.52, .semibold)
+    nonisolated(unsafe) static var section = font(11.52, .semibold)
     /// A count next to a tab — .72rem (11.52), 700.
-    static let count = font(11.52, .bold)
+    nonisolated(unsafe) static var count = font(11.52, .bold)
     /// An avatar's letter — 1.05rem (16.8), 700.
-    static let avatar = font(16.8, .bold)
+    nonisolated(unsafe) static var avatar = font(16.8, .bold)
     /// A card's title (the settings legend) — .72rem (11.52), 700.
-    static let cardTitle = font(11.52, .bold)
+    nonisolated(unsafe) static var cardTitle = font(11.52, .bold)
     /// A small title — .9rem (14.4).
-    static let smallTitle = font(14.4, .regular)
+    nonisolated(unsafe) static var smallTitle = font(14.4, .regular)
     /// A bubble's text: the body size, the web's 1.45 line height.
-    static let bubble = font(16, .regular)
+    nonisolated(unsafe) static var bubble = font(16, .regular)
     /// A clock or a counter: the same size, with figures that do not dance.
     static func digits(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         font(size, weight).monospacedDigit()
@@ -126,9 +159,12 @@ enum Cha7Type {
 
     /// The font of a size, or the system's when Inter is not registered.
     private static func font(_ size: CGFloat, _ weight: Font.Weight) -> Font {
+        // The size the web would draw at this scale: the root font size is
+        // 16 px times the scale, and every rem follows it.
+        let scaled = size * cha7TextScale.current
         return Cha7Font.available
-            ? .custom(Cha7Font.family, size: size).weight(weight)
-            : .system(size: size, weight: weight)
+            ? .custom(Cha7Font.family, size: scaled).weight(weight)
+            : .system(size: scaled, weight: weight)
     }
 }
 
@@ -203,7 +239,7 @@ enum Cha7Metrics {
     static let bubblePaddingH: CGFloat = 10
     /// The body's line height: the web's `line-height: 1.45` on 16 px
     /// (the extra space between two lines is 0.45 of the size).
-    static let lineSpacing: CGFloat = 7.2
+    nonisolated(unsafe) static var lineSpacing: CGFloat { 7.2 * cha7TextScale.current }
     /// The chat log's left and right margin.
     static let inset: CGFloat = 12
     /// A field's height (the web's `min-height: 40px`).

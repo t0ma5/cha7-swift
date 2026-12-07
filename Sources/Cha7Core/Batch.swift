@@ -388,8 +388,12 @@ public final class BatchPlanner {
         // No receipts to people you haven't accepted: they don't learn you're
         // active.
         let arrived = min(item.at, ctx.now)
-        let msg = try build(item: item, payload: payload, arrived: arrived,
-                            viewing: viewing && accepted, accepted: accepted)
+        guard let msg = try build(item: item, payload: payload, arrived: arrived,
+                                  viewing: viewing && accepted, accepted: accepted) else {
+            // A disappearing message that arrived after its time: nothing is
+            // stored or shown (the web's `late`).
+            return
+        }
         c.lastTs = max(c.lastTs, arrived)
         c.lastText = BatchPlanner.cut120(messagePreview(msg))
         c.lastOut = false
@@ -416,24 +420,33 @@ public final class BatchPlanner {
 
     /// The row a message becomes.
     private func build(item: Incoming, payload: Payload, arrived: Double,
-                       viewing: Bool, accepted: Bool) throws -> Message {
+                       viewing: Bool, accepted: Bool) throws -> Message? {
         switch payload {
         case .text(let p):
+            // A disappearing message counts from when it was sent. One that is
+            // past its time already (it waited too long on the way) is never
+            // shown (the web's `late`).
+            let exp = Cha7Expire.expiry(sent: item.ts, ttl: p.ttl, now: ctx.now)
+            if let exp, exp <= ctx.now { return nil }
             return Message(peer: item.from, id: item.id, out: false, ts: arrived, sts: item.ts,
                            rcv: ctx.now, status: viewing ? .seen : .received, type: "text",
                            kind: .text, text: p.text, reply: try quote(peer: item.from, p.reply),
                            once: p.once == true ? OnceInfo(st: .closed, k: .text) : nil,
-                           fwd: p.fwd == true)
+                           fwd: p.fwd == true,
+                           ttl: p.ttl, exp: exp)
         case .media(let p):
             let kind = MessageKind(rawValue: p.kind.rawValue)
             let once = p.once == true
                 ? OnceInfo(st: .closed, k: OnceInfo.kind(of: kind ?? .text, fname: p.fname))
                 : nil
+            let exp = Cha7Expire.expiry(sent: item.ts, ttl: p.ttl, now: ctx.now)
+            if let exp, exp <= ctx.now { return nil }
             return Message(peer: item.from, id: item.id, out: false, ts: arrived, sts: item.ts,
                            rcv: ctx.now, status: viewing ? .seen : .received, type: "media",
                            kind: kind, text: p.caption ?? "", media: MediaMeta(p),
                            reply: try quote(peer: item.from, p.reply), once: once,
-                           fwd: p.fwd == true)
+                           fwd: p.fwd == true,
+                           ttl: p.ttl, exp: exp)
         default:
             throw BatchError.notAMessage
         }
@@ -664,6 +677,13 @@ public final class BatchPlanner {
             set.append(("pinned", .bool(pin)))
             set.append(("archived", .bool(arch)))
             try chatState(peer: peer, set: set)
+            // And the chat's own row, which is where the list reads the
+            // pin and the archive from (the web keeps both on the contact).
+            if var c = try contact(peer) {
+                c.pinned = pin
+                c.archived = arch
+                try save(c)
+            }
         case .unread(let peer):
             // This chat was marked unread (a dot in the chat list until it is
             // opened again).

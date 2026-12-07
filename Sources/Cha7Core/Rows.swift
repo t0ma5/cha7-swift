@@ -133,6 +133,8 @@ public struct MediaMeta: Sendable, Equatable {
     /// A file's name (cleaned); a label for an audio file. Its absence is what
     /// makes an audio message a recorded voice note.
     public var fname: String?
+    /// A recorded voice note's waveform (48 bars, the web's `wave`).
+    public var wave: String?
 
     /// The decrypted file is on this device.
     public var have: Bool
@@ -146,11 +148,13 @@ public struct MediaMeta: Sendable, Equatable {
 
     public init(id: String, key: String, nb: String, n: Int, size: Int, at: String? = nil, src: String? = nil,
                 kind: MediaKind, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil,
-                thumb: String? = nil, fname: String? = nil, have: Bool = false, uploaded: Bool? = nil,
+                thumb: String? = nil, fname: String? = nil, wave: String? = nil,
+                have: Bool = false, uploaded: Bool? = nil,
                 error: String? = nil, asked: Double? = nil) {
         self.id = id; self.key = key; self.nb = nb; self.n = n; self.size = size; self.at = at; self.src = src
         self.kind = kind; self.mime = mime; self.w = w; self.h = h; self.dur = dur
-        self.thumb = thumb; self.fname = fname; self.have = have; self.uploaded = uploaded
+        self.thumb = thumb; self.fname = fname; self.wave = wave
+        self.have = have; self.uploaded = uploaded
         self.error = error; self.asked = asked
     }
 
@@ -159,7 +163,7 @@ public struct MediaMeta: Sendable, Equatable {
     public init(_ p: Payload.MediaPayload, have: Bool = false) {
         self.init(id: p.blob.id, key: p.blob.key, nb: p.blob.nb, n: p.blob.n, size: p.blob.size,
                   at: p.blob.at, src: p.blob.src, kind: p.kind, mime: p.mime, w: p.w, h: p.h, dur: p.dur,
-                  thumb: p.thumb, fname: p.fname, have: have)
+                  thumb: p.thumb, fname: p.fname, wave: p.wave, have: have)
     }
 
     /// The same fields as a blob, for the code that fetches chunks and does not
@@ -185,6 +189,7 @@ public struct MediaMeta: Sendable, Equatable {
         if let dur { kv.append(("dur", .number(dur))) }
         if let thumb { kv.append(("thumb", .string(thumb))) }
         if let fname { kv.append(("fname", .string(fname))) }
+        if let wave { kv.append(("wave", .string(wave))) }
         if uploaded == true { kv.append(("uploaded", .bool(true))) }
         if let error { kv.append(("error", .string(error))) }
         if let asked { kv.append(("asked", .number(asked))) }
@@ -203,6 +208,7 @@ public struct MediaMeta: Sendable, Equatable {
             id: id, key: key, nb: nb, n: Int(n), size: Int(size), at: v["at"]?.stringValue, src: v["src"]?.stringValue,
             kind: kind, mime: mime, w: v["w"]?.numberValue, h: v["h"]?.numberValue,
             dur: v["dur"]?.numberValue, thumb: v["thumb"]?.stringValue, fname: v["fname"]?.stringValue,
+            wave: v["wave"]?.stringValue,
             have: v["have"]?.boolValue ?? false, uploaded: v["uploaded"]?.boolValue,
             error: v["error"]?.stringValue, asked: v["asked"]?.numberValue
         )
@@ -303,16 +309,34 @@ public struct Message: Sendable, Equatable {
     public var reactMe: String?
     public var reactThem: String?
 
+    /// A disappearing message: the timer it was sent under, in seconds. nil
+    /// when the message does not disappear (the web's `ttl`).
+    public var ttl: Int?
+    /// A disappearing message: when this device deletes it (the row and its
+    /// file). nil when the message does not disappear (the web's `exp`).
+    public var exp: Double?
+
+    /// A shared contact: the key and the name that came with it (the web's
+    /// `card`). The row has no text: the card IS the message.
+    public var card: Payload.CardInfo?
+    /// A shared place: where the sender's device said it was (the web's
+    /// `loc`). The row has no text either.
+    public var loc: Payload.LocInfo?
+
     public init(peer: String, id: String, out: Bool, sender: String? = nil, ts: Double, sts: Double? = nil,
                 rcv: Double? = nil, status: MessageStatus, type: String? = nil, kind: MessageKind? = nil,
                 text: String = "", media: MediaMeta? = nil, reply: Quote? = nil, once: OnceInfo? = nil,
                 edited: Double? = nil, deleted: Bool = false, starred: Bool = false, fwd: Bool = false,
-                reactMe: String? = nil, reactThem: String? = nil) {
+                reactMe: String? = nil, reactThem: String? = nil,
+                ttl: Int? = nil, exp: Double? = nil,
+                card: Payload.CardInfo? = nil, loc: Payload.LocInfo? = nil) {
         self.peer = peer; self.id = id; self.out = out; self.sender = sender; self.ts = ts
         self.sts = sts; self.rcv = rcv; self.status = status; self.type = type; self.kind = kind
         self.text = text; self.media = media; self.reply = reply; self.once = once; self.edited = edited
         self.deleted = deleted; self.starred = starred; self.fwd = fwd
         self.reactMe = reactMe; self.reactThem = reactThem
+        self.ttl = ttl; self.exp = exp
+        self.card = card; self.loc = loc
     }
 
     /// Is this a line a chat window draws? Rows the app keeps for other reasons
@@ -352,18 +376,26 @@ public struct Contact: Sendable, Equatable {
     public var pinned: Bool
     public var muted: Bool
     /// I compared this contact's safety number with them, in person or on a
-    /// call, and the numbers were the same (the web's §verified§).
+    /// call, and the numbers were the same (the web's `verified`).
     ///
     /// It is kept on my devices only: the contact and the server never learn
     /// of it, and it travels to my other devices as a sync frame.
     public var verified: Bool
+    /// The chat is archived: out of the list, behind its "Archived" entry
+    /// (the web's `archived`).
+    ///
+    /// It stays there when a new message comes, and it travels to my other
+    /// devices as a sync frame, like the pin.
+    public var archived: Bool
 
     public init(pub: String, name: String, alias: String = "", status: ContactStatus, added: Double,
                 lastTs: Double = 0, lastText: String = "", lastOut: Bool = false, unread: Int = 0,
-                pinned: Bool = false, muted: Bool = false, verified: Bool = false) {
+                pinned: Bool = false, muted: Bool = false, verified: Bool = false,
+                archived: Bool = false) {
         self.pub = pub; self.name = name; self.alias = alias; self.status = status; self.added = added
         self.lastTs = lastTs; self.lastText = lastText; self.lastOut = lastOut; self.unread = unread
         self.pinned = pinned; self.muted = muted; self.verified = verified
+        self.archived = archived
     }
 
     /// `blankContact` (batch.ts:77): a chat that starts because a stranger

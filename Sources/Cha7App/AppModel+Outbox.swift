@@ -329,13 +329,19 @@ extension AppModel {
             return nil            // not a bubble: nothing to send
         case .some(.text):
             return .text(.init(text: row.text, name: myName, reply: row.reply,
-                               fwd: row.fwd ? true : nil, once: once))
+                               fwd: row.fwd ? true : nil, once: once,
+                               ttl: row.ttl))
         case let .some(kind):
             guard let media = row.media, let asMedia = MediaKind(rawValue: kind.rawValue) else { return nil }
             return .media(.init(kind: asMedia, name: myName, blob: media.blob, mime: media.mime,
                                 w: media.w, h: media.h, dur: media.dur, thumb: media.thumb,
-                                fname: media.fname, caption: row.text.isEmpty ? nil : row.text,
-                                reply: row.reply, fwd: row.fwd ? true : nil, once: once, al: albumId(for: row)))
+                                fname: media.fname,
+                                caption: row.text.isEmpty ? nil : row.text,
+                                reply: row.reply, fwd: row.fwd ? true : nil, once: once,
+                                ttl: row.ttl, al: albumId(for: row),
+                                // A view-once message carries no waveform (the
+                                // web's rule, and the parser's).
+                                wave: once == nil ? media.wave : nil))
         }
     }
 }
