@@ -22,6 +22,9 @@ struct Cha7App: App {
         // exists, because a window that was born light keeps its light title
         // bar and its light materials.
         NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        // The paste of the composer: the one method where every paste of
+        // the system ends, listened to from the start (Pasteboard.swift).
+        Pasteboard.install()
     }
 
     var body: some Scene {

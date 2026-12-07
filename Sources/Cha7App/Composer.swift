@@ -40,6 +40,13 @@ struct ComposerView: View {
     /// The box has the cursor. Opening a chat puts it there, the way the web
     /// client focuses the textarea — and it is what makes Return ours.
     @FocusState private var focused: Bool
+    /// The caption box has the cursor. It is a box of its own, and it is
+    /// pasted as the `input` of the web: one line, no Markdown that does
+    /// not fit in it.
+    @FocusState private var captionFocused: Bool
+    /// Who owns the paste of this composer: a composer that goes away does
+    /// not take the paste of the one that came in its place.
+    @State private var pasteOwner = UUID()
     /// The key watcher, and its reason for existing: see `handle(_:)`.
     @State private var returnWatcher: Any?
 
@@ -199,6 +206,7 @@ struct ComposerView: View {
         .padding(.vertical, Cha7Metrics.gap)
         .onAppear {
             focused = true
+            registerPaste()
             watchReturn()
             // The rows that were already waiting when this run started.
             Task { await model.resumeOutbox() }
@@ -209,7 +217,16 @@ struct ComposerView: View {
             await model.loadDraft(for: peer)
             ownDraft = model.draft(for: peer)
         }
-        .onDisappear { stopWatchingReturn() }
+        .onDisappear {
+            stopWatchingReturn()
+            // The paste of this box goes with it: the next composer takes
+            // the paste when it says which of its boxes has the focus.
+            Pasteboard.release(pasteOwner)
+        }
+        // The paste follows the focus: the message box and the caption are
+        // pasted differently (the web's `onPaste` and `pasteClean`).
+        .onChange(of: focused) { _, _ in registerPaste() }
+        .onChange(of: captionFocused) { _, _ in registerPaste() }
         // The photo being edited before it goes (the web's editor).
         .sheet(item: $photoInEdit) { item in
             PhotoEditorView(source: item.data,
@@ -588,50 +605,103 @@ struct ComposerView: View {
         panel.prompt = "Attach"
         panel.begin { response in
             guard response == .OK, !panel.urls.isEmpty else { return }
-            let urls = panel.urls
-            attachment.preparing = true
-            Task {
-                defer { attachment.preparing = false }
-                // One file picked: the single-file path, unchanged.
-                if urls.count == 1, let url = urls.first {
-                    do {
-                        let prepared = try await model.prepareMedia(from: url)
-                        attachment.album = []
-                        attachment.media = prepared
-                        attachment.caption = ""
-                        focused = true
-                    } catch {
-                        model.errorText = (error as? MediaSendError)?.message
-                            ?? "That file cannot be sent."
-                    }
-                    return
-                }
-                // Several picked: only photos pass through.
-                var photos: [AppModel.PreparedMedia] = []
-                for url in urls {
-                    guard let prepared = try? await model.prepareMedia(from: url),
-                          prepared.kind == .image else { continue }
-                    photos.append(prepared)
-                }
-                if photos.count > Cha7Protocol.maxAlbum {
-                    model.errorText = "Only the first \(Cha7Protocol.maxAlbum) photos were taken."
-                    photos.removeLast(photos.count - Cha7Protocol.maxAlbum)
-                }
-                if photos.count >= 2 {
-                    attachment.media = nil
-                    attachment.album = photos
-                    attachment.caption = ""
-                    focused = true
-                } else if photos.count == 1 {
+            attach(urls: panel.urls)
+        }
+    }
+
+    /// The files go to the box: the ones picked, or the ones pasted.
+    ///
+    /// One file is the single-file path; several are an album, and only the
+    /// photos of them (the web's `takeFiles`).
+    private func attach(urls: [URL]) {
+        guard !words.blocked else { return }
+        attachment.preparing = true
+        Task {
+            defer { attachment.preparing = false }
+            // One file: the single-file path, unchanged.
+            if urls.count == 1, let url = urls.first {
+                do {
+                    let prepared = try await model.prepareMedia(from: url)
                     attachment.album = []
-                    attachment.media = photos[0]
+                    attachment.media = prepared
                     attachment.caption = ""
-                    focused = true
-                } else {
-                    model.errorText = "Can't use those files."
+                    captionFocused = true
+                } catch {
+                    model.errorText = (error as? MediaSendError)?.message
+                        ?? "That file cannot be sent."
                 }
+                return
+            }
+            // Several: only photos pass through.
+            var photos: [AppModel.PreparedMedia] = []
+            for url in urls {
+                guard let prepared = try? await model.prepareMedia(from: url),
+                      prepared.kind == .image else { continue }
+                photos.append(prepared)
+            }
+            if photos.count > Cha7Protocol.maxAlbum {
+                model.errorText = "Only the first \(Cha7Protocol.maxAlbum) photos were taken."
+                photos.removeLast(photos.count - Cha7Protocol.maxAlbum)
+            }
+            if photos.count >= 2 {
+                attachment.media = nil
+                attachment.album = photos
+                attachment.caption = ""
+                captionFocused = true
+            } else if photos.count == 1 {
+                attachment.album = []
+                attachment.media = photos[0]
+                attachment.caption = ""
+                captionFocused = true
+            } else {
+                model.errorText = "Can't use those files."
             }
         }
+    }
+
+    /// A picture pasted from the clipboard goes where a picked picture goes.
+    ///
+    /// The bytes are written to a file first, because that is what the
+    /// preparation reads: the picture of the clipboard has no name, and the
+    /// photos of the protocol travel without one.
+    private func attachImage(_ data: Data, _ ext: String) {
+        Task {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("cha7-paste-\(UUID().uuidString).\(ext)")
+            do {
+                try data.write(to: url)
+                defer { try? FileManager.default.removeItem(at: url) }
+                let prepared = try await model.prepareMedia(from: url)
+                attachment.album = []
+                attachment.media = prepared
+                attachment.caption = ""
+                captionFocused = true
+            } catch {
+                model.errorText = (error as? MediaSendError)?.message
+                    ?? "That picture cannot be sent."
+            }
+        }
+    }
+
+    /// The paste of this box: the web's `onPaste`, in the composer.
+    ///
+    /// The composer says which of its boxes has the focus, and the paste
+    /// follows the web's rules: the message box takes the Markdown of a
+    /// copied page and the files of the clipboard; the caption takes only
+    /// what fits in one line.
+    private func registerPaste() {
+        if captionFocused {
+            Pasteboard.take(.caption, owner: pasteOwner, files: attachFiles, image: attachImage)
+        } else if focused {
+            Pasteboard.take(.message, owner: pasteOwner, files: attachFiles, image: attachImage)
+        } else {
+            Pasteboard.release(pasteOwner)
+        }
+    }
+
+    /// The files of a paste go where the picked files go.
+    private func attachFiles(_ urls: [URL]) {
+        attach(urls: urls)
     }
 
     /// The pick goes, with its caption.
@@ -722,7 +792,7 @@ struct ComposerView: View {
             TextField("Add a caption", text: $attachment.caption)
                 .textFieldStyle(.plain)
                 .onSubmit(sendPending)
-                .focused($focused)
+                .focused($captionFocused)
                 .tint(Cha7Palette.accent)
                 .font(Cha7Type.body)
                 .foregroundStyle(Cha7Palette.text)

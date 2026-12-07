@@ -1,0 +1,527 @@
+[
+  {
+    "html" : "<p>Hola <strong>mundo<\/strong> y <em>mas<\/em>.<\/p>",
+    "md" : "Hola **mundo** y *mas*.",
+    "name" : "negrita y cursiva"
+  },
+  {
+    "html" : "<b style=\"font-weight:normal;\" id=\"docs-internal-guid-x\"><p dir=\"ltr\"><span style=\"font-weight:700;\">Titulo<\/span><span> normal<\/span><\/p><\/b>",
+    "md" : null,
+    "name" : "documento de Google"
+  },
+  {
+    "html" : "<ul><li>uno<\/li><li>dos<\/li><li>tres<\/li><\/ul>",
+    "md" : "- uno\n- dos\n- tres",
+    "name" : "lista de vinetas"
+  },
+  {
+    "html" : "<ol><li>uno<\/li><li>dos<\/li><\/ol>",
+    "md" : "1. uno\n2. dos",
+    "name" : "lista numerada"
+  },
+  {
+    "html" : "<ol start=\"3\"><li>tres<\/li><li>cuatro<\/li><\/ol>",
+    "md" : "3. tres\n4. cuatro",
+    "name" : "lista numerada que empieza en 3"
+  },
+  {
+    "html" : "<ul><li>uno<ul><li>dentro<\/li><\/ul><\/li><li>dos<\/li><\/ul>",
+    "md" : "- uno\n  - dentro\n- dos",
+    "name" : "lista anidada"
+  },
+  {
+    "html" : "<p>uno<\/p><p>dos<\/p>",
+    "md" : null,
+    "name" : "parrafos sueltos"
+  },
+  {
+    "html" : "<p>texto plano sin nada<\/p>",
+    "md" : null,
+    "name" : "texto sin formato"
+  },
+  {
+    "html" : "",
+    "md" : null,
+    "name" : "sin nada de html"
+  },
+  {
+    "html" : "<p>usa <code>npm install<\/code> ahora<\/p>",
+    "md" : "usa `npm install` ahora",
+    "name" : "código en linea"
+  },
+  {
+    "html" : "<pre><code class=\"language-swift\">let x = 1\nprint(x)<\/code><\/pre>",
+    "md" : "```swift\nlet x = 1\nprint(x)\n```",
+    "name" : "bloque de código"
+  },
+  {
+    "html" : "<pre style=\"background:#f5f5f5\"><code>linea 1\nlinea 2<\/code><\/pre>",
+    "md" : "```\nlinea 1\nlinea 2\n```",
+    "name" : "bloque de código con estilo"
+  },
+  {
+    "html" : "<p><a href=\"https:\/\/ejemplo.example\/pagina\">el enlace<\/a><\/p>",
+    "md" : "[el enlace](https:\/\/ejemplo.example\/pagina)",
+    "name" : "enlace"
+  },
+  {
+    "html" : "<a href=\"mailto:ana@example.com\">Ana<\/a>",
+    "md" : "[Ana](mailto:ana@example.com)",
+    "name" : "enlace con mailto"
+  },
+  {
+    "html" : "<a href=\"https:\/\/ejemplo.example\/\">https:\/\/ejemplo.example\/<\/a>",
+    "md" : "https:\/\/ejemplo.example\/",
+    "name" : "enlace cuyo texto es la direccion"
+  },
+  {
+    "html" : "<h1>Uno<\/h1><h2>Dos<\/h2><h3>Tres<\/h3>",
+    "md" : "# Uno\n\n## Dos\n\n### Tres",
+    "name" : "encabezados"
+  },
+  {
+    "html" : "<blockquote><p>citado<\/p><\/blockquote>",
+    "md" : "> citado",
+    "name" : "cita"
+  },
+  {
+    "html" : "<table><thead><tr><th>Nombre<\/th><th>Edad<\/th><\/tr><\/thead><tbody><tr><td>Ana<\/td><td>31<\/td><\/tr><tr><td>Beto<\/td><td>28<\/td><\/tr><\/tbody><\/table>",
+    "md" : "| Nombre | Edad |\n| --- | --- |\n| Ana | 31 |\n| Beto | 28 |",
+    "name" : "tabla"
+  },
+  {
+    "html" : "<table><tr><th style=\"text-align:center\">Centro<\/th><th style=\"text-align:right\">Derecha<\/th><\/tr><tr><td>a<\/td><td>b<\/td><\/tr><\/table>",
+    "md" : "| Centro | Derecha |\n| :-: | --: |\n| a | b |",
+    "name" : "tabla con alineacion"
+  },
+  {
+    "html" : "<p>uno<br>dos<\/p>",
+    "md" : null,
+    "name" : "salto de linea"
+  },
+  {
+    "html" : "<p><del>fuera<\/del> <s>tambien<\/s> <strike>y esto<\/strike><\/p>",
+    "md" : "~~fuera~~ ~~tambien~~ ~~y esto~~",
+    "name" : "tachado"
+  },
+  {
+    "html" : "<ul><li><input type=\"checkbox\" checked>hecho<\/li><li><input type=\"checkbox\">pendiente<\/li><\/ul>",
+    "md" : "- [x] hecho\n- [ ] pendiente",
+    "name" : "casilla de tarea"
+  },
+  {
+    "html" : "<p><img src=\"x.png\" alt=\"un dibujo\"><\/p>",
+    "md" : null,
+    "name" : "imagen con alt"
+  },
+  {
+    "html" : "<p>Tom &amp; Ana &lt;3 &quot;comillas&quot; &nbsp;fin<\/p>",
+    "md" : null,
+    "name" : "entidades"
+  },
+  {
+    "html" : "<p>&#65;&#x42;<\/p>",
+    "md" : null,
+    "name" : "entidad numerica"
+  },
+  {
+    "html" : "<style>.a{color:red}<\/style><script>var x = 1 < 2;<\/script><p>visible<\/p>",
+    "md" : null,
+    "name" : "script y estilo"
+  },
+  {
+    "html" : "<div><p>uno<\/p><p>dos<\/p><\/div>",
+    "md" : null,
+    "name" : "div con parrafos"
+  },
+  {
+    "html" : "<b style=\"font-weight:normal\"><p>uno<\/p><p>dos<\/p><\/b>",
+    "md" : null,
+    "name" : "contenedor de google con parrafos"
+  },
+  {
+    "html" : "<html><head><title>Titulo<\/title><style>x{}<\/style><\/head><body><p>el cuerpo<\/p><\/body><\/html>",
+    "md" : null,
+    "name" : "html con head y body"
+  },
+  {
+    "html" : "<p><strong>a<\/strong><strong>b<\/strong><\/p>",
+    "md" : "**a****b**",
+    "name" : "varios strong juntos"
+  },
+  {
+    "html" : "<p><strong><em>las dos<\/em><\/strong><\/p>",
+    "md" : "***las dos***",
+    "name" : "cursiva dentro de negrita"
+  },
+  {
+    "html" : "<p><strong>negrita <strong>mas negrita<\/strong><\/strong><\/p>",
+    "md" : "**negrita mas negrita**",
+    "name" : "negrita dentro de negrita"
+  },
+  {
+    "html" : "<p><strong> con espacio <\/strong><\/p>",
+    "md" : "**con espacio**",
+    "name" : "espacios alrededor de las marcas"
+  },
+  {
+    "html" : "<p>sin cerrar <strong>negrita",
+    "md" : "sin cerrar **negrita**",
+    "name" : "html mal cerrado"
+  },
+  {
+    "html" : "<p>antes<\/p><hr><p>despues<\/p>",
+    "md" : "antes\n\n---\n\ndespues",
+    "name" : "hr"
+  },
+  {
+    "html" : "<p>ver https:\/\/ejemplo.example\/x y https:\/\/otro.example<\/p>",
+    "md" : null,
+    "name" : "url suelta en el texto"
+  },
+  {
+    "html" : "<pre><code>a\n\nb<\/code><\/pre>",
+    "md" : "```\na\n\nb\n```",
+    "name" : "pre con varios bloques"
+  },
+  {
+    "html" : "<p><em> cursiva <\/em><\/p>",
+    "md" : "*cursiva*",
+    "name" : "em con espacios"
+  },
+  {
+    "html" : "<p class=\"MsoNormal\" style=\"margin:0cm\"><span lang=\"EN-GB\">Hola <b>que<\/b> <i>tal<\/i><\/span><\/p>",
+    "md" : "Hola **que** *tal*",
+    "name" : "word con estilos"
+  },
+  {
+    "html" : "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><p dir=\"ltr\"><span style=\"font-weight:700;\">Titulo<\/span><\/p><ul><li dir=\"ltr\" style=\"list-style-type:disc;\"><span style=\"font-weight:400;\">uno<\/span><\/li><\/ul><\/b>",
+    "md" : "Titulo\n\n- uno",
+    "name" : "google docs con estilos"
+  },
+  {
+    "html" : "<ul><li><p>uno<\/p><p>dos<\/p><\/li><li>tres<\/li><\/ul>",
+    "md" : "- uno\n\n  dos\n- tres",
+    "name" : "lista con parrafo dentro"
+  },
+  {
+    "html" : "<ol><li><strong>Titulo<\/strong><br>texto<\/li><\/ol>",
+    "md" : "1. **Titulo**\n   texto",
+    "name" : "lista con subtitulo"
+  },
+  {
+    "html" : "<blockquote><ul><li>uno<\/li><\/ul><\/blockquote>",
+    "md" : "> - uno",
+    "name" : "cita con lista"
+  },
+  {
+    "html" : "<table><tr><td>a<\/td><td><\/td><td>c<\/td><\/tr><\/table>",
+    "md" : "| a |  | c |\n| --- | --- | --- |",
+    "name" : "tabla con celdas vacias"
+  },
+  {
+    "html" : "<table><tr><td rowspan=\"2\">a<\/td><td>b<\/td><\/tr><tr><td>c<\/td><\/tr><\/table>",
+    "md" : "| a | b |\n| --- | --- |\n| c |  |",
+    "name" : "tabla con rowspan"
+  },
+  {
+    "html" : "<div><table><tr><th>h<\/th><\/tr><tr><td>v<\/td><\/tr><\/table><\/div>",
+    "md" : "| h |\n| --- |\n| v |",
+    "name" : "tabla dentro de div"
+  },
+  {
+    "html" : "<pre>texto plano\nsegunda linea<\/pre>",
+    "md" : "```\ntexto plano\nsegunda linea\n```",
+    "name" : "pre sin code"
+  },
+  {
+    "html" : "<pre><code>let a = \"ñ\"\n\/\/ acento<\/code><\/pre>",
+    "md" : "```\nlet a = \"ñ\"\n\/\/ acento\n```",
+    "name" : "code con acentos"
+  },
+  {
+    "html" : "<p><code>a ` b<\/code><\/p>",
+    "md" : "``a ` b``",
+    "name" : "code con backticks"
+  },
+  {
+    "html" : "<pre><code>```\nno<\/code><\/pre>",
+    "md" : "````\n```\nno\n````",
+    "name" : "pre con backticks"
+  },
+  {
+    "html" : "<a href=\"https:\/\/ejemplo.example\/a(b)\">texto<\/a>",
+    "md" : "[texto](https:\/\/ejemplo.example\/a%28b%29)",
+    "name" : "enlace con parentesis"
+  },
+  {
+    "html" : "<a href=\"https:\/\/ejemplo.example\/a b\">texto<\/a>",
+    "md" : "[texto](https:\/\/ejemplo.example\/a%20b)",
+    "name" : "enlace con espacios"
+  },
+  {
+    "html" : "<a href=\"\/relativo\">texto<\/a>",
+    "md" : null,
+    "name" : "enlace relativo"
+  },
+  {
+    "html" : "<a href=\"javascript:alert(1)\">malo<\/a>",
+    "md" : null,
+    "name" : "enlace javascript"
+  },
+  {
+    "html" : "<a href=\"https:\/\/x.example\">[corchetes]<\/a>",
+    "md" : "[\\[corchetes\\]](https:\/\/x.example)",
+    "name" : "enlace con corchetes"
+  },
+  {
+    "html" : "<p><strong>uno<br>dos<\/strong><\/p>",
+    "md" : "**uno**\n**dos**",
+    "name" : "negrita con salto de linea"
+  },
+  {
+    "html" : "<p><strong>a<\/strong> texto <strong>b<\/strong><\/p>",
+    "md" : "**a** texto **b**",
+    "name" : "dos bloques strong en la misma linea"
+  },
+  {
+    "html" : "<ul><li>uno<\/li><span>fuera<\/span><\/ul>",
+    "md" : "- uno",
+    "name" : "ul con li que no es li"
+  },
+  {
+    "html" : "<ol start=\"10\"><li>diez<\/li><\/ol>",
+    "md" : "10. diez",
+    "name" : "ol con start"
+  },
+  {
+    "html" : "<h1>Titulo <strong>grande<\/strong><\/h1>",
+    "md" : "# Titulo grande",
+    "name" : "h1 con strong dentro"
+  },
+  {
+    "html" : "<div><span>uno<\/span> <span>dos<\/span><\/div>",
+    "md" : null,
+    "name" : "div con span dentro"
+  },
+  {
+    "html" : "<span style=\"font-weight:700\">esto si es negrita?<\/span>",
+    "md" : null,
+    "name" : "span con estilo de fuente"
+  },
+  {
+    "html" : "<b style=\"font-weight:normal\">no es negrita<\/b>",
+    "md" : null,
+    "name" : "b con font-weight normal"
+  },
+  {
+    "html" : "<strong style=\"font-weight:normal\">si es negrita<\/strong>",
+    "md" : "si es negrita",
+    "name" : "strong con font-weight normal"
+  },
+  {
+    "html" : "<p>1 &lt; 2 &amp;&amp; 3 &gt; 2<\/p>",
+    "md" : null,
+    "name" : "texto con html escapado"
+  },
+  {
+    "html" : "<p>uno&nbsp;dos<\/p>",
+    "md" : null,
+    "name" : "nbsp en medio"
+  },
+  {
+    "html" : "<p><input type=\"text\" value=\"x\"><\/p>",
+    "md" : null,
+    "name" : "input de texto"
+  },
+  {
+    "html" : "<p>linea uno<br><br>linea tres<\/p>",
+    "md" : null,
+    "name" : "varias lineas de texto"
+  },
+  {
+    "html" : "<div>a<hr>b<\/div>",
+    "md" : "a\n\n---\n\nb",
+    "name" : "hr dentro de div"
+  },
+  {
+    "html" : "<figure><img src=\"a.png\" alt=\"\"><figcaption>pie<\/figcaption><\/figure>",
+    "md" : null,
+    "name" : "figure con figcaption"
+  },
+  {
+    "html" : "<details><summary>mas<\/summary><p>oculto<\/p><\/details>",
+    "md" : null,
+    "name" : "details con summary"
+  },
+  {
+    "html" : "<ul><li>texto<ul><li>sub<\/li><\/ul><\/li><\/ul>",
+    "md" : "- texto\n  - sub",
+    "name" : "ul dentro de li con texto"
+  },
+  {
+    "html" : "<ul><li>a<ol><li>b<\/li><\/ol><\/li><\/ul>",
+    "md" : "- a\n  1. b",
+    "name" : "ol dentro de ul"
+  },
+  {
+    "html" : "<center>centrado<\/center>",
+    "md" : null,
+    "name" : "center"
+  },
+  {
+    "html" : "<font color=\"red\">rojo<\/font>",
+    "md" : null,
+    "name" : "font tag"
+  },
+  {
+    "html" : "<meta charset=\"utf-8\"><link rel=\"stylesheet\" href=\"a.css\"><p>texto<\/p>",
+    "md" : null,
+    "name" : "meta y link"
+  },
+  {
+    "html" : "<textarea>no se pega<\/textarea><p>si<\/p>",
+    "md" : null,
+    "name" : "textarea"
+  },
+  {
+    "html" : "<button>no<\/button><p>si<\/p>",
+    "md" : null,
+    "name" : "button"
+  },
+  {
+    "html" : "<svg><circle\/><\/svg><p>si<\/p>",
+    "md" : null,
+    "name" : "svg"
+  },
+  {
+    "html" : "<mark>resaltado<\/mark> <ruby>漢<rt>kan<\/rt><\/ruby>",
+    "md" : null,
+    "name" : "mark y ruby"
+  },
+  {
+    "html" : "<p>H<sub>2<\/sub>O x<sup>2<\/sup><\/p>",
+    "md" : null,
+    "name" : "sub y sup"
+  },
+  {
+    "html" : "<table><thead><tr><th>h<\/th><\/tr><\/thead><tbody><tr><td>b<\/td><\/tr><\/tbody><tfoot><tr><td>f<\/td><\/tr><\/tfoot><\/table>",
+    "md" : "| h |\n| --- |\n| b |\n| f |",
+    "name" : "tabla con thead y tfoot"
+  },
+  {
+    "html" : "<p>one<\/p><p>two<\/p><p><strong>x<\/strong><\/p>",
+    "md" : "one\n\ntwo\n\n**x**",
+    "name" : "parrafos con formato dentro"
+  },
+  {
+    "html" : "<p>one<\/p><p>two<\/p><p><em>x<\/em><\/p>",
+    "md" : "one\n\ntwo\n\n*x*",
+    "name" : "parrafos con cursiva"
+  },
+  {
+    "html" : "<p>  one   two  <\/p><p><strong>s<\/strong><\/p>",
+    "md" : "one two\n\n**s**",
+    "name" : "espacios con formato"
+  },
+  {
+    "html" : "<style>.a{}<\/style><script>var x = 1 < 2;<\/script><p><strong>yes<\/strong><\/p>",
+    "md" : "**yes**",
+    "name" : "script y estilo con formato"
+  },
+  {
+    "html" : "<p>one<br>two<\/p><p><strong>s<\/strong><\/p>",
+    "md" : "one\ntwo\n\n**s**",
+    "name" : "salto de linea con formato"
+  },
+  {
+    "html" : "<p><img src=\"x.png\" alt=\"un dibujo\"><strong>s<\/strong><\/p>",
+    "md" : "un dibujo**s**",
+    "name" : "imagen con alt y formato"
+  },
+  {
+    "html" : "<p>Tom &amp; Ana &lt;3 &#65; <strong>s<\/strong><\/p>",
+    "md" : "Tom & Ana <3 A **s**",
+    "name" : "entidades con formato"
+  },
+  {
+    "html" : "<p><a href=\"\/relativo\">text<\/a> <strong>s<\/strong><\/p>",
+    "md" : "text **s**",
+    "name" : "enlace relativo con formato"
+  },
+  {
+    "html" : "<p><strong style=\"font-weight:normal\">si<\/strong><\/p>",
+    "md" : "si",
+    "name" : "strong con font-weight normal y texto"
+  },
+  {
+    "html" : "<h1>One<\/h1><h2>Two<\/h2>",
+    "md" : "# One\n\n## Two",
+    "name" : "dos encabezados"
+  },
+  {
+    "html" : "<p><code>a ` b<\/code> <strong>s<\/strong><\/p>",
+    "md" : "``a ` b`` **s**",
+    "name" : "codigo con backtick y texto"
+  },
+  {
+    "html" : "<p>Tom &amp Ana &lt3 <strong>s<\/strong><\/p>",
+    "md" : "Tom & Ana <3 **s**",
+    "name" : "entidad sin punto y coma"
+  },
+  {
+    "html" : "<p>&#65&#66 <strong>s<\/strong><\/p>",
+    "md" : "AB **s**",
+    "name" : "entidad numerica sin punto y coma"
+  },
+  {
+    "html" : "<p>uno<p>dos<\/p><\/p><p><strong>s<\/strong><\/p>",
+    "md" : "uno\n\ndos\n\n**s**",
+    "name" : "p dentro de p"
+  },
+  {
+    "html" : "<table><tr><td>a<tr><td>b<\/table><p><strong>s<\/strong><\/p>",
+    "md" : "| a |\n| --- |\n| b |\n\n**s**",
+    "name" : "tabla mal formada"
+  },
+  {
+    "html" : "<td>a<\/td><td>b<\/td><p><strong>s<\/strong><\/p>",
+    "md" : "ab\n\n**s**",
+    "name" : "tabla con fila suelta"
+  },
+  {
+    "html" : "<ul><li>uno<li>dos<p><strong>s<\/strong><\/p>",
+    "md" : "- uno\n- dos\n\n  **s**",
+    "name" : "ul sin cerrar"
+  },
+  {
+    "html" : "<p>uno<strong>dos<p><strong>s<\/strong><\/p>",
+    "md" : "uno**dos**\n\n**s**",
+    "name" : "etiqueta sin cerrar"
+  },
+  {
+    "html" : "<p>uno<!-- un comentario -->dos<strong>s<\/strong><\/p>",
+    "md" : "unodos**s**",
+    "name" : "comentario en medio"
+  },
+  {
+    "html" : "<p class=algo><strong>s<\/strong><\/p>",
+    "md" : "**s**",
+    "name" : "atributo sin comillas"
+  },
+  {
+    "html" : "<p class='algo'><strong>s<\/strong><\/p>",
+    "md" : "**s**",
+    "name" : "atributo con comilla simple"
+  },
+  {
+    "html" : "<!DOCTYPE html><html><body><p>uno<strong>s<\/strong><\/p><\/body><\/html>",
+    "md" : "uno**s**",
+    "name" : "html con doctype"
+  },
+  {
+    "html" : "<p>uno&nbsp;<strong>s<\/strong><\/p>",
+    "md" : "uno **s**",
+    "name" : "nbsp al final de la linea"
+  }
+]

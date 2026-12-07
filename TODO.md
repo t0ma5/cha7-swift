@@ -191,12 +191,23 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     drawings means carrying a set of SVG paths (Font Awesome is CC BY 4.0)
     and drawing them, and this app has no third-party dependency.
 
-- [ ] **The paste that keeps the formatting.** — NOT DONE.
+- [x] **The paste that keeps the formatting.** — DONE.
   - Web: `lib/paste.ts`: the text copied from a web page is pasted as
-    Markdown, so its bold and its lists stay in the message.
-  - Native: the composer pastes the plain text. The port needs a reader for
-    the HTML of the clipboard (`NSPasteboard`'s `public.html`) and the web's
-    rules (`paste.ts`), which are a pure tree-to-Markdown conversion.
+    Markdown, so its bold and its lists stay in the message. And
+    `ChatView.svelte`'s `onPaste`: a file or a picture on the clipboard goes
+    out as an attachment.
+  - Native: `Cha7Core/Paste.swift` (the web's rules) and
+    `Cha7Core/HTMLTree.swift` (the reader of the HTML of the clipboard, with
+    no dependencies), the rule of the box in `Paste.pasteText`, and
+    `Cha7App/Pasteboard.swift`, which listens to the one method where every
+    paste of the system ends (`NSTextView.paste:`) while the composer has
+    the focus. The box of the web is a textarea, so it always takes plain
+    words; here the text view would paste the rich text of the clipboard, and
+    the words are put in by hand.
+  - Checked: `scripts/paste-parity` runs the web's own `paste.ts` inside a
+    WebKit (with the browser's DOMParser) and compares it with this port,
+    case by case, over 105 vectors; `scripts/paste-field` runs the app's own
+    code against real text views, the editor of a one-line field included.
 
 - [ ] **The swipe on a bubble.** — THE MENU COVERS IT.
   - Web: `lib/swipe.ts`: a horizontal drag on a bubble offers reply, edit

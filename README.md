@@ -49,6 +49,8 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Lock.swift` | The app lock: the signed lock request, the unlock token, the panic PIN. `
 | `Sources/Cha7Core/Unlink.swift` | Forgetting a device: the signed statement that says this device of the account is gone. `
 | `Sources/Cha7Core/LinkClean.swift` | The links of a message as they are shown: without https://, http://, www. and a lone end slash. `
+| `Sources/Cha7Core/Paste.swift` | The paste that keeps the formatting: the HTML of the clipboard read as Markdown, the rules of the web's `lib/paste.ts` (the marks, the lists, the tables, the code fences) and the rule of the box (`pasteText`: the Markdown when there is any formatting, the links without their trackers, the plain words otherwise). |
+| `Sources/Cha7Core/HTMLTree.swift` | The reader of the HTML of the clipboard, with no dependencies: the tags, the attributes, the void and the raw tags, the closing that is left out, and the entities (the ones with a semicolon and the ones without). |
 | `Sources/Cha7Core/Usage.swift` | "Usage today" for the admin: the GraphQL queries, reading the answers, the thresholds, TURN, the Pages projects and what the inboxes hold (shared/src/usage.ts). `
 | `Sources/Cha7Core/Clock.swift` | The device clock and the correction that makes it agree with the server's: the estimate (how far off, learned from the answers the app gets anyway), the refusal counter, the pace, and `DeviceClock` — the clock everything is signed with. The port of `shared/src/clock.ts` and of the app's half of `web/src/lib/clock.ts`. |
 | `Sources/Cha7Core/Safety.swift` | The safety number: the sixty digits that two people compare out loud (SHA-512 over the two account keys, twelve groups of five), the text the QR code carries (`cha7-safety-v1:` plus the sixty digits) and what a scanned code says about my own number (the web's `safety.ts` and `safetyqr.ts`). The two keys are ordered by their base64url TEXT, the way the browser sorts, not by their bytes. |
@@ -83,6 +85,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/MediaStore.swift` | The files on disk: one file per blob, named by the blob's id, in the app's own folder (`~/Library/Application Support/cha7/media`). The bytes are the file the user sees — the web client keeps them in an IndexedDB store; here they are a file, and the row's `have` column says whether it is here. `MediaFile` seals and opens the chunks, with the file's id, the chunk's index and the file's count as associated data, so a chunk cannot be moved to another file or another position. |
 | `Sources/Cha7Core/ContactLink.swift` | The link that carries a contact: `#c=<pub>.<b64url(name)>`, the fragment of a URL that two people paste to each other (`shared/src/membership.ts`). It also carries an invitation, a device link and a bootstrap secret. The key is canonicalised: base64url has more than one spelling for the same bytes and only one of them names an inbox. |
 | `Sources/Cha7App/AddContactView.swift` | Adding a contact from a pasted link: the same field and the same words as the web client's `AddContact.svelte`. |
+| `Sources/Cha7App/Pasteboard.swift` | The paste of the composer: it listens to the one method where every paste of the system ends (`NSTextView.paste:`), and only while the composer has the focus. The words of the web's `onPaste`: a file or a picture on the clipboard goes out as an attachment, and the text copied from a page goes in as Markdown. |
 | `Sources/Cha7App/AppModel+Media.swift` | The files, both ways: the download (the chunks come down, are opened and written) and the upload (the file is read, its facts are taken, it is sealed and put to the recipient's inbox, and the message that announces it goes out AFTER). The preparation of a file — what it is, its size, its preview — is off the main thread, because a forty-megapixel picture is a second of work. |
 | `Sources/Cha7App/AppModel+Clock.swift` | The app's half of the clock: the correction remembered from last time (the kv row "clockOffset"), the row saved again when it changes, and the notice that tells the person that their clock is off (the web's own words). |
 | `Sources/Cha7App/AppModel+safety.swift` | The safety number's half of the model: the sixty digits of a chat (my key and theirs), and the mark that says I compared them — the contact's row plus the sync frame to my other devices, and to nobody else. |
@@ -95,6 +98,7 @@ Two contracts, and they are not the same one:
 | `Tests/Cha7CoreTests/MediaStoreTests.swift` | The files on disk: a file comes back byte for byte, the chunks are the file, a chunk moved to another position does not open, a chunk of another file does not open, and "which files are missing" is a query over the `have` column (the web client walks every message it has in memory to answer it). |
 | `Tests/Cha7CoreTests/ContactLinkTests.swift` | The contact link, against the web client's own vectors: what it writes, what it reads, and what it refuses (a name is cleaned, not refused; a hand-edited key still names a real inbox). |
 | `Tests/Cha7CoreTests/AvatarTests.swift` | The profile photo: the bytes (a still WebP, a JPEG, what is refused) and the payload that carries them. `
+| `Tests/Cha7CoreTests/PasteTests.swift` | The paste: the 105 vectors that are the web's own answers (frozen in `PasteVectors.json`) and the rule of the box (`pasteText`). |
 | `Tests/Cha7CoreTests/ClockTests.swift` | The clock: the server's time is read from the headers, a right clock is not corrected, one odd answer changes nothing, a new value needs two that agree, a refusal with the time counts at once, the counter gives up after five and waits a quarter of an hour, and the pace lets a forced reconnect through at most once every thirty seconds. The port of the web's own `scripts/clock-test.ts`, case for case. |
 | `Tests/Cha7CoreTests/SafetyTests.swift` | The safety number: the digits are the browser's (the `safety` section of the vectors file), the same from both sides, the code carries them, a scanned code says the same thing the browser says, and the mark lives on the contact's row and travels from my other devices. |
 | `Tests/Cha7CoreTests/AccountTests.swift` | The account: a new one leaves no seed in the database, the seed of an old install moves out of its row, a lost key throws instead of making another account, and a seed found in either place is the account. |
@@ -118,6 +122,20 @@ Two contracts, and they are not the same one:
 ```bash
 npm run vectors        # in the repository root: writes macos/Vectors/vectors.json
 cd macos && swift test # 337 tests, every byte-exactness one driven by that file
+```
+
+The paste has two checks of its own:
+
+```bash
+# the parity of the rules: the web's own paste.ts, in a WebKit, against this port
+cd macos && swiftc -o .build-c/paste-parity Sources/Cha7Core/Paste.swift \
+  Sources/Cha7Core/HTMLTree.swift scripts/paste-parity/main.swift && .build-c/paste-parity
+
+# the paste of the app, with the app's own code, over real text views
+cd macos && swiftc -swift-version 6 -o .build-c/paste-field \
+  -I .build-c/out/Products/Debug -L .build-c/out/Products/Debug -lCha7Core -lsqlite3 \
+  -Xcc -fmodule-map-file=Sources/CSQLite/module.modulemap -I Sources/CSQLite \
+  Sources/Cha7App/Pasteboard.swift scripts/paste-field/main.swift && .build-c/paste-field
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -634,6 +652,7 @@ The full list, item by item, with the size of each one, is
 | Hide cha7 in the app switcher | `lib/cover.ts` | done (`AppModel+Switcher.swift`) |
 | A gallery of one chat | `components/MediaGallery.svelte` | done (`AppModel+Gallery.swift`, `ChatGalleryView.swift`) |
 | Import WhatsApp / Telegram | `lib/importer.ts` | done (`Importer.swift`, `ImportView.swift`) |
+| The paste that keeps the formatting | `lib/paste.ts`, `ChatView.svelte`'s `onPaste` | done: the HTML of the clipboard read as Markdown, the links without their trackers, the files and the pictures on their way as attachments, and the plain words when there is no formatting to keep (`Paste.swift`, `HTMLTree.swift`, `Pasteboard.swift`) |
 | The text of the chat | `lib/text.ts`, `lib/markdown.ts` | done: a link to a known site is drawn as its label (`YouTube · video`), a long link is cut in the middle, a message of one emoji is drawn large and without a bubble, and the white space nobody meant is left out (`TextLinks.swift`, `TextEmoji.swift`, `Markdown.swift`) |
 | Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |
 | Groups | `lib/groups.ts`, `components/NewGroup.svelte` | done: the signed state, the planner (the state, the messages, the reactions, the receipts per member), the screens (creating a group, the panel of its members, the invitation with Join / Ignore) and the per-member ticks. The group calls (`gcall`) need WebRTC |

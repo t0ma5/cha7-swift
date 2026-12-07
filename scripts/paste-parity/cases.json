@@ -1,0 +1,422 @@
+[
+  {
+    "name": "negrita y cursiva",
+    "html": "<p>Hola <strong>mundo</strong> y <em>mas</em>.</p>"
+  },
+  {
+    "name": "documento de Google",
+    "html": "<b style=\"font-weight:normal;\" id=\"docs-internal-guid-x\"><p dir=\"ltr\"><span style=\"font-weight:700;\">Titulo</span><span> normal</span></p></b>"
+  },
+  {
+    "name": "lista de vinetas",
+    "html": "<ul><li>uno</li><li>dos</li><li>tres</li></ul>"
+  },
+  {
+    "name": "lista numerada",
+    "html": "<ol><li>uno</li><li>dos</li></ol>"
+  },
+  {
+    "name": "lista numerada que empieza en 3",
+    "html": "<ol start=\"3\"><li>tres</li><li>cuatro</li></ol>"
+  },
+  {
+    "name": "lista anidada",
+    "html": "<ul><li>uno<ul><li>dentro</li></ul></li><li>dos</li></ul>"
+  },
+  {
+    "name": "parrafos sueltos",
+    "html": "<p>uno</p><p>dos</p>"
+  },
+  {
+    "name": "texto sin formato",
+    "html": "<p>texto plano sin nada</p>"
+  },
+  {
+    "name": "sin nada de html",
+    "html": ""
+  },
+  {
+    "name": "código en linea",
+    "html": "<p>usa <code>npm install</code> ahora</p>"
+  },
+  {
+    "name": "bloque de código",
+    "html": "<pre><code class=\"language-swift\">let x = 1\nprint(x)</code></pre>"
+  },
+  {
+    "name": "bloque de código con estilo",
+    "html": "<pre style=\"background:#f5f5f5\"><code>linea 1\nlinea 2</code></pre>"
+  },
+  {
+    "name": "enlace",
+    "html": "<p><a href=\"https://ejemplo.example/pagina\">el enlace</a></p>"
+  },
+  {
+    "name": "enlace con mailto",
+    "html": "<a href=\"mailto:ana@example.com\">Ana</a>"
+  },
+  {
+    "name": "enlace cuyo texto es la direccion",
+    "html": "<a href=\"https://ejemplo.example/\">https://ejemplo.example/</a>"
+  },
+  {
+    "name": "encabezados",
+    "html": "<h1>Uno</h1><h2>Dos</h2><h3>Tres</h3>"
+  },
+  {
+    "name": "cita",
+    "html": "<blockquote><p>citado</p></blockquote>"
+  },
+  {
+    "name": "tabla",
+    "html": "<table><thead><tr><th>Nombre</th><th>Edad</th></tr></thead><tbody><tr><td>Ana</td><td>31</td></tr><tr><td>Beto</td><td>28</td></tr></tbody></table>"
+  },
+  {
+    "name": "tabla con alineacion",
+    "html": "<table><tr><th style=\"text-align:center\">Centro</th><th style=\"text-align:right\">Derecha</th></tr><tr><td>a</td><td>b</td></tr></table>"
+  },
+  {
+    "name": "salto de linea",
+    "html": "<p>uno<br>dos</p>"
+  },
+  {
+    "name": "tachado",
+    "html": "<p><del>fuera</del> <s>tambien</s> <strike>y esto</strike></p>"
+  },
+  {
+    "name": "casilla de tarea",
+    "html": "<ul><li><input type=\"checkbox\" checked>hecho</li><li><input type=\"checkbox\">pendiente</li></ul>"
+  },
+  {
+    "name": "imagen con alt",
+    "html": "<p><img src=\"x.png\" alt=\"un dibujo\"></p>"
+  },
+  {
+    "name": "entidades",
+    "html": "<p>Tom &amp; Ana &lt;3 &quot;comillas&quot; &nbsp;fin</p>"
+  },
+  {
+    "name": "entidad numerica",
+    "html": "<p>&#65;&#x42;</p>"
+  },
+  {
+    "name": "script y estilo",
+    "html": "<style>.a{color:red}</style><script>var x = 1 < 2;</script><p>visible</p>"
+  },
+  {
+    "name": "div con parrafos",
+    "html": "<div><p>uno</p><p>dos</p></div>"
+  },
+  {
+    "name": "contenedor de google con parrafos",
+    "html": "<b style=\"font-weight:normal\"><p>uno</p><p>dos</p></b>"
+  },
+  {
+    "name": "html con head y body",
+    "html": "<html><head><title>Titulo</title><style>x{}</style></head><body><p>el cuerpo</p></body></html>"
+  },
+  {
+    "name": "varios strong juntos",
+    "html": "<p><strong>a</strong><strong>b</strong></p>"
+  },
+  {
+    "name": "cursiva dentro de negrita",
+    "html": "<p><strong><em>las dos</em></strong></p>"
+  },
+  {
+    "name": "negrita dentro de negrita",
+    "html": "<p><strong>negrita <strong>mas negrita</strong></strong></p>"
+  },
+  {
+    "name": "espacios alrededor de las marcas",
+    "html": "<p><strong> con espacio </strong></p>"
+  },
+  {
+    "name": "html mal cerrado",
+    "html": "<p>sin cerrar <strong>negrita"
+  },
+  {
+    "name": "hr",
+    "html": "<p>antes</p><hr><p>despues</p>"
+  },
+  {
+    "name": "url suelta en el texto",
+    "html": "<p>ver https://ejemplo.example/x y https://otro.example</p>"
+  },
+  {
+    "name": "pre con varios bloques",
+    "html": "<pre><code>a\n\nb</code></pre>"
+  },
+  {
+    "name": "em con espacios",
+    "html": "<p><em> cursiva </em></p>"
+  },
+  {
+    "name": "word con estilos",
+    "html": "<p class=\"MsoNormal\" style=\"margin:0cm\"><span lang=\"EN-GB\">Hola <b>que</b> <i>tal</i></span></p>"
+  },
+  {
+    "name": "google docs con estilos",
+    "html": "<meta charset=\"utf-8\"><b style=\"font-weight:normal;\" id=\"docs-internal-guid-1\"><p dir=\"ltr\"><span style=\"font-weight:700;\">Titulo</span></p><ul><li dir=\"ltr\" style=\"list-style-type:disc;\"><span style=\"font-weight:400;\">uno</span></li></ul></b>"
+  },
+  {
+    "name": "lista con parrafo dentro",
+    "html": "<ul><li><p>uno</p><p>dos</p></li><li>tres</li></ul>"
+  },
+  {
+    "name": "lista con subtitulo",
+    "html": "<ol><li><strong>Titulo</strong><br>texto</li></ol>"
+  },
+  {
+    "name": "cita con lista",
+    "html": "<blockquote><ul><li>uno</li></ul></blockquote>"
+  },
+  {
+    "name": "tabla con celdas vacias",
+    "html": "<table><tr><td>a</td><td></td><td>c</td></tr></table>"
+  },
+  {
+    "name": "tabla con rowspan",
+    "html": "<table><tr><td rowspan=\"2\">a</td><td>b</td></tr><tr><td>c</td></tr></table>"
+  },
+  {
+    "name": "tabla dentro de div",
+    "html": "<div><table><tr><th>h</th></tr><tr><td>v</td></tr></table></div>"
+  },
+  {
+    "name": "pre sin code",
+    "html": "<pre>texto plano\nsegunda linea</pre>"
+  },
+  {
+    "name": "code con acentos",
+    "html": "<pre><code>let a = \"ñ\"\n// acento</code></pre>"
+  },
+  {
+    "name": "code con backticks",
+    "html": "<p><code>a ` b</code></p>"
+  },
+  {
+    "name": "pre con backticks",
+    "html": "<pre><code>```\nno</code></pre>"
+  },
+  {
+    "name": "enlace con parentesis",
+    "html": "<a href=\"https://ejemplo.example/a(b)\">texto</a>"
+  },
+  {
+    "name": "enlace con espacios",
+    "html": "<a href=\"https://ejemplo.example/a b\">texto</a>"
+  },
+  {
+    "name": "enlace relativo",
+    "html": "<a href=\"/relativo\">texto</a>"
+  },
+  {
+    "name": "enlace javascript",
+    "html": "<a href=\"javascript:alert(1)\">malo</a>"
+  },
+  {
+    "name": "enlace con corchetes",
+    "html": "<a href=\"https://x.example\">[corchetes]</a>"
+  },
+  {
+    "name": "negrita con salto de linea",
+    "html": "<p><strong>uno<br>dos</strong></p>"
+  },
+  {
+    "name": "dos bloques strong en la misma linea",
+    "html": "<p><strong>a</strong> texto <strong>b</strong></p>"
+  },
+  {
+    "name": "ul con li que no es li",
+    "html": "<ul><li>uno</li><span>fuera</span></ul>"
+  },
+  {
+    "name": "ol con start",
+    "html": "<ol start=\"10\"><li>diez</li></ol>"
+  },
+  {
+    "name": "h1 con strong dentro",
+    "html": "<h1>Titulo <strong>grande</strong></h1>"
+  },
+  {
+    "name": "div con span dentro",
+    "html": "<div><span>uno</span> <span>dos</span></div>"
+  },
+  {
+    "name": "span con estilo de fuente",
+    "html": "<span style=\"font-weight:700\">esto si es negrita?</span>"
+  },
+  {
+    "name": "b con font-weight normal",
+    "html": "<b style=\"font-weight:normal\">no es negrita</b>"
+  },
+  {
+    "name": "strong con font-weight normal",
+    "html": "<strong style=\"font-weight:normal\">si es negrita</strong>"
+  },
+  {
+    "name": "texto con html escapado",
+    "html": "<p>1 &lt; 2 &amp;&amp; 3 &gt; 2</p>"
+  },
+  {
+    "name": "nbsp en medio",
+    "html": "<p>uno&nbsp;dos</p>"
+  },
+  {
+    "name": "input de texto",
+    "html": "<p><input type=\"text\" value=\"x\"></p>"
+  },
+  {
+    "name": "varias lineas de texto",
+    "html": "<p>linea uno<br><br>linea tres</p>"
+  },
+  {
+    "name": "hr dentro de div",
+    "html": "<div>a<hr>b</div>"
+  },
+  {
+    "name": "figure con figcaption",
+    "html": "<figure><img src=\"a.png\" alt=\"\"><figcaption>pie</figcaption></figure>"
+  },
+  {
+    "name": "details con summary",
+    "html": "<details><summary>mas</summary><p>oculto</p></details>"
+  },
+  {
+    "name": "ul dentro de li con texto",
+    "html": "<ul><li>texto<ul><li>sub</li></ul></li></ul>"
+  },
+  {
+    "name": "ol dentro de ul",
+    "html": "<ul><li>a<ol><li>b</li></ol></li></ul>"
+  },
+  {
+    "name": "center",
+    "html": "<center>centrado</center>"
+  },
+  {
+    "name": "font tag",
+    "html": "<font color=\"red\">rojo</font>"
+  },
+  {
+    "name": "meta y link",
+    "html": "<meta charset=\"utf-8\"><link rel=\"stylesheet\" href=\"a.css\"><p>texto</p>"
+  },
+  {
+    "name": "textarea",
+    "html": "<textarea>no se pega</textarea><p>si</p>"
+  },
+  {
+    "name": "button",
+    "html": "<button>no</button><p>si</p>"
+  },
+  {
+    "name": "svg",
+    "html": "<svg><circle/></svg><p>si</p>"
+  },
+  {
+    "name": "mark y ruby",
+    "html": "<mark>resaltado</mark> <ruby>漢<rt>kan</rt></ruby>"
+  },
+  {
+    "name": "sub y sup",
+    "html": "<p>H<sub>2</sub>O x<sup>2</sup></p>"
+  },
+  {
+    "name": "tabla con thead y tfoot",
+    "html": "<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>b</td></tr></tbody><tfoot><tr><td>f</td></tr></tfoot></table>"
+  },
+  {
+    "name": "parrafos con formato dentro",
+    "html": "<p>one</p><p>two</p><p><strong>x</strong></p>"
+  },
+  {
+    "name": "parrafos con cursiva",
+    "html": "<p>one</p><p>two</p><p><em>x</em></p>"
+  },
+  {
+    "name": "espacios con formato",
+    "html": "<p>  one   two  </p><p><strong>s</strong></p>"
+  },
+  {
+    "name": "script y estilo con formato",
+    "html": "<style>.a{}</style><script>var x = 1 < 2;</script><p><strong>yes</strong></p>"
+  },
+  {
+    "name": "salto de linea con formato",
+    "html": "<p>one<br>two</p><p><strong>s</strong></p>"
+  },
+  {
+    "name": "imagen con alt y formato",
+    "html": "<p><img src=\"x.png\" alt=\"un dibujo\"><strong>s</strong></p>"
+  },
+  {
+    "name": "entidades con formato",
+    "html": "<p>Tom &amp; Ana &lt;3 &#65; <strong>s</strong></p>"
+  },
+  {
+    "name": "enlace relativo con formato",
+    "html": "<p><a href=\"/relativo\">text</a> <strong>s</strong></p>"
+  },
+  {
+    "name": "strong con font-weight normal y texto",
+    "html": "<p><strong style=\"font-weight:normal\">si</strong></p>"
+  },
+  {
+    "name": "dos encabezados",
+    "html": "<h1>One</h1><h2>Two</h2>"
+  },
+  {
+    "name": "codigo con backtick y texto",
+    "html": "<p><code>a ` b</code> <strong>s</strong></p>"
+  },
+  {
+    "name": "entidad sin punto y coma",
+    "html": "<p>Tom &amp Ana &lt3 <strong>s</strong></p>"
+  },
+  {
+    "name": "entidad numerica sin punto y coma",
+    "html": "<p>&#65&#66 <strong>s</strong></p>"
+  },
+  {
+    "name": "p dentro de p",
+    "html": "<p>uno<p>dos</p></p><p><strong>s</strong></p>"
+  },
+  {
+    "name": "tabla mal formada",
+    "html": "<table><tr><td>a<tr><td>b</table><p><strong>s</strong></p>"
+  },
+  {
+    "name": "tabla con fila suelta",
+    "html": "<td>a</td><td>b</td><p><strong>s</strong></p>"
+  },
+  {
+    "name": "ul sin cerrar",
+    "html": "<ul><li>uno<li>dos<p><strong>s</strong></p>"
+  },
+  {
+    "name": "etiqueta sin cerrar",
+    "html": "<p>uno<strong>dos<p><strong>s</strong></p>"
+  },
+  {
+    "name": "comentario en medio",
+    "html": "<p>uno<!-- un comentario -->dos<strong>s</strong></p>"
+  },
+  {
+    "name": "atributo sin comillas",
+    "html": "<p class=algo><strong>s</strong></p>"
+  },
+  {
+    "name": "atributo con comilla simple",
+    "html": "<p class='algo'><strong>s</strong></p>"
+  },
+  {
+    "name": "html con doctype",
+    "html": "<!DOCTYPE html><html><body><p>uno<strong>s</strong></p></body></html>"
+  },
+  {
+    "name": "nbsp al final de la linea",
+    "html": "<p>uno&nbsp;<strong>s</strong></p>"
+  }
+]
