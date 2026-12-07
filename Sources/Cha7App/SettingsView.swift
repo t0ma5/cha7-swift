@@ -426,6 +426,13 @@ struct SettingsView: View {
             }
             notes("Off: contacts see your messages as delivered, never as read, and you don't see when they read yours either. Kept on this device.",
                   nil)
+            row("Read receipts in groups") {
+                Cha7Switch(isOn: Binding(
+                    get: { model.readReceipts && model.groupReadReceipts },
+                    set: { model.groupReadReceipts = $0 }), disabled: !model.readReceipts)
+            }
+            notes("Off: group members see your messages as delivered, not as read, and you don't see when they read yours. Saves requests on the server. Kept on this device.",
+                  nil)
             row("Hide message previews in the chat list") {
                 Cha7Switch(isOn: $model.hidePreviews)
             }

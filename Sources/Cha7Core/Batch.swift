@@ -65,7 +65,9 @@ public struct BatchCtx: Sendable {
 /// What the planner decided outside the database, in the order it decided it.
 public enum BatchEffect: Sendable {
     /// A receipt to send back: the other side's message arrived, or was read.
-    case receipt(peer: String, kind: MessageStatus, id: String)
+    /// `g` is the group it belongs to, when it is a group's message: the
+    /// other side then knows which member's copy it speaks of.
+    case receipt(peer: String, kind: MessageStatus, id: String, g: String?)
     /// A pop-up: the app is in the background and something arrived.
     case notify(title: String, body: String, pub: String)
     /// Download this row's file (the row as it is at the end of the batch).
@@ -441,15 +443,30 @@ public final class BatchPlanner {
         let at = min(item.at, ctx.now)
         var old: GroupChat?
         if let known, let g = known.group {
-            old = GroupChat(contact: known, group: g)
+            old = GroupChat(contact: known, group: g, early: g.early, invite: g.invite,
+                            declined: g.declined, via: g.via)
+        }
+        // Out of it: nothing a state says is taken. A state that adds me
+        // again asks first (the web's `gstateOut`).
+        if let old, old.group.out != nil {
+            try groupStateOut(item, p, old, at)
+            return
         }
         let verdict = GroupFlow.judgeGroupState(have: old.map { GroupHeld($0) }, next: next,
                                                 via: p.via, me: ctx.me, from: item.from)
         guard case .accepted(let out) = verdict else { return }
-        // Into a group only by someone I accepted as a contact: otherwise
-        // anyone who knows my key could put me in a group and write to me
-        // around the message-request limits.
-        if old == nil, item.from != ctx.me, try contact(item.from)?.status != .accepted { return }
+        if old == nil, item.from != ctx.me {
+            // Into a group only by someone I accepted as a contact: otherwise
+            // anyone who knows my key could put me in a group and write to me
+            // around the message-request limits.
+            guard try contact(item.from)?.status == .accepted else { return }
+            // A group that already existed (not its first version): I am
+            // asked first. Only a group made with me in it is joined at once.
+            if next.ver > 1 {
+                try invite(item, p, known, at)
+                return
+            }
+        }
         let update = GroupFlow.applyState(old, next: next, me: ctx.me, now: at,
                                           out: out, names: p.names, pending: p.pending)
         try save(update.chat.contact)
@@ -461,6 +478,93 @@ public final class BatchPlanner {
             try Store.put(w, row)
         }
         try refreshLast(next.id)
+    }
+
+    /// A state for a group I am out of (I left, was removed, or was invited
+    /// and have not answered). The chat does not change: only the invitation
+    /// does.
+    ///
+    /// (the web's `gstateOut`.)
+    private func groupStateOut(_ item: Incoming, _ p: Payload.GroupStatePayload,
+                                _ old: GroupChat, _ at: Double) throws {
+        let me = ctx.me
+        // I cannot own a group I am out of.
+        if item.from == me { return }
+        let next = p.state
+        let inv = old.group.invite
+        func judge(_ have: GroupHeld) -> Bool {
+            if case .accepted = GroupFlow.judgeGroupState(have: have, next: next, via: p.via,
+                                                          me: me, from: item.from) { return true }
+            return false
+        }
+        let onInvite = inv.map {
+            judge(GroupHeld(owner: $0.state.owner, ver: $0.state.ver, members: $0.state.members))
+        } ?? false
+        if !next.members.contains(me) {
+            // The invitation is taken back.
+            if onInvite { try uninvite(old) }
+            return
+        }
+        // A row that is only an invitation holds nothing else: only that
+        // chain counts.
+        let onHeld = old.group.out != "invited"
+            && judge(GroupHeld(owner: old.group.owner, ver: old.group.ver,
+                               members: old.group.members, out: true))
+        if !onInvite && !onHeld { return }
+        // A state that is not newer than the one I ignored does not ask again.
+        if next.ver <= max(old.group.declined ?? 0, inv?.state.ver ?? 0) { return }
+        if try contact(item.from)?.status != .accepted { return }
+        try invite(item, p, old.contact, at)
+    }
+
+    /// Keeps a checked state that adds me as an invitation: on the group's row
+    /// if I was in it before, else on a new row that is nothing but the
+    /// invitation.
+    ///
+    /// (the web's `invite`.)
+    private func invite(_ item: Incoming, _ p: Payload.GroupStatePayload, _ c: Contact?, _ at: Double) throws {
+        let next = p.state
+        let invitation = GroupInvite(state: next, by: item.from, at: at,
+                                    names: p.names, pending: p.pending)
+        let back = c?.group != nil && c?.group?.out != "invited"
+        var row: Contact
+        if let c, let existing = c.group, back {
+            var g = existing
+            g.invite = invitation
+            row = c
+            row.group = g
+        } else {
+            var g = GroupInfo(id: next.id, name: next.name, members: next.members,
+                              owner: next.owner, ver: next.ver, sig: next.sig)
+            g.out = "invited"
+            g.invite = invitation
+            row = c ?? Contact(pub: next.id, name: next.name, status: .accepted, added: at)
+            row.name = next.name
+            row.group = g
+            row.lastTs = at
+        }
+        try save(row)
+    }
+
+    /// An invitation is gone (taken back, or ignored on another device of
+    /// mine). A row that was only the invitation goes with it.
+    ///
+    /// `declined`: the version that was ignored, so only a later one asks
+    /// again.
+    ///
+    /// (the web's `uninvite`.)
+    private func uninvite(_ old: GroupChat, declined: Int? = nil) throws {
+        if old.group.out == "invited" {
+            // The row was nothing but the invitation: it goes with it.
+            try w.run("DELETE FROM contacts WHERE pub = ?", [.text(old.contact.pub)])
+            return
+        }
+        var g = old.group
+        g.invite = nil
+        if let declined { g.declined = max(g.declined ?? 0, declined) }
+        var c = old.contact
+        c.group = g
+        try save(c)
     }
 
     /// I left the group: the chat stays, and it is read-only from now on.
@@ -486,11 +590,57 @@ public final class BatchPlanner {
     /// (`gjoin` in web/src/lib/batch.ts, `memberJoined` in groups.ts.)
     private func groupJoin(_ item: Incoming, _ p: Payload.GroupJoinPayload) throws {
         guard let chat = try groupChat(p.g) else { return }
-        guard try member(p.g, item.from) else { return }
+        let me = ctx.me
+        let at = min(item.at, ctx.now)
+        if item.from == me {
+            // Another device of mine tapped Join: the invitation this device
+            // holds is accepted here too.
+            guard let done = GroupFlow.acceptInvite(chat, me: me, now: at) else { return }
+            try save(done.chat.contact)
+            for line in done.lines {
+                let row = GroupFlow.sysRow(gid: p.g, ver: done.chat.contact.group?.ver ?? chat.group.ver,
+                                           tag: Groups.joinTag(me), line: line, ts: at)
+                try Store.put(w, row)
+            }
+            return
+        }
+        if chat.group.out != nil {
+            // Out of it: final. Only the waiting invitation learns that
+            // someone else who was added has said yes meanwhile: their yes
+            // went to everyone on the list once, me included.
+            guard let inv = chat.group.invite, let pending = inv.pending,
+                  pending.contains(item.from), inv.state.members.contains(item.from) else { return }
+            var g = chat.group
+            g.invite?.pending = pending.filter { $0 != item.from }
+            var c = chat.contact
+            c.group = g
+            try save(c)
+            return
+        }
+        if try contact(item.from)?.status == .blocked { return }
+        // Someone the list does not name yet: remembered, so the state that
+        // adds them finds it.
+        if !chat.group.members.contains(item.from) {
+            let next = GroupFlow.earlyJoin(chat, who: item.from)
+            guard next.group.early != chat.group.early else { return }
+            var c = next.contact
+            c.group = next.group
+            try save(c)
+            return
+        }
+        // A member of the group said yes: they are in, and the chat says so.
         let next = GroupFlow.memberJoined(chat, who: item.from)
+        guard next.group.pending != chat.group.pending else { return }
         var c = next.contact
         c.group = next.group
+        c.lastTs = max(c.lastTs, at)
+        let line = Groups.SysLine.join(who: item.from)
+        c.lastText = Groups.sysPreview(line)
+        c.lastOut = false
         try save(c)
+        let row = GroupFlow.sysRow(gid: p.g, ver: next.group.ver, tag: Groups.joinTag(item.from),
+                                    line: line, ts: at)
+        try Store.put(w, row)
     }
 
     /// The members a payload names with @, when it is a message that can name
@@ -548,8 +698,10 @@ public final class BatchPlanner {
         if !viewing { c.unread += 1 }
         try Store.put(w, row, body: item.payload?.jsonString())
         try save(c)
-        // The receipt goes to the sender alone, like in any chat.
-        effects.append(.receipt(peer: item.from, kind: viewing ? .read : .delivered, id: item.id))
+        // The receipt goes to the sender alone, like in any chat, and it
+        // carries the group: the other side then knows whose copy it speaks of.
+        effects.append(.receipt(peer: item.from, kind: viewing ? .read : .delivered,
+                                 id: item.id, g: gid))
         if let media = row.media, ctx.autoOk(media) {
             effects.append(.fetch(row))
         }
@@ -592,6 +744,8 @@ public final class BatchPlanner {
     /// (`memberReceipt` in groups.ts.)
     private func groupReceipt(peer: String, kind: ReceiptKind, ids: [String],
                                at: Double, gid: String) throws {
+        // Out of the group: its receipts are dropped like everything else.
+        if let chat = try groupChat(gid), chat.group.out != nil { return }
         for id in ids {
             guard let msg = try messageRow(peer: gid, id: id), msg.out else { continue }
             var mem = msg.mem ?? [:]
@@ -669,7 +823,8 @@ public final class BatchPlanner {
         try Store.put(w, msg, body: item.payload?.jsonString())
         try save(c)
         if accepted {
-            effects.append(.receipt(peer: item.from, kind: viewing ? .read : .delivered, id: item.id))
+            effects.append(.receipt(peer: item.from, kind: viewing ? .read : .delivered,
+                                 id: item.id, g: nil))
         }
         // Photos, audio and files from contacts download by themselves (if the
         // setting allows); requests wait for a tap.
@@ -861,16 +1016,22 @@ public final class BatchPlanner {
                 // with the read receipt.
                 let status = (msg.status.rank ?? 0) >= (MessageStatus.delivered.rank ?? 0)
                     ? msg.status : .delivered
-                try w.run("UPDATE messages SET once = ?, status = ? WHERE peer = ? AND id = ?",
+                // It arrived, so the time is noted (the web's `receiptTimes`).
+                let rc = Receipts.times(msg.rc, kind: .delivered, at: at)
+                try w.run("UPDATE messages SET once = ?, status = ?, rc = ? WHERE peer = ? AND id = ?",
                           [.text(JSONValue.stringify(once.json())), .text(status.rawValue),
+                           .optText(JSONValue.stringify(rc.json())),
                            .text(peer), .text(id)])
                 continue
             }
             // A receipt only ever moves a message forward.
             guard let want = MessageStatus(rawValue: kind.rawValue)?.rank,
                   let have = msg.status.rank, have < want else { continue }
-            try w.run("UPDATE messages SET status = ? WHERE peer = ? AND id = ?",
-                      [.text(kind.rawValue), .text(peer), .text(id)])
+            // The time is kept with it: the ticks say "Read 21:07".
+            let rc = Receipts.times(msg.rc, kind: kind, at: at)
+            try w.run("UPDATE messages SET status = ?, rc = ? WHERE peer = ? AND id = ?",
+                      [.text(kind.rawValue), .optText(JSONValue.stringify(rc.json())),
+                       .text(peer), .text(id)])
         }
     }
 
@@ -971,9 +1132,13 @@ public final class BatchPlanner {
             // The pinned message of this chat.
             try chatState(peer: peer, set: [("pinMsg", id.map { .string($0) } ?? .null),
                                              ("pinMsgAt", .number(Double(at)))])
-        case .groupIgnore:
-            // A group: the group port is not here yet.
-            break
+        case .groupIgnore(let peer, let ver):
+            // Another device of mine ignored the invitation: it goes here too
+            // (unless a newer one came since).
+            guard let c = try contact(peer), let g = c.group, g.out != nil,
+                  let inv = g.invite, inv.state.ver <= ver else { break }
+            try uninvite(GroupChat(contact: c, group: g, invite: inv, declined: g.declined),
+                         declined: ver)
         }
     }
 

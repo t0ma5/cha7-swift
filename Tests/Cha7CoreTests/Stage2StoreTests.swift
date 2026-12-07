@@ -372,7 +372,9 @@ final class Stage2StoreTests: XCTestCase {
                                // A group chat: how far the message got with each
                                // member, the lines about the group, the other
                                // members' reactions and who it mentions.
-                               "mem", "sys", "reacts", "mentions"])
+                               "mem", "sys", "reacts", "mentions",
+                               // When the receipts of a message of mine came.
+                               "rc"])
         XCTAssertEqual(Store.contactColumns.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
                        ["pub", "name", "alias", "status", "added", "last_ts", "last_text", "last_out",
                         "unread", "pinned", "muted", "verified", "archived",

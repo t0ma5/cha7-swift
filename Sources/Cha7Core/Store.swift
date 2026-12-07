@@ -225,6 +225,13 @@ public final class Store: Sendable {
             "ALTER TABLE messages ADD COLUMN reacts TEXT",
             "ALTER TABLE messages ADD COLUMN mentions TEXT",
         ],
+        [
+            // When the receipts of a message of mine came: `d` delivered, `r`
+            // read (the web's `rc`, `db.ts:145`). The ticks say "Read 21:07"
+            // with it, and it is a column of JSON because only the bubble
+            // reads it.
+            "ALTER TABLE messages ADD COLUMN rc TEXT",
+        ],
     ]
 
     /// Opens the database at `path` (a file, or ":memory:") and brings the
@@ -511,8 +518,9 @@ public final class Store: Sendable {
     public func unreadTotal() throws -> Int {
         let messages = Int(try db.scalar("""
             SELECT COALESCE(SUM(CASE WHEN status = 'blocked' THEN 0
-                                     WHEN muted <> 0 THEN 0
-                                     ELSE unread END), 0)
+                                     WHEN muted <> 0 THEN COALESCE(json_extract(grp, '$.mentions'), 0)
+                                     ELSE unread + CASE WHEN json_extract(grp, '$.invite') IS NOT NULL
+                                                        THEN 1 ELSE 0 END END), 0)
             FROM contacts
             """)?.integerValue ?? 0)
         let marked = Int(try db.scalar("""
@@ -666,7 +674,7 @@ public final class Store: Sendable {
     /// to decode in order to draw a list of bubbles.
     static let columns = "peer, id, out, sender, ts, sts, rcv, status, ptype, kind, text, media, have, "
         + "reply, once, edited, deleted, starred, fwd, react_me, react_them, ttl, exp, card, loc, "
-        + "mem, sys, reacts, mentions"
+        + "mem, sys, reacts, mentions, rc"
 
     static let contactColumns = "pub, name, alias, status, added, last_ts, last_text, last_out, unread, "
         + "pinned, muted, verified, archived, grp"
@@ -679,7 +687,7 @@ public final class Store: Sendable {
         static let type = 8, kind = 9, text = 10, media = 11, have = 12, reply = 13, once = 14
         static let edited = 15, deleted = 16, starred = 17, fwd = 18, reactMe = 19, reactThem = 20
         static let ttl = 21, exp = 22, card = 23, loc = 24
-        static let mem = 25, sys = 26, reacts = 27, mentions = 28
+        static let mem = 25, sys = 26, reacts = 27, mentions = 28, rc = 29
     }
 
     static func row(_ r: Row) -> Message {
@@ -722,6 +730,8 @@ public final class Store: Sendable {
         // A group chat: who this message mentions.
         let mentions = r.text(Column.mentions).flatMap { JSONValue.tryParse($0) }?
             .arrayValue?.compactMap { $0.stringValue }
+        // When the receipts of a message of mine came.
+        let rc = r.text(Column.rc).flatMap { JSONValue.tryParse($0) }.flatMap { ReceiptTimes.parse($0) }
         return Message(
             peer: r.text(Column.peer) ?? "", id: r.text(Column.id) ?? "", out: r.bool(Column.out),
             sender: r.text(Column.sender),
@@ -736,7 +746,7 @@ public final class Store: Sendable {
             exp: r.optDouble(Column.exp),
             card: cardOf(r.text(Column.card)),
             loc: locOf(r.text(Column.loc)),
-            mem: mem, reacts: reacts, sys: sys, mentions: mentions
+            mem: mem, reacts: reacts, sys: sys, mentions: mentions, rc: rc
         )
     }
 
@@ -756,8 +766,8 @@ public final class Store: Sendable {
     static let putMessage = """
         INSERT INTO messages (peer, id, out, sender, ts, sts, rcv, status, ptype, kind, text, media,
                               have, reply, once, edited, deleted, starred, fwd, react_me, react_them,
-                              ttl, exp, card, loc, mem, sys, reacts, mentions, body)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              ttl, exp, card, loc, mem, sys, reacts, mentions, rc, body)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (peer, id) DO UPDATE SET
             out = excluded.out, sender = excluded.sender, ts = excluded.ts, sts = excluded.sts,
             rcv = excluded.rcv, status = excluded.status, ptype = excluded.ptype, kind = excluded.kind,
@@ -767,7 +777,7 @@ public final class Store: Sendable {
             react_them = excluded.react_them, ttl = excluded.ttl, exp = excluded.exp,
             card = excluded.card, loc = excluded.loc,
             mem = excluded.mem, sys = excluded.sys, reacts = excluded.reacts,
-            mentions = excluded.mentions,
+            mentions = excluded.mentions, rc = excluded.rc,
             body = COALESCE(excluded.body, messages.body)
         """
 
@@ -804,6 +814,7 @@ public final class Store: Sendable {
             .optText(m.sys.map { JSONValue.stringify($0.json()) }),
             .optText(m.reacts.map(reactsJSON)),
             .optText(m.mentions.map { JSONValue.stringify(.array($0.map { .string($0) })) }),
+            .optText(m.rc.map { JSONValue.stringify($0.json()) }),
             .optText(body),
         ]
     }

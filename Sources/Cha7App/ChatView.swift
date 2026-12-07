@@ -800,9 +800,48 @@ struct ChatView: View {
                 }
                 .cha7Note()
             }
+            // A group that waits for my answer: nobody is told until I say yes,
+            // and nothing of the group arrives here (the web's `p2preq`).
+            if let invite = model.groupInvite(peer) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.2")
+                            .font(Cha7Type.small)
+                            .foregroundStyle(Cha7Palette.accent)
+                        Text(inviteTitle(invite))
+                            .font(Cha7Type.body.weight(.semibold))
+                            .foregroundStyle(Cha7Palette.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("\(invite.state.members.count) people. Until you join, nothing from this group "
+                         + "arrives here: no messages, no changes. Ignore tells nobody.")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button { Task { await model.joinGroup(gid: peer) } } label: {
+                            Text("Join").cha7Button()
+                        }
+                        .buttonStyle(.plain)
+                        Button { Task { await model.ignoreInvite(gid: peer) } } label: {
+                            Text("Ignore").cha7Button(.ghost)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .cha7Note()
+            }
         }
         .padding(.horizontal, logInset)
         .padding(.vertical, Cha7Metrics.gap)
+    }
+
+    /// Who added me to this group, and to which one (the web's own words).
+    private func inviteTitle(_ invite: GroupInvite) -> String {
+        let group = model.groupInfo(of: peer)
+        let who = model.memberName(invite.by, in: group)
+        let back = group?.out == "invited" ? "" : " back"
+        return "\(who) added you\(back) to \(invite.state.name)"
     }
 
     /// The file that was dropped: the URL it carries, and the model that

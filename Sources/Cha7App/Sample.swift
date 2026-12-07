@@ -20,6 +20,9 @@ enum Sample {
     static let peerBKey = "C2gHTIL0zw0dr6H2cLwzVn-cAZnCvI_cARK0dBXUAvM"
     static let peerCKey = "EoShIlmm9vEQID3JL1GElfDSf6Cs5kHCmQCldKRlYl0"
     static let peerDKey = "HPFqEBQA6CRyZsvNsTs3scLoXgAi17UigXNMqPWW-ro"
+    /// The id of the sample group that waits for my answer: twenty-two
+    /// characters, like a message id.
+    static let inviteGroupId = "BBBBBBBBBBBBBBBBBBBBBB"
     /// The id of the sample group: twenty-two characters, like a message id
     /// and not like a contact's key.
     static let groupId = "AAAAAAAAAAAAAAAAAAAAAA"
@@ -70,9 +73,34 @@ enum Sample {
         _ = try? store.save(Message(peer: gid, id: "g2", out: false, sender: Sample.peerBKey,
                                     ts: now - 300_000, status: .received, type: "text", kind: .text,
                                     text: "yo llevo el mapa"))
-        _ = try? store.save(Message(peer: gid, id: "g3", out: true, sender: me,
-                                    ts: now - 100_000, status: .read, type: "text", kind: .text,
-                                    text: "vale, nos vemos en la plaza"))
+        // My own message in the group: what it did with each member's copy
+        // is what the ticks say ("Read by 2 of 2").
+        var mine = Message(peer: gid, id: "g3", out: true, sender: me,
+                           ts: now - 100_000, status: .read, type: "text", kind: .text,
+                           text: "vale, nos vemos en la plaza")
+        mine.mem = [Sample.peerAKey: MemberState(st: "sent", d: now - 90_000, r: now - 60_000),
+                    Sample.peerBKey: MemberState(st: "sent", d: now - 95_000, r: now - 70_000)]
+        _ = try? store.save(mine)
+    }
+
+    /// A group that waits for my answer: someone added me, and nobody is told
+    /// until I say yes.
+    ///
+    /// The picture of it shows the invitation: the bar with Join and Ignore over
+    /// a log that is empty, because nothing of that group arrived.
+    static func populateInvite(_ store: Store, me: String) {
+        let now = Date().millisSinceEpoch
+        let gid = Sample.inviteGroupId
+        let state = GroupState(id: gid, name: "Cine", members: [Sample.peerAKey, me, Sample.peerDKey],
+                               owner: Sample.peerAKey, ver: 2,
+                               sig: Base64URL.encode(Data(repeating: 9, count: 86)))
+        var group = GroupInfo(id: gid, name: "Cine", members: state.members, owner: state.owner,
+                              ver: state.ver, sig: state.sig)
+        group.out = "invited"
+        group.invite = GroupInvite(state: state, by: Sample.peerAKey, at: now - 60_000)
+        _ = try? store.save(Contact(pub: gid, name: "Cine", status: .accepted,
+                                    added: now - 60_000, lastTs: now - 60_000,
+                                    lastText: "Ann García added you", group: group))
     }
 
     /// Two chats, a request, and a chat with messages in it.
@@ -97,7 +125,8 @@ enum Sample {
                                     text: "¿nos vemos a las 8? en https://cha7.pages.dev/x"))
         _ = try? store.save(Message(peer: Sample.peerAKey, id: "m2", out: true, ts: now - 120_000,
                                     status: .read, type: "text", kind: .text,
-                                    text: "sí, *allí* estaré — con `código`"))
+                                    text: "sí, *allí* estaré — con `código`",
+                                    rc: ReceiptTimes(d: now - 115_000, r: now - 110_000)))
         // Two rows are unread: the photo and the line after it, which is what
         // the contact's count says. `lastText` is the preview the planner writes
         // for the newest of them.

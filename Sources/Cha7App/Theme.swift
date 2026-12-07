@@ -521,6 +521,9 @@ struct Cha7Logo: View {
 /// 18 px knob, green when it is on.
 struct Cha7Switch: View {
     @Binding var isOn: Bool
+    /// The web's `disabled` checkbox: the switch cannot be turned on while
+    /// the one above it is off.
+    var disabled: Bool = false
 
     var body: some View {
         Button {
@@ -538,6 +541,8 @@ struct Cha7Switch: View {
                 }
         }
         .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
         .accessibilityValue(isOn ? "On" : "Off")
     }
 }

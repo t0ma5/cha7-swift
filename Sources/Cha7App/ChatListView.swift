@@ -451,6 +451,11 @@ struct ChatListView: View {
     /// exists, and a chat with nothing in it says so.
     private func preview(of chat: Contact) -> String {
         if chat.status == .blocked { return "Blocked" }
+        // A group that waits for my answer says who added me (the web's row).
+        if let group = chat.group, let invite = group.invite {
+            let who = model.memberName(invite.by, in: group)
+            return "\(who) added you\(group.out == "invited" ? "" : " back")"
+        }
         // With the previews hidden the line says what is waiting and never
         // what was said: a request reads "Message request", a chat "New
         // message" (the model's own wording).

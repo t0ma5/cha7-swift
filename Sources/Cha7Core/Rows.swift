@@ -337,6 +337,10 @@ public struct Message: Sendable, Equatable {
     /// `mentions`, `db.ts:216`).
     public var mentions: [String]?
 
+    /// When the receipts of a message of mine came: `d` delivered, `r` read
+    /// (the web's `rc`, `db.ts:145`). The ticks say "Read 21:07" with it.
+    public var rc: ReceiptTimes?
+
     public init(peer: String, id: String, out: Bool, sender: String? = nil, ts: Double, sts: Double? = nil,
                 rcv: Double? = nil, status: MessageStatus, type: String? = nil, kind: MessageKind? = nil,
                 text: String = "", media: MediaMeta? = nil, reply: Quote? = nil, once: OnceInfo? = nil,
@@ -345,7 +349,8 @@ public struct Message: Sendable, Equatable {
                 ttl: Int? = nil, exp: Double? = nil,
                 card: Payload.CardInfo? = nil, loc: Payload.LocInfo? = nil,
                 mem: [String: MemberState]? = nil, reacts: [String: String]? = nil,
-                sys: Groups.SysLine? = nil, mentions: [String]? = nil) {
+                sys: Groups.SysLine? = nil, mentions: [String]? = nil,
+                rc: ReceiptTimes? = nil) {
         self.peer = peer; self.id = id; self.out = out; self.sender = sender; self.ts = ts
         self.sts = sts; self.rcv = rcv; self.status = status; self.type = type; self.kind = kind
         self.text = text; self.media = media; self.reply = reply; self.once = once; self.edited = edited
@@ -354,6 +359,7 @@ public struct Message: Sendable, Equatable {
         self.ttl = ttl; self.exp = exp
         self.card = card; self.loc = loc
         self.mem = mem; self.reacts = reacts; self.sys = sys; self.mentions = mentions
+        self.rc = rc
     }
 
     /// Is this a line a chat window draws? Rows the app keeps for other reasons

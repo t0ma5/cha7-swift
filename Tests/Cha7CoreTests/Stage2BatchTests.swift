@@ -54,7 +54,7 @@ final class Stage2BatchTests: XCTestCase {
     /// The receipts of a batch, as (peer, kind).
     private func receipts(_ effects: [BatchEffect]) -> [(String, MessageStatus)] {
         effects.compactMap { effect in
-            if case .receipt(let peer, let kind, _) = effect { return (peer, kind) }
+            if case .receipt(let peer, let kind, _, _) = effect { return (peer, kind) }
             return nil
         }
     }

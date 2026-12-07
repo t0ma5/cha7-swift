@@ -124,6 +124,16 @@ final class AppModel: ObservableObject {
             Task { await saveSetting("readReceipts", .bool(readReceipts)) }
         }
     }
+    /// Whether read receipts go out in a group — and theirs are shown (the
+    /// web's `groupReadReceipts`). Off by default: in a group every member
+    /// answers the author for every message, so "read" after "delivered" is
+    /// one more request per member.
+    @Published var groupReadReceipts: Bool = false {
+        didSet {
+            guard groupReadReceipts != oldValue, !loadingSettings else { return }
+            Task { await saveSetting("groupReadReceipts", .bool(groupReadReceipts)) }
+        }
+    }
     /// Whether the chat list hides what the last message said (the web's
     /// `hidePreviews`). Off by default.
     @Published var hidePreviews: Bool = false {
@@ -235,8 +245,15 @@ final class AppModel: ObservableObject {
         // paints a list that is one reload behind — the chat stays at "2" on
         // screen while its messages are already read.
         readOpenChat()
-        chats = (try? store.chatList()) ?? []
-        requests = (try? store.requestList()) ?? []
+        // A group that waits for my answer (someone added me, or added me
+        // back) is in the requests, not in the chats: the web's `sorted` and
+        // `requests` (chats.svelte.ts:430).
+        let list = (try? store.chatList()) ?? []
+        chats = list.filter { $0.group?.invite == nil }
+        var waiting = (try? store.requestList()) ?? []
+        waiting += list.filter { $0.group?.invite != nil }
+        waiting.sort { ($0.group?.invite?.at ?? $0.lastTs) > ($1.group?.invite?.at ?? $1.lastTs) }
+        requests = waiting
         badge = (try? store.unreadTotal()) ?? 0
         // The badge on the Dock icon: the same count, where macOS shows it.
         NSApp.dockTile.badgeLabel = badge > 0 ? String(badge) : nil
@@ -599,8 +616,8 @@ final class AppModel: ObservableObject {
     private func apply(_ effects: [BatchEffect]) {
         for effect in effects {
             switch effect {
-            case .receipt(let peer, let kind, let id):
-                Task { await sendReceipt(peer: peer, kind: kind, ids: [id]) }
+            case .receipt(let peer, let kind, let id, let g):
+                Task { await sendReceipt(peer: peer, kind: kind, ids: [id], g: g) }
             case .notify(let title, let body, _):
                 notify(title: title, body: body)
             case .fetch(let message):
@@ -620,13 +637,14 @@ final class AppModel: ObservableObject {
     ///
     /// A receipt is a message like any other: it is sealed to them and goes
     /// out like one, so the other side's app moves its ticks forward.
-    private func sendReceipt(peer: String, kind: MessageStatus, ids: [String]) async {
+    private func sendReceipt(peer: String, kind: MessageStatus, ids: [String], g: String? = nil) async {
         guard let driver, !ids.isEmpty else { return }
         // Where read receipts are off, a "read" goes out as "delivered"
         // (receipts.ts's `receiptOut`): the other side sees the message
-        // arrive, and nothing more.
-        let kind: MessageStatus = (kind == .read && !readReceipts) ? .delivered : kind
-        let payload = Payload.receipt(.init(kind: kind == .read ? .read : .delivered, ids: ids))
+        // arrive, and nothing more. A group has its own switch.
+        let group = g != nil
+        let kind: MessageStatus = (kind == .read && !readOn(group: group)) ? .delivered : kind
+        let payload = Payload.receipt(.init(kind: kind == .read ? .read : .delivered, ids: ids, g: g))
         let envelopeId = Base64URL.encode(cha7RandomBytes(16))
         _ = await driver.send(to: peer, id: envelopeId, ts: Date().millisSinceEpoch, payload: payload)
     }
@@ -768,10 +786,17 @@ final class AppModel: ObservableObject {
             myName = name
         }
         use(store)
+        // The picture is of a device with the read receipts on, and the group's
+        // own switch on too: the ticks of a group's message say how many read
+        // it, and that is only drawn with the switch on.
+        readReceipts = true
+        groupReadReceipts = true
         // A group chat, so the picture shows what a group looks like: the
         // name of the sender over its bubble and the line the chat says
         // about itself.
         Sample.populateGroup(store, me: myPub)
+        // And one that waits for my answer: the invitation bar over an empty log.
+        Sample.populateInvite(store, me: myPub)
         // A media folder of its own, with the sample's photo written into it:
         // the picture then shows the file, which is what the media stage is for.
         let folder = FileManager.default.temporaryDirectory
@@ -845,6 +870,12 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okGroupPanel = Snapshot.sheet(to: dir + "/group-panel.png")
         AppModel.groupPanelState.target = nil
+        // The invitation: a group that waits for my answer. Nobody is told
+        // until I say yes, so the log is empty and the bar with Join and
+        // Ignore is all there is.
+        openPeer = Sample.inviteGroupId
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okInvite = Snapshot.window(to: dir + "/invite.png")
         openPeer = Sample.peerAKey
         try? await Task.sleep(nanoseconds: 500_000_000)
         // The composer with a file ready to go: the pending panel REPLACES the
@@ -872,6 +903,11 @@ final class AppModel: ObservableObject {
         AppModel.settingsState.shown = true
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okSettings = Snapshot.sheet(to: dir + "/settings.png")
+        // The privacy card, with the switch of the group's read receipts: it
+        // is the card that says when a message is "read".
+        let okPrivacy = Snapshot.sheetScrolled(by: 800, to: dir + "/settings-privacy.png")
+        // And back to the top, so the pictures below are the ones they were.
+        _ = Snapshot.sheetScrolled(by: -2000, to: dir + "/settings.png")
         // The admin's usage card, with the numbers a real answer would carry:
         // it is a screen of its own, and the picture is the only proof that
         // the card draws.
@@ -915,9 +951,9 @@ final class AppModel: ObservableObject {
         // tick next to the name.
         try? await Task.sleep(nanoseconds: 500_000_000)
         let okHeader = Snapshot.wholeWindow(to: dir + "/header.png")
-        let all = ok && okNarrow && okWide && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + invite.png + settings-privacy.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

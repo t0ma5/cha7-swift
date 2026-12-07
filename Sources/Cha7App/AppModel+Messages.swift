@@ -432,7 +432,9 @@ extension AppModel {
     ///
     /// nil for a 1:1 chat: a group is a chat whose row carries the group.
     func groupInfo(of peer: String) -> GroupInfo? {
-        chats.first { $0.pub == peer }?.group
+        // A group that waits for my answer is in the requests, not in the
+        // chats: its row is the invitation's home.
+        chats.first { $0.pub == peer }?.group ?? requests.first { $0.pub == peer }?.group
     }
 
     /// A message of mine in a group goes out once per member: the same

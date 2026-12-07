@@ -478,36 +478,123 @@ struct MessageBubble: View {
     /// muted colour reads in either appearance.
     @ViewBuilder
     private var footer: some View {
-        HStack(spacing: 6) {
-            Text(clock(message.ts))
-                .font(Cha7Type.digits(11.2))
-            // A deleted row keeps nothing else of the time line: no "edited", no
-            // ticks. The placeholder is the news.
-            if !message.deleted {
-                if let edited = message.edited {
-                    Text("edited " + clock(edited))
-                        .font(Cha7Type.digits(11.2))
-                }
-                if message.out {
-                    // A message that did not go has no glyph: the web puts the
-                    // words in its place, because the thing to say is what to do.
-                    if message.status == .failed {
-                        retryLink
-                    } else {
-                        // The ticks know two things the model holds: whether the
-                        // line is up (a sending message waits for it) and
-                        // whether my read receipts are on (a read is then drawn
-                        // as a delivered).
-                        BubbleTicks(status: message.status,
-                                    online: model.online,
-                                    readReceipts: model.readReceipts)
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(clock(message.ts))
+                    .font(Cha7Type.digits(11.2))
+                // A deleted row keeps nothing else of the time line: no "edited", no
+                // ticks. The placeholder is the news.
+                if !message.deleted {
+                    if let edited = message.edited {
+                        Text("edited " + clock(edited))
+                            .font(Cha7Type.digits(11.2))
+                    }
+                    if message.out {
+                        // A message that did not go has no glyph: the web puts the
+                        // words in its place, because the thing to say is what to do.
+                        if shownStatus == .failed {
+                            retryLink
+                        } else {
+                            // The ticks know two things the model holds: whether the
+                            // line is up (a sending message waits for it) and
+                            // whether my read receipts are on (a read is then drawn
+                            // as a delivered).
+                            BubbleTicks(status: shownStatus,
+                                        online: model.online,
+                                        readReceipts: showRead,
+                                        words: tickWords)
+                        }
                     }
                 }
             }
+            // A group message of mine: who it did not reach, and whose copy is
+            // still waiting (the web's two lines under the ticks).
+            groupNotes
         }
         .foregroundStyle(Cha7Palette.muted)
         // The web's `.time` has a little room at its edges.
         .padding(.horizontal, 4)
+    }
+
+    // ---------- the ticks of a group message ----------
+
+    /// The group this message belongs to, when it is a group's message.
+    private var group: GroupInfo? {
+        message.mem != nil ? model.groupInfo(of: message.peer) : nil
+    }
+
+    /// The members whose copy counts for the ticks: those in the group now,
+    /// and not someone I blocked (the web's `counts`).
+    private var counted: [String: MemberState] {
+        guard let mem = message.mem, let group else { return message.mem ?? [:] }
+        return Groups.countedMem(mem, group, blocked: { model.isBlocked($0) })
+    }
+
+    /// The status as it is shown: a group message's is worked out from its
+    /// members as the group is now, so a member who left since does not hold
+    /// the ticks back (the web's `statusOf`).
+    private var shownStatus: MessageStatus {
+        guard message.out, message.mem != nil, group != nil else { return message.status }
+        return MessageStatus(rawValue: Groups.groupStatus(counted)) ?? .sent
+    }
+
+    /// Is a "read" shown as a "read" here? A 1:1 follows the main switch, a
+    /// group follows its own (the web's `showRead`).
+    private var showRead: Bool {
+        group != nil ? model.readOn(group: true) : model.readReceipts
+    }
+
+    /// What the ticks say when they are pointed at: a group's message says
+    /// how many got it and how many read it ("Read by 3 of 4 · last 21:07"), a
+    /// 1:1 says when it was delivered or read ("Read 21:07").
+    private var tickWords: String? {
+        guard shownStatus != .sending, shownStatus != .failed else { return nil }
+        if group != nil {
+            return Receipts.groupTickText(counted, showRead: showRead) { Cha7Time.time($0) }
+        }
+        let shown = shownStatus == .read && !showRead ? MessageStatus.delivered : shownStatus
+        return Receipts.tickText(shown, message.rc) { Cha7Time.time($0) }
+    }
+
+    /// The two lines a group message of mine may say under the ticks: who it
+    /// did not reach (with the retry), and whose copy is still waiting (the
+    /// web's `unreached` and `waitingFor`).
+    @ViewBuilder
+    private var groupNotes: some View {
+        if message.out, !message.deleted, message.mem != nil, group != nil {
+            if shownStatus != .failed, !unreached.isEmpty {
+                notDeliveredLink
+            }
+            if shownStatus != .sending, shownStatus != .failed, !waitingFor.isEmpty {
+                Text("waiting for " + memberNames(waitingFor))
+                    .font(Cha7Type.digits(11.2))
+            }
+        }
+    }
+
+    /// The members it did not reach.
+    private var unreached: [String] { Groups.unreached(counted) }
+
+    /// The members whose copy still waits to go out.
+    private var waitingFor: [String] { Groups.waitingFor(counted) }
+
+    /// The web's "Not delivered to Ann, Bob · retry".
+    private var notDeliveredLink: some View {
+        Button {
+            Task { await model.retry(message: message) }
+        } label: {
+            Label("Not delivered to " + memberNames(unreached) + " · retry",
+                  systemImage: "exclamationmark.triangle")
+                .font(Cha7Type.smallMedium)
+                .foregroundStyle(Cha7Palette.danger)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Not delivered to " + memberNames(unreached) + ". Retry sending this message.")
+    }
+
+    /// The names of some members, as the web writes them: with a comma.
+    private func memberNames(_ pubs: [String]) -> String {
+        pubs.map { model.memberName($0, in: group) }.joined(separator: ", ")
     }
 
     /// The web's failed tail: no glyph, only the words — as a danger link,
@@ -793,6 +880,17 @@ struct MessageMenuPanel: View {
                     .padding(.horizontal, 8)
                     .padding(.top, 4)
             }
+            // 8b. A group message of mine: how many got it and read it, and
+            // then each member with the time (the web's `groupTally` and its
+            // per-member lines).
+            ForEach(groupLines, id: \.self) { line in
+                Text(line)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Divider().padding(.vertical, 4)
             // 9. Delete for me.
             item("Delete for me", "trash", destructive: true) {
@@ -818,6 +916,26 @@ struct MessageMenuPanel: View {
                 }
             }
         }
+    }
+
+    /// The lines of a group message of mine: the count, and then each member
+    /// with the time (the web's `groupTally` and its per-member lines).
+    private var groupLines: [String] {
+        guard let mem = message.mem, !mem.isEmpty,
+              let group = model.groupInfo(of: message.peer) else { return [] }
+        let counted = Groups.countedMem(mem, group, blocked: { model.isBlocked($0) })
+        let showRead = model.readOn(group: true)
+        var lines = [Groups.groupTally(counted, showRead: showRead)]
+        for member in mem.keys.sorted() {
+            guard let state = mem[member] else { continue }
+            var line = model.memberName(member, in: group) + ": "
+                + Groups.memberLine(state, showRead: showRead) { Cha7Time.time($0) }
+            if counted[member] == nil {
+                line += model.isBlocked(member) ? " · blocked, not counted" : " · no longer in the group"
+            }
+            lines.append(line)
+        }
+        return lines
     }
 
     /// The six emoji, side by side: the web's reaction row.
@@ -1082,6 +1200,9 @@ struct BubbleTicks: View {
     /// Whether my own read receipts are on. With them off, a "read" is drawn
     /// as a "delivered": the tick must not say it was read.
     var readReceipts: Bool = true
+    /// The words the pointer says, when they are more than the status alone:
+    /// "Read by 3 of 4 · last 21:07" in a group, "Read 21:07" in a 1:1.
+    var words: String?
 
     /// The status as it is drawn: a read is downgraded when my receipts are off.
     private var shown: MessageStatus {
@@ -1106,10 +1227,10 @@ struct BubbleTicks: View {
         }
         .font(Cha7Type.small)
         .foregroundStyle(shown == .read ? Cha7Palette.accent : Cha7Palette.muted)
-        .help(words)
+        .help(spoken)
         // The glyph's label is the word: Sending, Sent, Delivered or Read -
         // and "Waiting for connection" while the line is down.
-        .accessibilityLabel(words)
+        .accessibilityLabel(spoken)
     }
 
     /// Two checks, drawn as ONE glyph: a double checkmark is not in the
@@ -1124,7 +1245,10 @@ struct BubbleTicks: View {
 
     /// What the pointer says, which is the part the shape cannot carry. The words
     /// are the web's, and they are the accessible name as much as the tooltip.
-    private var words: String {
+    private var spoken: String { words ?? plain }
+
+    /// The word of the status alone: Sending, Sent, Delivered or Read.
+    private var plain: String {
         switch shown {
         case .sending: return online ? "Sending" : "Waiting for connection"
         case .sent: return "Sent"

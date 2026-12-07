@@ -76,6 +76,28 @@ public struct GroupInvite: Sendable, Equatable {
         default: return false
         }
     }
+
+    /// The invitation as JSON: what the group's own row keeps.
+    public func json() -> JSONValue {
+        var kv: [(key: String, value: JSONValue)] = [
+            ("state", state.json()),
+            ("by", .string(by)),
+            ("at", .number(at)),
+        ]
+        if let names { kv.append(("names", .object(names.map { ($0.key, .string($0.value)) }))) }
+        if let pending { kv.append(("pending", .array(pending.map { .string($0) }))) }
+        return .object(kv)
+    }
+
+    /// An invitation, read back from its JSON.
+    public static func parse(_ v: JSONValue?) -> GroupInvite? {
+        guard let state = GroupState.parse(v?["state"]),
+              let by = v?["by"]?.stringValue,
+              let at = v?["at"]?.numberValue else { return nil }
+        let names = v?["names"]?.object?.map { ($0.key, $0.value.stringValue ?? "") }
+        let pending = v?["pending"]?.arrayValue?.compactMap { $0.stringValue }
+        return GroupInvite(state: state, by: by, at: at, names: names, pending: pending)
+    }
 }
 
 /// What a device holds of a group, as the judge sees it (`HeldGroup` in
@@ -435,7 +457,7 @@ public enum GroupFlow {
         // that came before this state counts.
         let waits: (String) -> Bool = { p in p != me && p != next.owner && next.members.contains(p) }
         let oldPending = oldGroup?.pending ?? []
-        let oldEarly = old?.early ?? []
+        let oldEarly = oldGroup?.early ?? old?.early ?? []
         let inGroup = old != nil && oldGroup?.out == nil
         let newPending: [String] = inGroup
             ? next.members.filter { p in
@@ -473,6 +495,9 @@ public enum GroupFlow {
         // goes along with the next state, so a member who missed that one can
         // still take it.
         if let via { group.via = via }
+        // The early yes answers are the app's own book-keeping, not the
+        // group's state: they go with the row, and only while I am in it.
+        if !out, !newEarly.isEmpty { group.early = newEarly }
 
         var contact = old?.contact ?? Contact(pub: next.id, name: next.name, status: .accepted, now: now)
         contact.name = next.name
@@ -496,10 +521,13 @@ public enum GroupFlow {
     /// arrived, and the chat says "You joined". nil if there is nothing to
     /// accept. (`acceptInvite` in web/src/lib/groups.ts.)
     public static func acceptInvite(_ chat: GroupChat, me: String, now: Double) -> GroupUpdate? {
-        guard let inv = chat.invite, chat.group.out != nil, inv.state.members.contains(me) else { return nil }
+        guard let inv = chat.group.invite ?? chat.invite, chat.group.out != nil,
+              inv.state.members.contains(me) else { return nil }
         var stripped = chat
         stripped.invite = nil
         stripped.declined = nil
+        stripped.group.invite = nil
+        stripped.group.declined = nil
         return applyState(stripped, next: inv.state, me: me, now: now, out: false,
                           names: inv.names, pending: inv.pending)
     }
@@ -518,11 +546,13 @@ public enum GroupFlow {
     /// A "yes" from someone the list doesn't name (yet): kept, so the state
     /// that adds them finds it. (`earlyJoin` in web/src/lib/groups.ts.)
     public static func earlyJoin(_ chat: GroupChat, who: String) -> GroupChat {
-        let early = chat.early ?? []
+        let early = chat.group.early ?? chat.early ?? []
         guard !early.contains(who) else { return chat }
         var next = chat
         // At most this many early "yes" answers are kept per group.
-        next.early = (early + [who]).suffix(10).map { $0 }
+        let kept = (early + [who]).suffix(10).map { $0 }
+        next.group.early = kept
+        next.early = kept
         return next
     }
 

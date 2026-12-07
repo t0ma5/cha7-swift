@@ -203,16 +203,33 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     - Las pantallas: las menciones `@` en el compositor, el nombre del
       remitente sobre su burbuja con el color del miembro, y las lineas del
       grupo en el chat.
-    - El limite de personas del grupo (`maxGroup`) llega con el `hello` del
-      servidor, y el grupo arranca con el temporizador por defecto.
-  - Native, left:
     - El panel del grupo (`GroupPanelView.swift`): los miembros con su color,
       y lo que el dueno puede hacer con ellos (renombrar, anadir, quitar,
       cambiar el dueno) y lo que puede hacer cualquiera (salir del grupo).
-    - Aceptar o rechazar una invitacion (`acceptInvite`, `ignoreInvite`).
-    - Los ticks por miembro en la burbuja (`groupStatus`, `groupTally`) y la
-      cuenta del grupo silenciado.
+    - La invitacion: alguien me anade (o me anade otra vez) a un grupo que ya
+      existia, y la app pregunta antes de que yo este dentro. La fila del
+      grupo la guarda (`invite`), la barra con Join e Ignore esta sobre el
+      log, y el grupo esta en las peticiones de la lista y no en los chats.
+      `acceptInvite`, `ignoreInvite`, `gstateOut` y `uninvite`, con el aviso
+      a los otros dispositivos (`gignore`).
+    - Los ticks por miembro: la burbuja de un mensaje mio en un grupo dice
+      cuanto leyo cada uno ("Read by 3 of 4"), el menu del mensaje dice el
+      reparto ("Delivered 2/3 · Read 1/3") y una linea por miembro, y el
+      recibo de un grupo lleva el id del grupo, para que el otro lado sepa de
+      que copia habla.
+    - Los recibos con hora: la columna `rc` de los mensajes dice cuando llego
+      y cuando se leyo, y el puntero del tick lo dice ("Read 21:07").
+    - El segundo interruptor de la privacidad ("Read receipts in groups"),
+      como en el web: sin el, un grupo ve "delivered" y no "read", y aqui no
+      se ve cuando lo leen.
+    - El limite de personas del grupo (`maxGroup`) llega con el `hello` del
+      servidor, y el grupo arranca con el temporizador por defecto.
+  - Native, left:
     - Las llamadas de un grupo (`gcall`), que dependen de WebRTC.
+    - El retraso de los recibos: el web los agrupa (3 s en un 1:1 y 60 s en
+      un grupo) para que una tanda de mensajes sea una sola respuesta; aqui
+      salen en el momento. No cambia lo que se ve, solo cuantas peticiones van
+      al servidor.
 
 - [ ] **Calls.**
   - Web: `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte`.

@@ -146,7 +146,7 @@ bytes.
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 19 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. The codec follows the upstream's new payloads (the disappearing messages, the albums, the shared contacts and places, the pinned message) and the vectors prove them byte for byte. Out: the screens that draw them |
-| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. The safety number is in too: the sixty digits, the QR code, the camera that reads the other person's code and the mark with its tick next to the name. And the clock: a device whose clock is off signs with the server's time instead of its own. Out: groups, calls, Nearby, starred |
+| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. The safety number is in too: the sixty digits, the QR code, the camera that reads the other person's code and the mark with its tick next to the name. And the clock: a device whose clock is off signs with the server's time instead of its own. The group chats are in too (creating a group, its members, the invitation, the per-member ticks). Out: calls, Nearby, the calls of a group, starred |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done: the notifications, the badge and the backup file (with its scrypt) are in, and the seed of the account lives in the Keychain (the system's login keychain, unlocked with it, never on another Mac) instead of in a line of the app's own folder |
 | 5 | P2P chat and voice calls, WebRTC through SPM | not started: it needs a dependency, and the calls are the one thing the browser had for free |
 
@@ -636,7 +636,7 @@ The full list, item by item, with the size of each one, is
 | Import WhatsApp / Telegram | `lib/importer.ts` | done (`Importer.swift`, `ImportView.swift`) |
 | The text of the chat | `lib/text.ts`, `lib/markdown.ts` | done: a link to a known site is drawn as its label (`YouTube · video`), a long link is cut in the middle, a message of one emoji is drawn large and without a bubble, and the white space nobody meant is left out (`TextLinks.swift`, `TextEmoji.swift`, `Markdown.swift`) |
 | Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |
-| Groups | `lib/groups.ts`, `components/NewGroup.svelte` | the rules are in (`Groups.swift`); the state is not stored and there are no screens |
+| Groups | `lib/groups.ts`, `components/NewGroup.svelte` | done: the signed state, the planner (the state, the messages, the reactions, the receipts per member), the screens (creating a group, the panel of its members, the invitation with Join / Ignore) and the per-member ticks. The group calls (`gcall`) need WebRTC |
 | Calls | `lib/call.svelte.ts`, `lib/rtc.ts` | the `p2p` and `gcall` payloads are understood and dropped; the media needs WebRTC (a dependency through SPM). The decision taken: they stay in the web, so the app keeps its zero dependencies |
 | Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | nothing; it is a data channel of WebRTC, so it stays in the web too |
 
@@ -668,7 +668,7 @@ The handover note for the next team is **[HANDOVER.md](HANDOVER.md)**.
 
 ## Not here yet
 
-The group chats, and the pieces of a chat that are not 1:1 text.
+The calls, Nearby, and the pieces of a chat that are not 1:1 text.
 
 The UI is in: the chat list, the open chat, the bubbles (quotes, forwards,
 reactions, media, links, view-once), the composer (with its queue and retry
@@ -676,9 +676,9 @@ ladder), the settings, and the lifecycle that tells the planner whether anyone
 is looking. A file goes out too: the attach button, the pending panel with its
 caption, the upload of the chunks and THEN the message that announces them.
 
-What it still cannot do is the group chats, the calls and Nearby (the three
-large ones of `TODO.md`). `starred` has no screen, and
-`Store.starMessage` has no test.
+What it still cannot do is the calls, Nearby and the calls of a group (the
+three large ones of `TODO.md`); the group chats are in, except their calls.
+`starred` has no screen, and `Store.starMessage` has no test.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
 receipts, the edits and deletes with their windows, the dedupe, and the `wait`
@@ -694,13 +694,13 @@ is going out is read, its facts are taken (the size of a photo, the length of
 an audio, a 40 px preview), the chunks are sealed and put to the recipient's
 inbox, and only then does the message that announces it go out.
 
-What the planner does NOT do yet is the GROUPS: their rules are in
-(`Groups.swift` — the members, the tallies, the lines about the group itself),
-but the state itself is not stored: a group's payload (a state, a join, a
-leave) is acknowledged and dropped, because the `contacts` table has no group
-column yet. So the next piece is the schema (v3) and the planner's group
-rules, and after that the screens (the member list, the @mentions, the
-per-member ticks) and the fan-out of a message to every member.
+The groups are in too: the state is signed and judged (`GroupFlow.swift`),
+kept in the chat's own row, and the planner takes it, with the messages of the
+members, their reactions, their receipts and their lines. A message of mine in
+a group goes out once per member, and the row keeps what happened with each
+copy (`mem`), which is what the ticks say. The screens are there as well:
+creating a group, the panel of its members, the @mentions in the composer, and
+the invitation that asks before I am in a group that already existed.
 
 The wrong clock is fixed: the app asks the server what time it is (the
 cheapest file there is) before it signs anything, learns the difference from

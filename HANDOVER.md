@@ -63,17 +63,19 @@ Everything in `TODO.md`'s sections 1 and 2, plus the two debts. In short:
 
 Three features, each a stage of its own, and they are the only ones left:
 
-1. **Group chats.** The rules are already ported (`Cha7Core/Groups.swift`: the
-   members, the tallies, the lines about the group itself, the @mentions) and
-   so is the state (`Cha7Core/GroupFlow.swift`: the signature, the judgement of
-   a new state, the lines it writes, the mentions). The **model** is in the
-   database (schema step 7: `grp`, `mem`, `sys`, `reacts`, `mentions`) and the
-   **fan-out** is in (`Cha7Core/GroupBatch.swift` and the app's send path): a
-   message of mine goes out once per member, and the row keeps what happened
-   with each copy. What is left is the planner's incoming group branches (the
-   payload of a group is still acknowledged and dropped) and the screens
-   (creating a group, the @mentions in the composer, the lines of the group in
-   the chat, the per-member ticks).
+1. **Group chats.** Almost all of it is in: the rules (`Cha7Core/Groups.swift`:
+   the members, the tallies, the lines about the group itself, the @mentions),
+   the state (`Cha7Core/GroupFlow.swift`: the signature, the judgement of a new
+   state, the lines it writes, the mentions, the invitation), the **model** in
+   the database (schema step 7: `grp`, `mem`, `sys`, `reacts`, `mentions`, and
+   step 8: `rc`, the hours of the receipts), the **planner** (a group's state,
+   its messages, its reactions, its receipts per member, the invitation and the
+   "yes"), the **fan-out** (`Cha7Core/GroupBatch.swift` and the app's send
+   path: a message of mine goes out once per member, and the row keeps what
+   happened with each copy) and the **screens** (creating a group, the panel of
+   the members, the invitation with Join / Ignore, the @mentions in the
+   composer, the lines of the group in the chat, the per-member ticks). What is
+   left is the calls of a group, which need WebRTC.
 2. **Calls.** The `p2p` and `gcall` payloads are understood and dropped; the
    signalling is in. The media needs **WebRTC, which is a dependency through
    SPM** — and this app has no dependencies on purpose. Deciding that is the

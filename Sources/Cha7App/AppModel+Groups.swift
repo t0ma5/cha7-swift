@@ -283,6 +283,86 @@ extension AppModel {
         reload()
     }
 
+    // MARK: - The receipts of a group
+
+    /// Whether this person is blocked (the web's `isBlocked`). A blocked member
+    /// of a group does not count for the ticks.
+    func isBlocked(_ pub: String) -> Bool {
+        chats.first { $0.pub == pub }?.status == .blocked
+    }
+
+    /// Are read receipts sent, and theirs shown, in this kind of chat? The
+    /// web's `readOn`: two-way, like WhatsApp — where I do not send "read",
+    /// I do not see theirs either. A group has its own switch, and it only
+    /// counts while the main one is on.
+    func readOn(group: Bool) -> Bool {
+        Receipts.readOn(read: readReceipts, groupRead: groupReadReceipts, group: group)
+    }
+
+    // MARK: - An invitation
+
+    /// The group of a chat, with its row: what an invitation lives in.
+    func groupChat(of peer: String) -> GroupChat? {
+        guard let contact = chats.first(where: { $0.pub == peer }), let group = contact.group else { return nil }
+        return GroupChat(contact: contact, group: group, early: group.early, invite: group.invite,
+                         declined: group.declined, via: group.via)
+    }
+
+    /// The invitation of a group, when it is waiting for my answer.
+    func groupInvite(_ gid: String) -> GroupInvite? {
+        groupInfo(of: gid)?.invite
+    }
+
+    /// My "yes": the invitation is taken, the chat says "You joined", and
+    /// everyone is told (the web's `joinGroup`).
+    ///
+    /// Nothing of the group arrived before: the state was only kept as an
+    /// invitation, and now it is taken as if it had just arrived.
+    func joinGroup(gid: String) async {
+        guard let store, let chat = groupChat(of: gid) else { return }
+        let now = DeviceClock.now()
+        guard let done = GroupFlow.acceptInvite(chat, me: myPub, now: now) else { return }
+        try? store.save(done.chat.contact)
+        let group = done.chat.contact.group ?? chat.group
+        let ver = group.ver
+        for line in done.lines {
+            let row = GroupFlow.sysRow(gid: gid, ver: ver, tag: Groups.joinTag(myPub), line: line, ts: now)
+            try? store.save(row)
+        }
+        // Everyone is told (the `gjoin`): that is when their apps start
+        // writing to me and say "X joined".
+        let payload = Payload.groupJoin(.init(g: gid, ver: ver))
+        for member in Groups.listedMembers(group) where member != myPub {
+            await queueGroupPayload(to: member, payload: payload)
+        }
+        await queueGroupPayload(to: myPub, payload: payload)
+        await flushGroupPayloads()
+        reload()
+    }
+
+    /// Ignore: nobody is told, and the group stays dropped. Only a later
+    /// version of the group that still has me asks again (the web's
+    /// `ignoreInvite`).
+    func ignoreInvite(gid: String) async {
+        guard let store else { return }
+        guard let contact = chats.first(where: { $0.pub == gid }), var group = contact.group,
+              let invite = group.invite else { return }
+        if group.out == "invited" {
+            // Never was in it: the row was only the invitation.
+            try? store.deleteChat(peer: gid)
+            if openPeer == gid { openPeer = nil }
+        } else {
+            group.invite = nil
+            group.declined = max(group.declined ?? 0, invite.state.ver)
+            var row = contact
+            row.group = group
+            try? store.save(row)
+        }
+        // My other devices are told, so they drop it too.
+        await syncToSelf(.groupIgnore(peer: gid, ver: invite.state.ver))
+        reload()
+    }
+
     // MARK: - The payloads that did not go out
 
     /// The queue of the group's payloads: the ones that did not reach the

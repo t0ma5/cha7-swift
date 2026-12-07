@@ -44,15 +44,22 @@ public struct GroupInfo: Sendable, Equatable {
     /// next state, so a member who missed that one can still take it (the
     /// web's `via`).
     public var via: GroupState?
+    /// A state that adds me while I am out of the group, waiting for my yes.
+    public var invite: GroupInvite?
+    /// The highest version of an invitation I ignored: only a later one asks again.
+    public var declined: Int?
+    /// The yes answers that came before the state that lists them (at most 10).
+    public var early: [String]?
 
     public init(id: String, name: String, members: [String], owner: String, ver: Int, sig: String,
                 gone: [String]? = nil, out: String? = nil, pending: [String]? = nil,
                 names: [(key: String, value: String)]? = nil, mentions: Int? = nil,
-                via: GroupState? = nil) {
+                via: GroupState? = nil, invite: GroupInvite? = nil,
+                declined: Int? = nil, early: [String]? = nil) {
         self.id = id; self.name = name; self.members = members; self.owner = owner
         self.ver = ver; self.sig = sig; self.gone = gone; self.out = out
         self.pending = pending; self.names = names; self.mentions = mentions
-        self.via = via
+        self.via = via; self.invite = invite; self.declined = declined; self.early = early
     }
 
     /// The name a member gave themselves, if it is known.
@@ -68,6 +75,7 @@ public struct GroupInfo: Sendable, Equatable {
               lhs.owner == rhs.owner, lhs.ver == rhs.ver, lhs.sig == rhs.sig,
               lhs.gone == rhs.gone, lhs.out == rhs.out, lhs.pending == rhs.pending,
               lhs.mentions == rhs.mentions, lhs.via == rhs.via else { return false }
+        if lhs.invite != rhs.invite || lhs.declined != rhs.declined || lhs.early != rhs.early { return false }
         switch (lhs.names, rhs.names) {
         case (nil, nil): return true
         case let (a?, b?): return a.count == b.count && zip(a, b).allSatisfy { $0.key == $1.key && $0.value == $1.value }
@@ -92,6 +100,9 @@ public struct GroupInfo: Sendable, Equatable {
         if let names { kv.append(("names", .object(names.map { ($0.key, .string($0.value)) }))) }
         if let mentions { kv.append(("mentions", .number(Double(mentions)))) }
         if let via { kv.append(("via", via.json())) }
+        if let invite { kv.append(("invite", invite.json())) }
+        if let declined { kv.append(("declined", .number(Double(declined)))) }
+        if let early { kv.append(("early", .array(early.map { .string($0) }))) }
         return .object(kv)
     }
 
@@ -112,7 +123,10 @@ public struct GroupInfo: Sendable, Equatable {
                          pending: v?["pending"]?.arrayValue?.compactMap { $0.stringValue },
                          names: names,
                          mentions: v?["mentions"]?.numberValue.map { Int($0) },
-                         via: GroupState.parse(v?["via"]))
+                         via: GroupState.parse(v?["via"]),
+                         invite: GroupInvite.parse(v?["invite"]),
+                         declined: v?["declined"]?.numberValue.map { Int($0) },
+                         early: v?["early"]?.arrayValue?.compactMap { $0.stringValue })
     }
 }
 
@@ -179,13 +193,15 @@ public enum Groups {
 
     /// The members of `mem` that still count for a message's ticks: those who
     /// are in the group now. Left out: whoever left or was removed since (their
-    /// receipts are dropped, so they would hold the ticks back for ever) and
-    /// whoever is on the list again but has not said yes.
-    public static func countedMem(_ mem: [String: MemberState]?, _ g: GroupInfo?) -> [String: MemberState] {
+    /// receipts are dropped, so they would hold the ticks back for ever),
+    /// whoever is on the list again but has not said yes, and whoever I blocked
+    /// (`blocked`, the web's `countedMem`).
+    public static func countedMem(_ mem: [String: MemberState]?, _ g: GroupInfo?,
+                                   blocked: (String) -> Bool = { _ in false }) -> [String: MemberState] {
         let all = mem ?? [:]
         guard let g else { return all }
         let active = Set(activeMembers(g))
-        let keep = all.filter { active.contains($0.key) }
+        let keep = all.filter { active.contains($0.key) && !blocked($0.key) }
         return keep.count == all.count ? all : keep
     }
 
@@ -219,6 +235,24 @@ public enum Groups {
         let read = states.filter { $0.r != nil }.count
         return showRead ? "Delivered \(delivered)/\(states.count) · Read \(read)/\(states.count)"
                          : "Delivered \(delivered)/\(states.count)"
+    }
+
+    /// One member's line under "Delivered N/M": how far my message got with
+    /// them, with the time (the web's `memberLine`).
+    ///
+    /// `showRead` false: my read receipts are off, so theirs are not shown
+    /// either.
+    public static func memberLine(_ s: MemberState, showRead: Bool,
+                                   clock: (Double) -> String) -> String {
+        if s.st == "failed" { return "not delivered" }
+        if s.st == "sending" { return "waiting to send" }
+        // A view-once message they opened (told whatever the read-receipts
+        // settings are).
+        if let o = s.o { return "opened " + clock(o) }
+        // My read receipts off: theirs are not shown either.
+        if let r = s.r, showRead { return "read " + clock(r) }
+        if let d = s.d ?? s.r { return "delivered " + clock(d) }
+        return "sent"
     }
 
     /// The members a message of mine could not be sent to.
