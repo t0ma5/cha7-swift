@@ -111,7 +111,13 @@ public actor KeyRing {
 
     /// Called when this device got its chain by making it or by a handoff
     /// (not from a link or backup).
-    public var onNew: (@Sendable () -> Void)?
+    ///
+    /// The ring is an actor, so the hook is set through `setOnNew` and not by
+    /// assigning the property from outside.
+    private var onNew: (@Sendable () -> Void)?
+
+    /// Sets the hook that runs when this device gets a new chain.
+    public func setOnNew(_ hook: @escaping @Sendable () -> Void) { onNew = hook }
 
     private let me: Identity
     private let store: KeyStore

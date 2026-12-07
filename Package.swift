@@ -36,5 +36,8 @@ let package = Package(
                           resources: [.copy("Resources/InterVariable.ttf"),
                                      .copy("Resources/Inter-OFL.txt")]),
         .testTarget(name: "Cha7CoreTests", dependencies: ["Cha7Core"]),
+        // The app's own pieces that can be checked without a window: the
+        // backup file, which is sealed with a key the automatic backup keeps.
+        .testTarget(name: "Cha7AppTests", dependencies: ["Cha7App", "Cha7Core"]),
     ]
 )

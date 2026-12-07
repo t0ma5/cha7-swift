@@ -182,6 +182,40 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     AAC in an m4a), `AppModel+Voice.swift` (the one running recording, the
     draft per chat), `VoicePlayerView.swift` (the player, the bars in the
     accent colour) and the mic button of the composer.
+- [x] **Automatic backup to a folder.** — DONE.
+  - Web: `lib/autobackup.ts` and `components/AutoBackup.svelte`: a copy of
+    the account is written into a folder of the person's own, every day or
+    every week, without being asked, keeping the last four files and
+    touching nothing else in the folder.
+  - Native: `Cha7Core/AutoBackup.swift` (the rules: when one is due, when a
+    failed try may be repeated, the name of the file, which files go, the
+    words of the status line), `AppModel+AutoBackup.swift` (the run: the
+    file is written, the old ones go, the row remembers when it was the
+    last time) and `AutoBackupView.swift` (the rows of the settings and the
+    sheet that turns it on). The run happens when the app comes back to the
+    front, like the web; the first copy is written the moment it is turned on,
+    and stopping is asked for twice, as in the web.
+  - The key that opens the files is kept in the system's Keychain, not in
+    the database: the rows of this app are plain text (the web seals that
+    row only while the app lock is on). The passphrase is asked once and
+    never kept, as in the web.
+  - Checked: `scripts/autobackup-parity` runs the web's own `autobackup.ts`
+    inside node and compares it with this port, case by case, over 91 cases
+    frozen in `AutoBackupVectors.json`. And the file itself: the app's own
+    test seals a file with the key and opens it again with the passphrase.
+
+- [ ] **One sound at a time.** — NOT DONE.
+  - Web: `lib/solo.ts`: a voice note, an audio file or a video that starts
+    playing pauses any other one that is playing.
+  - Native: every player is its own, so two notes can sound at once.
+
+- [ ] **The tags of the attached files.** — NOT DONE.
+  - Web: `lib/transcode.ts` and `lib/transcode-video.ts`: every attached
+    audio file and every clip is re-encoded before it is sealed, which drops
+    the tags (artist, album, cover, comments) and the metadata (where and
+    when it was filmed, the camera).
+  - Native: the photos are re-encoded (the GPS of a phone photo goes), but
+    an audio file or a video goes as it is, with its tags.
 
 - [ ] **The icons.** — NOT THE SAME, ON PURPOSE.
   - Web: `lib/fa.ts`, a generated subset of Font Awesome (the paths are

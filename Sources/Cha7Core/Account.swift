@@ -24,14 +24,18 @@ public protocol SeedKeeping: Sendable {
     func clear() throws
 }
 
-/// The Keychain, the system's own answer.
-public struct KeychainSeeds: SeedKeeping {
+/// An item of this app's own in the system's Keychain.
+///
+/// The seed has its own item ("identity") and the automatic backup's key
+/// another one ("autoBackup"): a secret of the app is never in the
+/// database, because the rows of this app are plain text.
+public struct KeychainItem: Sendable {
     /// The item's service: this app's own.
     public static let service = "app.cha7.mac"
-    /// The item's account: the identity of this device.
-    public static let account = "identity"
+    /// The item's account: what says which one it is.
+    public let account: String
 
-    public init() {}
+    public init(account: String) { self.account = account }
 
     /// What the system said, as its own code.
     public enum Failure: Error, Equatable {
@@ -42,11 +46,12 @@ public struct KeychainSeeds: SeedKeeping {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
-            kSecAttrAccount as String: Self.account,
+            kSecAttrAccount as String: account,
         ]
     }
 
-    public func seed() throws -> Data? {
+    /// The bytes of the item, or nil when it is not there.
+    public func read() throws -> Data? {
         var q = query()
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -57,24 +62,59 @@ public struct KeychainSeeds: SeedKeeping {
         return out as? Data
     }
 
-    public func put(_ seed: Data) throws {
+    /// The item is (re)written with these bytes.
+    public func write(_ data: Data) throws {
         var q = query()
-        q[kSecValueData as String] = seed
+        q[kSecValueData as String] = data
         // Unlocked with the login keychain, and never on another Mac.
         q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let status = SecItemAdd(q as CFDictionary, nil)
         if status == errSecDuplicateItem {
-            let up = SecItemUpdate(query() as CFDictionary, [kSecValueData as String: seed] as CFDictionary)
+            let up = SecItemUpdate(query() as CFDictionary, [kSecValueData as String: data] as CFDictionary)
             guard up == errSecSuccess else { throw Failure.status(up) }
             return
         }
         guard status == errSecSuccess else { throw Failure.status(status) }
     }
 
+    /// The item is gone.
     public func clear() throws {
         let status = SecItemDelete(query() as CFDictionary)
         if status == errSecItemNotFound { return }
         guard status == errSecSuccess else { throw Failure.status(status) }
+    }
+}
+
+/// The Keychain, the system's own answer.
+public struct KeychainSeeds: SeedKeeping {
+    /// The item's service: this app's own.
+    public static let service = KeychainItem.service
+    /// The item's account: the identity of this device.
+    public static let account = "identity"
+
+    /// The item itself.
+    private let item = KeychainItem(account: account)
+
+    public init() {}
+
+    /// What the system said, as its own code.
+    public enum Failure: Error, Equatable {
+        case status(Int32)
+    }
+
+    public func seed() throws -> Data? {
+        do { return try item.read() }
+        catch let KeychainItem.Failure.status(code) { throw Failure.status(code) }
+    }
+
+    public func put(_ seed: Data) throws {
+        do { try item.write(seed) }
+        catch let KeychainItem.Failure.status(code) { throw Failure.status(code) }
+    }
+
+    public func clear() throws {
+        do { try item.clear() }
+        catch let KeychainItem.Failure.status(code) { throw Failure.status(code) }
     }
 }
 

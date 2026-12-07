@@ -103,11 +103,23 @@ enum BackupCodec {
                                       salt: salt, N: kdfN, r: kdfR, p: kdfP, dkLen: 32) else {
             throw BackupFailure.refused("Backup failed.")
         }
+        return try makeFileText(seed: seed, name: name, cert: cert, admin: admin, created: created,
+                                chain: chain, contacts: contacts, messages: messages, invites: invites,
+                                key: key, salt: salt)
+    }
+
+    /// The same file, sealed with a key made earlier: the automatic backup
+    /// asks the passphrase once and keeps only the key (the web's
+    /// `createBackupWithKey`).
+    static func makeFileText(seed: Data, name: String, cert: String, admin: Bool,
+                             created: Double, chain: Chain, contacts: [Contact], messages: [Message],
+                             invites: [String: Double], key: Data, salt: Data) throws -> Data {
         let nonce = cha7RandomBytes(24)
         let kdf: [String: Any] = [
             "name": "scrypt", "N": kdfN, "r": kdfR, "p": kdfP,
             "salt": Base64URL.encode(salt),
         ]
+        let now = Date().millisSinceEpoch
         let payload: [String: Any] = [
             "seed": Base64URL.encode(seed),
             "fs": ["e": chain.e, "ck": Base64URL.encode(chain.ck)],
@@ -116,7 +128,9 @@ enum BackupCodec {
             "admin": admin,
             "created": Int(created),
             "contacts": contacts.map { contactJSON($0) },
-            "messages": messages.map { messageJSON($0) },
+            // A disappearing message whose time has passed does not go into
+            // the file (the web's createBackupWithKey).
+            "messages": liveMessages(messages, now: now).map { messageJSON($0) },
             "invites": invites,
         ]
         let plain = try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
@@ -242,6 +256,12 @@ enum BackupCodec {
 
     // MARK: The payload, out
 
+    /// The messages that go into a file: a disappearing message whose time
+    /// has passed does not (the web's createBackupWithKey).
+    static func liveMessages(_ messages: [Message], now: Double = Date().millisSinceEpoch) -> [Message] {
+        messages.filter { ($0.exp ?? Double.greatestFiniteMagnitude) > now }
+    }
+
     static func contactJSON(_ c: Contact) -> [String: Any] {
         var d: [String: Any] = [
             "pub": c.pub, "name": c.name, "alias": c.alias, "status": c.status.rawValue,
@@ -274,6 +294,10 @@ enum BackupCodec {
         if m.fwd { d["fwd"] = true }
         if let r = m.reactMe { d["reactMe"] = r }
         if let r = m.reactThem { d["reactThem"] = r }
+        // A disappearing message keeps its timer and the time it is due: a
+        // restore deletes it when it is due (the web's "exp" and "ttl").
+        if let exp = m.exp { d["exp"] = exp }
+        if let ttl = m.ttl { d["ttl"] = ttl }
         return d
     }
 
@@ -348,6 +372,11 @@ enum BackupCodec {
               let status = MessageStatus(rawValue: statusRaw) else { return nil }
         let sts = object["sts"]?.numberValue
         let type = object["type"]?.stringValue
+        // A disappearing message whose time has passed does not come back
+        // (the web's cleanMessages drops the row).
+        let exp = object["exp"]?.numberValue
+        let ttl = object["ttl"]?.intValue.map { Int($0) }
+        if let exp, exp <= Date().millisSinceEpoch { return nil }
         let kind = object["kind"]?.stringValue.flatMap(MessageKind.init(rawValue:))
         let deleted = object["deleted"]?.boolValue == true
         let starred = object["starred"]?.boolValue == true
@@ -364,7 +393,8 @@ enum BackupCodec {
                        id: id, out: out, ts: ts, sts: sts, status: status,
                        type: type, kind: kind, text: text, media: media,
                        reply: reply, once: once, edited: edited, deleted: deleted,
-                       starred: starred, fwd: fwd, reactMe: reactMe, reactThem: reactThem)
+                       starred: starred, fwd: fwd, reactMe: reactMe, reactThem: reactThem,
+                       ttl: ttl, exp: exp)
     }
 
     static func mediaFromJSON(_ v: JSONValue) -> MediaMeta? {
@@ -504,21 +534,9 @@ extension AppModel {
 
         let chats = (try? store.chatList()) ?? []
         let requests = (try? store.requestList()) ?? []
-        var messages: [Message] = []
-        for c in chats + requests {
-            messages.append(contentsOf: try allMessages(peer: c.pub))
-        }
-
-        var invites: [String: Double] = [:]
-        if let kv = await store.get("myInvites"), let pairs = kv.object {
-            for (k, v) in pairs {
-                if BackupCodec.isPubkey(k), let d = v.numberValue {
-                    invites[k] = d
-                }
-            }
-        }
-
         let contacts = chats + requests
+        let messages = backupMessages(for: contacts)
+        let invites = await backupInvites()
         let messagesForFile = messages.map { Self.scrubForBackup($0) }
         let file = try await Task.detached(priority: .userInitiated) {
             try BackupCodec.makeFileText(seed: seed, name: name, cert: cert,
@@ -646,6 +664,30 @@ extension AppModel {
     }
 
     // MARK: shared helpers (window thread, synchronous modal panels)
+
+    /// The messages that go into a backup file: every chat, the requests
+    /// included.
+    func backupMessages(for contacts: [Contact]) -> [Message] {
+        var out: [Message] = []
+        for c in contacts {
+            out.append(contentsOf: (try? allMessages(peer: c.pub)) ?? [])
+        }
+        return out
+    }
+
+    /// The invitations that go into a backup file.
+    func backupInvites() async -> [String: Double] {
+        var invites: [String: Double] = [:]
+        guard let store else { return invites }
+        if let kv = await store.get("myInvites"), let pairs = kv.object {
+            for (k, v) in pairs {
+                if BackupCodec.isPubkey(k), let d = v.numberValue {
+                    invites[k] = d
+                }
+            }
+        }
+        return invites
+    }
 
     private func allMessages(peer: String) throws -> [Message] {
         guard let store else { return [] }

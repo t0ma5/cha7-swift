@@ -530,6 +530,19 @@ final class AppModel: ObservableObject {
 
             let ring = KeyRing(me: identity, store: store)
             await ring.load()
+            // Rotating keys that did not come from a backup or a link: every
+            // backup file made before cannot bring them back, so the row
+            // forgets that a backup was made (the web's `keys.onNew`). An
+            // automatic backup is then due.
+            await ring.setOnNew { [weak store] in
+                guard let store else { return }
+                Task {
+                    guard let row = await store.get("identity"), var pairs = row.object else { return }
+                    guard pairs.contains(where: { $0.key == "backedUpAt" }) else { return }
+                    pairs.removeAll { $0.key == "backedUpAt" }
+                    await store.set("identity", .object(pairs))
+                }
+            }
             self.ring = ring
 
             let socket = InboxSocket(me: identity, origin: origin, deviceId: deviceId)
@@ -975,6 +988,9 @@ final class AppModel: ObservableObject {
         // And the rest of that sheet, scrolled: the settings screen is taller
         // than any window.
         let okSettingsBottom = Snapshot.sheetScrolled(by: 900, to: dir + "/settings-bottom.png")
+        // The backup card, where the automatic backup lives: the picture is
+        // the only proof that these rows draw.
+        let okSettingsBackup = Snapshot.sheetScrolled(by: -2000, to: dir + "/settings-backup.png")
         // The search over the chat (the web's Ctrl/Cmd+F): its own picture,
         // because it is a screen of its own.
         AppModel.settingsState.shown = false
@@ -1009,9 +1025,9 @@ final class AppModel: ObservableObject {
         // tick next to the name.
         try? await Task.sleep(nanoseconds: 500_000_000)
         let okHeader = Snapshot.wholeWindow(to: dir + "/header.png")
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

@@ -77,6 +77,10 @@ struct BackupSection: View {
                 .foregroundStyle(Cha7Palette.muted)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // The automatic backup: the same file, written into a folder
+            // without being asked (the web's `AutoBackup.svelte`).
+            Divider()
+            AutoBackupSection()
         }
     }
 
