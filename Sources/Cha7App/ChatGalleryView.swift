@@ -347,11 +347,14 @@ struct ChatGalleryView: View {
                 if let url = URL(string: item.href) {
                     Link(destination: url) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(hostLabel(item.href))
+                            // The site's label when the site is a known one
+                            // ("YouTube · video"), else the host. The address
+                            // stays under it (the web's gallery).
+                            Text(TextLinks.siteLabel(item.href) ?? hostLabel(item.href))
                                 .font(Cha7Type.button)
                                 .foregroundStyle(Cha7Palette.text)
                                 .lineLimit(1)
-                            Text(shortLink(item.href))
+                            Text(TextLinks.shortLink(item.href))
                                 .font(Cha7Type.note)
                                 .foregroundStyle(Cha7Palette.accent)
                                 .lineLimit(1)
@@ -482,20 +485,6 @@ struct ChatGalleryView: View {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
-    /// A link as it is shown: without "https://" and without "www.".
-    private func shortLink(_ href: String) -> String {
-        var text = href
-        if let range = text.range(of: "^[Hh][Tt][Tt][Pp][Ss]?://", options: .regularExpression) {
-            text = String(text[range.upperBound...])
-        }
-        if text.range(of: "^[Ww][Ww][Ww]\\.[^/?#]*\\.", options: .regularExpression) != nil {
-            text = String(text.dropFirst(4))
-        }
-        if text.range(of: "^([^/?#]+)/$", options: .regularExpression) != nil {
-            text = String(text.dropLast())
-        }
-        return text.isEmpty ? href : text
-    }
 }
 
 // MARK: - The grouping

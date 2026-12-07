@@ -634,10 +634,19 @@ The full list, item by item, with the size of each one, is
 | Hide cha7 in the app switcher | `lib/cover.ts` | done (`AppModel+Switcher.swift`) |
 | A gallery of one chat | `components/MediaGallery.svelte` | done (`AppModel+Gallery.swift`, `ChatGalleryView.swift`) |
 | Import WhatsApp / Telegram | `lib/importer.ts` | done (`Importer.swift`, `ImportView.swift`) |
+| The text of the chat | `lib/text.ts`, `lib/markdown.ts` | done: a link to a known site is drawn as its label (`YouTube · video`), a long link is cut in the middle, a message of one emoji is drawn large and without a bubble, and the white space nobody meant is left out (`TextLinks.swift`, `TextEmoji.swift`, `Markdown.swift`) |
 | Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |
 | Groups | `lib/groups.ts`, `components/NewGroup.svelte` | the rules are in (`Groups.swift`); the state is not stored and there are no screens |
 | Calls | `lib/call.svelte.ts`, `lib/rtc.ts` | the `p2p` and `gcall` payloads are understood and dropped; the media needs WebRTC (a dependency through SPM) |
 | Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | nothing |
+
+**The one deliberate difference: the emoji are old school.** The app never
+draws a colour emoji: a reaction is drawn as its text emoticon (`:)` `<3`
+`:D` `:P` `(T)` `:'(`) and a message of one emoji is drawn as the emoticon that
+stands for it, large and without a bubble. On the wire nothing changes: the
+reactions and the messages still carry the emoji the web uses, so the other
+app sees exactly what it would see from the web. The table is in
+`Cha7Core/TextEmoji.swift` (`emoticons`) and it is one line per reaction.
 
 The two debts are settled:
 

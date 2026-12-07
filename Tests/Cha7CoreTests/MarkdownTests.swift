@@ -125,4 +125,251 @@ final class MarkdownTests: XCTestCase {
         XCTAssertEqual(plainText("- item"), "item")
         XCTAssertEqual(plainText("# Title"), "Title")
     }
+
+    // ---------- tidy white space: only what is drawn ----------
+
+    /// The blocks of a text as the web client draws them, written as text: the
+    /// same helpers the web's `text-test.ts` uses (`show` and `showB`).
+    private func showB(_ blocks: [Block]) -> String {
+        blocks.map { b -> String in
+            switch b {
+            case .p(let spans):
+                return show(spans)
+            case .h(let level, let spans):
+                return "<h\(level) \(show(spans))>"
+            case .pre(let text, let lang):
+                let tag = lang.isEmpty ? "" : ":" + lang
+                return "<pre\(tag):\(text)>"
+            case .hr:
+                return "<hr>"
+            case .quote(let blocks):
+                return "<q \(showB(blocks))>"
+            case .list(let ordered, let items):
+                let body = items.map { it -> String in
+                    let num = it.num.map { n in String(n) } ?? ""
+                    let box = it.box.map { $0 == .done ? "[x]" : "[ ]" } ?? ""
+                    return num + box + "(" + showB(it.blocks) + ")"
+                }.joined(separator: " ")
+                return "<" + (ordered ? "ol" : "ul") + " " + body + ">"
+            case .table(let align, let head, let rows):
+                let columns = align.map { $0.rawValue }.joined(separator: ",")
+                let cells = ([head] + rows)
+                    .map { row in row.map { show($0) }.joined(separator: "¦") }
+                    .joined(separator: " / ")
+                return "<t" + columns + " " + cells + ">"
+            }
+        }.joined(separator: " ⏎ ")
+    }
+
+    /// The spans of a block as text: `B:bold`, `{code}`, `[link]` (with
+    /// `(host)` when one is shown), a spoiler's number in front (0~…).
+    private func show(_ spans: [Span]) -> String {
+        spans.map { p -> String in
+            let sp = p.sp.map { n in String(n) + "~" } ?? ""
+            let st = (p.b ? "B" : "") + (p.i ? "I" : "") + (p.s ? "S" : "")
+            if let href = p.href {
+                let host = p.host.map { h in "(" + h + ")" } ?? ""
+                return sp + st + "[" + p.text + host + "]"
+            }
+            if p.code { return sp + st + "{" + p.text + "}" }
+            return sp + st + ":" + p.text
+        }.joined(separator: "|")
+    }
+
+    /// The blocks of a text, as the web's `kinds` helper: what is drawn, to
+    /// check that tidying did not change what the text is parsed as.
+    private func kinds(_ blocks: [Block]) -> String {
+        blocks.map { b -> String in
+            switch b {
+            case .quote(let blocks):
+                return "q(" + kinds(blocks) + ")"
+            case .list(_, let items):
+                let inner = items.map { kinds($0.blocks) }.joined(separator: ";")
+                return "l(" + inner + ")"
+            case .p:
+                return "p"
+            case .h:
+                return "h"
+            case .pre:
+                return "pre"
+            case .hr:
+                return "hr"
+            case .table:
+                return "table"
+            }
+        }.joined(separator: ",")
+    }
+
+    /// The blocks of a text as they are drawn, written as text.
+    private func assertShown(_ text: String, _ want: String, _ name: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(showB(shownBlocks(text)), want, name, file: file, line: line)
+    }
+
+    func testTidySpacesAndTabsAtEndOfLinesGo() {
+        assertShown("a  \nb\t\nc \t ", ":a\nb\nc", "spaces and tabs at the end of lines go")
+    }
+
+    func testTidyKeepsOneEmptyLine() {
+        assertShown("a\n\nb", ":a\n\nb", "one empty line stays")
+    }
+
+    func testTidyTwoEmptyLinesAreOne() {
+        assertShown("a\n\n\nb", ":a\n\nb", "two empty lines are one")
+    }
+
+    func testTidyManyEmptyLinesAreOne() {
+        assertShown("a\n\n\n\n\n\nb", ":a\n\nb", "many empty lines are one")
+    }
+
+    func testTidyLinesOfOnlySpacesAreEmptyLines() {
+        assertShown("a\n  \n\t\n   \nb", ":a\n\nb", "lines of only spaces are empty lines")
+    }
+
+    func testTidyEmptyLinesBeforeAndAfterTheMessageGo() {
+        assertShown("\n\n  \na\n\n\n", ":a", "empty lines before and after the message go")
+    }
+
+    func testTidyKeepsTheIndentOfTheFirstLine() {
+        assertShown("\n   a\n  b", ":   a\n  b", "the indent of the first line stays")
+    }
+
+    func testTidyKeepsSpacesInsideALine() {
+        assertShown("a   b    c", ":a   b    c", "spaces inside a line stay")
+    }
+
+    func testTidyPlainTextIsTheSameText() {
+        assertShown("hola mundo", ":hola mundo", "plain text is the same text")
+    }
+
+    func testTidyInlineCodeIsAsTyped() {
+        assertShown("run `a  ` \nnow `  b  `", ":run |{a  }|:\nnow |{ b }", "inline code is as typed")
+    }
+
+    func testTidyCodeAtTheEndOfALineKeepsItsSpaces() {
+        assertShown("x `  y  `", ":x |{ y }", "code at the end of a line keeps its spaces")
+    }
+
+    func testTidyACodeBlockIsAsTyped() {
+        assertShown("```\na  \n\n\n\nb\t\n```", "<pre:a  \n\n\n\nb\t>", "a code block is as typed")
+    }
+
+    func testTidyACodeBlockBetweenText() {
+        assertShown("a  \n\n\n\n```\nx  \n\n\n\ny\n```\n\n\n\nb  ", ":a ⏎ <pre:x  \n\n\n\ny> ⏎ :b",
+                    "a code block between text")
+    }
+
+    func testTidyAnUnclosedCodeBlockIsAsTyped() {
+        assertShown("a\n```py\nx  \n\n\n\ny  ", ":a ⏎ <pre:py:x  \n\n\n\ny  >",
+                    "an unclosed code block is as typed")
+    }
+
+    func testTidyATildeFenceToo() {
+        assertShown("~~~\na  \n\n\n\nb\n~~~", "<pre:a  \n\n\n\nb>", "a tilde fence too")
+    }
+
+    func testTidyACodeBlockInAQuoteAndInAList() {
+        assertShown("> ```\n> a  \n>\n>\n>\n> b\n> ```\n\n- x\n  ```\n  c  \n\n\n\n  d\n  ```",
+                    "<q <pre:a  \n\n\n\nb>> ⏎ <ul (:x ⏎ <pre:c  \n\n\n\nd>)>",
+                    "a code block in a quote and in a list")
+    }
+
+    func testTidyWithBoldLinksAndASpoiler() {
+        assertShown("**a**  \n\n\n\nhttps://a.example/x  \n||s||  ",
+                    "B:a|:\n\n|[https://a.example/x]|:\n|0~:s",
+                    "with bold, links and a spoiler")
+    }
+
+    func testTidyParagraphsBetweenBlocks() {
+        assertShown("# T  \n\n\n\na  \n\n\n\nb  \n\n\n- c  \n\n\n\nend  ",
+                    "<h1 :T> ⏎ :a\n\nb ⏎ <ul (:c)> ⏎ :end",
+                    "paragraphs between blocks")
+    }
+
+    func testTidyInsideAListItemAndAQuote() {
+        assertShown("- a  \n  b\n\n\n\n  c  \n> q  \n> r   ",
+                    "<ul (:a\nb\n\nc)> ⏎ <q :q\nr>",
+                    "inside a list item and a quote")
+    }
+
+    func testTidyAListKeepsItsItems() {
+        assertShown("- a  \n- b\n\n- c  ", "<ul (:a) (:b) (:c)>",
+                    "a list keeps its items and loses only the spaces")
+    }
+
+    func testTidyATableAndARuleAreLeftAlone() {
+        assertShown("| a | b |\n|---|---|\n| 1 | 2 |\n\n\n\n---\n\n\n\nx  ",
+                    "<t, :a¦:b / :1¦:2> ⏎ <hr> ⏎ :x",
+                    "a table and a rule are left alone")
+    }
+
+    /// Tidying is done after parsing, so it can't change what the text is
+    /// parsed as: the blocks are the same ones.
+    func testTidyShowsTheSameBlocksAsTheTextIsParsedAs() {
+        let texts = [
+            "# T  \n- a  \n\n\n\n- b\n\n\n> q  \n\n1. x  \n   y  ",
+            "a | b  \n---|---  \n1 | 2  ",
+            "- [ ] a  \n- [x] b  ",
+            "```js  \nx\n```  ",
+            "  \n\n# T\n\n\n"
+        ]
+        for text in texts {
+            XCTAssertEqual(kinds(shownBlocks(text)), kinds(formatText(text)),
+                           "the same blocks as typed: \(text)")
+        }
+    }
+
+    func testTidyDoesNotChangeFormatText() {
+        XCTAssertEqual(showB(formatText("a  \n\n\n\nb  ")), ":a  \n\n\n\nb  ",
+                       "formatText itself is not tidied")
+    }
+
+    func testTidyDoesNotChangeTheBlocksItIsGiven() {
+        let blocks = formatText("a  \n\n\n\nb  ")
+        let before = showB(blocks)
+        _ = tidyBlocks(blocks)
+        XCTAssertEqual(showB(blocks), before, "tidyBlocks does not change the blocks it is given")
+    }
+
+    /// A text too long to format is shown as typed, so it is not tidied either.
+    func testTidyATextTooLongToFormatIsAsTyped() {
+        let long = String(repeating: "a  \n\n\n\n", count: 6000)
+        XCTAssertEqual(showB(shownBlocks(long)), ":" + long, "a text too long to format is as typed")
+    }
+
+    func testTidyManySpacesAreTidiedQuickly() {
+        let text = String(repeating: " ", count: 15_000) + "x\n" + String(repeating: " \n", count: 5_000) + "y"
+        let t0 = Date()
+        _ = shownBlocks(text)
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 1.0, "many spaces are tidied quickly")
+    }
+
+    /// The text is never changed: one-line summaries, links and copies come
+    /// from the text as typed.
+    func testTidyNeverChangesTheText() {
+        let texts = [
+            "a  \n\n\n\nb  ",
+            "  hola  ",
+            "a \n b",
+            "see https://www.example.com/news/2026/12/06/world/europe/some-article-name  \n\n\n\nok",
+            "\u{1F600} \u{1F600}"
+        ]
+        for text in texts {
+            XCTAssertEqual(plainText(text), text, "plainText returns the text as typed: \(text)")
+            // Only white space is ever removed: the words are the same ones.
+            let shown = spansOf(shownBlocks(text)).map { $0.text }.joined()
+            XCTAssertEqual(squash(shown), squash(text), "only white space changes: \(text)")
+        }
+    }
+
+    func testTidyPlainTextOfFormattedTextKeepsItsLines() {
+        XCTAssertEqual(plainText("**a**  \n\n\n\nb"), "a  \n\n\n\nb",
+                       "plainText of formatted text keeps its lines")
+    }
+
+    /// The text without its white space: what is drawn is the text that was
+    /// typed, once the white space nobody meant is gone.
+    private func squash(_ s: String) -> String {
+        s.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).joined()
+    }
 }

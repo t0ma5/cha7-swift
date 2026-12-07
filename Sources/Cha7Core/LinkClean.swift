@@ -91,18 +91,23 @@ public enum LinkClean {
         return false
     }
 
-    /// `/(^|\.)amazon\.[a-z.]+$/`: the host is Amazon's own (or one of its
-    /// country's), at the start or after a dot. The rule is the web's regex,
-    /// read as it is written — the hand-written version only understood
-    /// `www.amazon.es` and not `amazon.es`.
+    /// `/(^|\.)amazon\.(?:[a-z]{2,3}|(?:co|com)\.[a-z]{2})$/`: the host is
+    /// Amazon's own (or one of its country's), at the start or after a dot.
+    /// The rule is the web's regex, read as it is written — the hand-written
+    /// version only understood `www.amazon.es` and not `amazon.es`.
     static func isAmazonHost(_ host: String) -> Bool {
-        matchesSiteHost(host, "amazon")
+        isCountrySiteHost(host, "amazon")
     }
 
-    /// `/(^|\.)site\.[a-z.]+$/`: the host ends with the site's name and
-    /// then only lowercase letters and dots.
-    static func matchesSiteHost(_ host: String, _ site: String) -> Bool {
-        let pattern = "(^|\\.)" + site + "\\.[a-z.]+$"
+    /// Sites with a domain per country (google.de, amazon.co.uk, google.com.br):
+    /// the name, then one ending of the kinds countries use (`de`, `com`,
+    /// `co.uk`, `com.br`) and nothing after it. So `google.scam.com` and
+    /// `amazon.com.scam.net` are not Google or Amazon: only the real domain
+    /// counts, never a look-alike that has the name in front of someone else's.
+    ///
+    /// `/(^|\.)site\.(?:[a-z]{2,3}|(?:co|com)\.[a-z]{2})$/`.
+    static func isCountrySiteHost(_ host: String, _ site: String) -> Bool {
+        let pattern = "(^|\\.)" + site + "\\.(?:[a-z]{2,3}|(?:co|com)\\.[a-z]{2})$"
         let re = try! NSRegularExpression(pattern: pattern)
         let ns = host as NSString
         return re.firstMatch(in: host, options: [], range: NSRange(location: 0, length: ns.length)) != nil
@@ -223,10 +228,9 @@ public enum LinkClean {
         return WebURL("https://\(rest)\(search)\(u.fragment.isEmpty ? "" : "#\(u.fragment)")")
     }
 
-    /// `/(^|\.)google\.[a-z.]+$/`.
-    /// `/(^|\.)google\.[a-z.]+$/`.
+    /// `/(^|\.)google\.(?:[a-z]{2,3}|(?:co|com)\.[a-z]{2})$/`.
     static func isGoogleHost(_ host: String) -> Bool {
-        matchesSiteHost(host, "google")
+        isCountrySiteHost(host, "google")
     }
 }
 

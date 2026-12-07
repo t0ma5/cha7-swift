@@ -1,12 +1,17 @@
 // Block rendering for message text: the port of the web client's
 // `FormattedText.svelte` (the `blk`/`inl` snippets).
 //
-// The parser (`Cha7Core.formatText`) hands the tree of blocks to draw —
+// The parser (`Cha7Core.shownBlocks`) hands the tree of blocks to draw —
 // paragraphs and headings holding spans, code blocks, rules, quotes, lists and
 // tables. What this draws is what the browser draws there: same characters,
 // same styles, same spoiler rules. Anything the parser does not model is left
 // as it is: a long line keeps its markers, and a long text is drawn as links
 // only.
+//
+// `shownBlocks` is the web's `shownBlocks`: the text is formatted and then
+// tidied (the spaces at the end of a line and the empty lines nobody meant
+// are left out). It is only what is drawn: the message, the copies, the
+// quotes and the search keep the text as typed.
 
 import SwiftUI
 import Cha7Core
@@ -26,15 +31,18 @@ struct MessageBlocks: View {
     var baseSize: CGFloat = 16
     /// Whether the message is one of mine (aligned right).
     var out: Bool = false
+    /// The message is one emoji: it is drawn large, without a bubble (the
+    /// web's `big`).
+    var big: Bool = false
     /// Shared for the whole bubble: one tap reveals every spoiler in it.
     var revealed: Binding<Bool> = .constant(false)
 
     private var align: TextAlignment { out ? .trailing : .leading }
 
     var body: some View {
-        BlockFlow(revealed: revealed, blocks: formatText(text),
+        BlockFlow(revealed: revealed, blocks: shownBlocks(text),
                   link: link, textColor: textColor, quiet: quiet,
-                  baseSize: baseSize, align: align)
+                  baseSize: baseSize, align: align, big: big)
             .textSelection(.enabled)
     }
 }
@@ -48,6 +56,8 @@ private struct BlockFlow: View {
     let quiet: Color
     let baseSize: CGFloat
     let align: TextAlignment
+    /// The message is one emoji: drawn large (the web's `.emo`).
+    var big: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -61,7 +71,10 @@ private struct BlockFlow: View {
     private func blockView(_ block: Block) -> some View {
         switch block {
         case .p(let spans):
-            textView(spans, size: baseSize, weight: .regular, lineHeight: 1.45)
+            // A message of one emoji is drawn 2.2 times the text, with the
+            // web's line height for it (1.15): bigger reads as a sticker.
+            textView(spans, size: big ? baseSize * 2.2 : baseSize,
+                     weight: .regular, lineHeight: big ? 1.15 : 1.45)
         case .h(let level, let spans):
             textView(spans, size: headingSize(level), weight: .bold, lineHeight: 1.25)
         case .pre(let text, let lang):
@@ -95,7 +108,20 @@ private struct BlockFlow: View {
         var out = AttributedString()
         for span in spans {
             let hidden = span.sp != nil && !revealed
-            let text = hidden ? SPOILER_MASK : span.text
+            // A link whose text is its own address is drawn as the site's
+            // label when the site is a known one (`YouTube · video`), else
+            // short (no https://, no www.) and, when long, cut in the middle
+            // (the web's `shownLink`). Only what is drawn: the message, the
+            // copies, the quotes and the search keep the whole address, and
+            // the link opens it.
+            let shown: String
+            if let href = span.href, !hidden,
+               span.text == href || "https://" + span.text == href {
+                shown = TextLinks.shownLink(span.text, href: href)
+            } else {
+                shown = span.text
+            }
+            let text = hidden ? SPOILER_MASK : shown
             var piece = AttributedString(text)
             if let href = span.href, let url = URL(string: href) {
                 // The link attribute is what makes a tap open it; the colour
@@ -130,6 +156,16 @@ private struct BlockFlow: View {
             }
             if piece.foregroundColor == nil { piece.foregroundColor = textColor }
             out += piece
+            // A `[text](address)` link shows the host the address really has,
+            // small and muted after the text (the web's `.host`): a link that
+            // says one thing and points to another must not look like the
+            // site it names.
+            if let host = span.host, span.href != nil, !hidden {
+                var piece2 = AttributedString(" (\(host))")
+                piece2.font = .custom(Cha7Font.family, size: size * 0.8)
+                piece2.foregroundColor = quiet
+                out += piece2
+            }
         }
         return out
     }

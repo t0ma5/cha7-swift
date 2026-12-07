@@ -15,7 +15,27 @@ Mark a box when it is done, and delete the line when it is. The README's
 items marked as such below. Sections 3 and 4 are what is left, and they are a
 stage of their own. The handover note is **[HANDOVER.md](HANDOVER.md)**.
 
+**The one difference with the web, on purpose: the emoji are old school.** The
+app never draws a colour emoji. A reaction is drawn as its text emoticon
+(`:)`, `<3`, `:D`, `:P`, `(T)`, `:'(`) and a message that is only one emoji is
+drawn as the emoticon that stands for it, large and without a bubble. On the
+wire nothing changes: the emoji of the web are the ones that travel, so the
+other app sees the same thing it would see from the web. The table is in
+`Cha7Core/TextEmoji.swift`.
+
 ## 1. Small — a screen or a setting
+
+- [x] **The text of the chat, as the web of today draws it.**
+  - Web: `lib/text.ts` (`shortLink`, `cutLink`, `siteLabel`, `shownLink`,
+    `bigEmoji`), `lib/markdown.ts` (`tidyBlocks`, `shownBlocks`).
+  - Native: `Cha7Core/TextLinks.swift` (the label of a known site, the link
+    cut in the middle), `Cha7Core/TextEmoji.swift` (the message of one emoji,
+    and the table of emoticons), `Cha7Core/Markdown.swift` (`shownBlocks`,
+    the white space nobody meant left out), and the drawing in
+    `BlocksView.swift` and `MessageBubble.swift`.
+  - Note: the link cleaner trusts Google and Amazon only on their real
+    country domains now (`google.de`, `amazon.co.uk`), never on a look-alike
+    like `google.scam.com`.
 
 - [x] **Text size.** Small / Normal / Large, for this device.
   - Web: `lib/textsize.ts`, `app.css` (`--text-scale`: 0.9 / 1 / 1.15).

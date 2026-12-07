@@ -76,7 +76,20 @@ enum Sample {
                                                     kind: .image, mime: "image/jpeg", w: 800, h: 600)))
         _ = try? store.save(Message(peer: Sample.peerAKey, id: "m4", out: false, ts: now - 30_000,
                                     status: .received, type: "text", kind: .text,
-                                    text: "¿vienes a buscarlas?"))
+                                    text: "¿vienes a buscarlas?",
+                                    // A reaction of theirs and mine: the pill under
+                                    // the bubble shows the old-school emoticons.
+                                    reactMe: "\u{1F44D}", reactThem: "\u{1F44D}"))
+        // A message that is only one emoji: it is drawn large and without a
+        // bubble (the web's `big`).
+        _ = try? store.save(Message(peer: Sample.peerAKey, id: "m7", out: true, ts: now - 25_000,
+                                    status: .read, type: "text", kind: .text,
+                                    text: "\u{1F605}"))
+        // A link to a known site: it is drawn as the site's label ("YouTube ·
+        // video") instead of the address.
+        _ = try? store.save(Message(peer: Sample.peerAKey, id: "m8", out: false, ts: now - 22_000,
+                                    status: .received, type: "text", kind: .text,
+                                    text: "mira https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
         // An album of three photos picked together, sharing an album id: the
         // log draws them as one grid, the lead photo carrying the caption.
         let albumAl = "albumsample00000000000"

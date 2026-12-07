@@ -52,6 +52,7 @@ Everything in `TODO.md`'s sections 1 and 2, plus the two debts. In short:
 | Enviar ubicación y tarjeta de contacto | `AppModel+Place.swift`, `ShareContactSheet.swift`, `SharedCards.swift` |
 | Galería del chat | `AppModel+Gallery.swift`, `ChatGalleryView.swift` |
 | Dispositivos, link para otro dispositivo, log | `AppModel+Devices.swift`, `DevicesView.swift`, `AppModel+Diag.swift` |
+| El texto del chat: etiqueta del sitio, enlace cortado, emoji grande, espacios | `Cha7Core/TextLinks.swift`, `Cha7Core/TextEmoji.swift`, `Cha7Core/Markdown.swift`, `BlocksView.swift`, `MessageBubble.swift` |
 | Foto de perfil y editor de fotos | `AvatarEncoder.swift`, `AppModel+Avatar.swift`, `PhotoDraw.swift`, `PhotoEditorView.swift` |
 | Importar WhatsApp / Telegram | `Cha7Core/Importer.swift`, `AppModel+Import.swift`, `ImportView.swift` |
 | Notas de voz (48 barras, reproductor, borrador) | `Cha7Core/Cha7Wave.swift`, `VoiceRecorder.swift`, `VoicePlayerView.swift`, `AppModel+Voice.swift` |
@@ -107,6 +108,19 @@ them. The app shows local notifications only.
   to promise that everything on the Mac is encrypted; it now says the window
   is covered while the lock is on and that the messages are not encrypted
   yet. Encrypting the SQLite like the web's is a job of its own.
+- **The emoji are drawn old school, and only that.** The user asked for it:
+  the app never draws a colour emoji. A reaction is drawn as its text
+  emoticon and a message of one emoji is drawn as the emoticon that stands
+  for it. **On the wire nothing changes**: the emoji the web uses are the
+  ones that travel, so the other app sees the same thing it would see from
+  the web. The table is `Cha7Core/TextEmoji.swift` (`emoticons`), one line per
+  reaction.
+- **The calls and Nearby need WebRTC, and the app has no dependencies.** The
+  decision taken for now is to keep it that way: the groups, the rest of the
+  text and everything else are done, and the calls stay for the web. Nearby
+  is a WebRTC data channel too (its QR carries the two session descriptions),
+  so it goes with them. Taking the dependency is the first thing to decide if
+  a next team wants them.
 - **The device link's scrypt is N = 2^17**, the same as the web since its
   commit `a56a896`. The core was still at `N = 2^15`: a link made in the web
   did not open in this app, and one made here did not open there. It is

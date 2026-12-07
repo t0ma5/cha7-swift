@@ -47,6 +47,49 @@ final class LinkCleanTests: XCTestCase {
         XCTAssertEqual(LinkClean.cleanLinks(""), "")
     }
 
+    /// A site with a domain per country is that site: the name, then one
+    /// ending of the kinds countries use (`de`, `com`, `co.uk`, `com.br`)
+    /// and nothing after it.
+    func testCountrySiteHosts() {
+        for host in ["google.de", "www.google.de", "google.com.br", "google.com", "www.google.com"] {
+            XCTAssertTrue(LinkClean.isGoogleHost(host), host)
+        }
+        for host in ["amazon.co.uk", "amazon.es", "amazon.de", "www.amazon.com.mx", "amazon.com"] {
+            XCTAssertTrue(LinkClean.isAmazonHost(host), host)
+        }
+    }
+
+    /// A look-alike that has the site's name in front of someone else's
+    /// domain is not the site: `google.scam.com` is not Google, and
+    /// `amazon.com.scam.net` is not Amazon.
+    func testLookAlikeHostsAreNotTheSite() {
+        for host in ["google.scam.com", "www.google.scam.com", "notgoogle.de", "google.evil", "google.com.scam.net"] {
+            XCTAssertFalse(LinkClean.isGoogleHost(host), host)
+        }
+        for host in ["amazon.com.scam.net", "notamazon.com", "amazon.evil", "amazon.de.scam.net"] {
+            XCTAssertFalse(LinkClean.isAmazonHost(host), host)
+        }
+    }
+
+    /// Google's AMP wrapper is unwrapped on Google's real domains only.
+    func testGoogleAmpOnlyOnRealDomains() {
+        XCTAssertEqual(LinkClean.cleanUrl("https://www.google.de/amp/s/www.bbc.com/news/x"), "https://www.bbc.com/news/x")
+        XCTAssertEqual(LinkClean.cleanUrl("https://www.google.co.uk/amp/s/www.bbc.com/news/x"), "https://www.bbc.com/news/x")
+        XCTAssertEqual(LinkClean.cleanUrl("https://www.google.com.br/amp/s/www.bbc.com/news/x"), "https://www.bbc.com/news/x")
+        XCTAssertNil(LinkClean.cleanUrl("https://google.scam.com/amp/s/www.bbc.com/news/x"))
+        XCTAssertNil(LinkClean.cleanUrl("https://google.com.scam.net/amp/s/www.bbc.com/news/x"))
+    }
+
+    /// Amazon's own tracking parameters go only on Amazon's real domains.
+    func testAmazonTrackersOnlyOnRealDomains() {
+        XCTAssertEqual(LinkClean.cleanUrl("https://amazon.es/dp/B0?tag=x-21&ref_=abc&pf_rd_p=z"), "https://amazon.es/dp/B0")
+        XCTAssertEqual(LinkClean.cleanUrl("https://www.amazon.co.uk/dp/B0?tag=x-21"), "https://www.amazon.co.uk/dp/B0")
+        XCTAssertEqual(LinkClean.cleanUrl("https://www.amazon.com.mx/dp/B0?ref_=abc"), "https://www.amazon.com.mx/dp/B0")
+        // Not Amazon: the query is the page's, so it stays.
+        XCTAssertNil(LinkClean.cleanUrl("https://amazon.com.scam.net/dp/B0?tag=x-21"))
+        XCTAssertNil(LinkClean.cleanUrl("https://notamazon.com/dp/B0?tag=x-21"))
+    }
+
     /// A clean link is left exactly as typed.
     func testCleanLinkUntouched() {
         XCTAssertNil(LinkClean.cleanUrl("https://example.com/"))

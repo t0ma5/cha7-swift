@@ -175,12 +175,18 @@ struct MessageBubble: View {
             // surface and the words are enough. The corners are the run's:
             // the ones that join it are the web's 4 px.
             let corners = run.corners(mine: message.out)
-            UnevenRoundedRectangle(topLeadingRadius: corners.topLeading,
-                                   bottomLeadingRadius: corners.bottomLeading,
-                                   bottomTrailingRadius: corners.bottomTrailing,
-                                   topTrailingRadius: corners.topTrailing,
-                                   style: .continuous)
-                .fill(palette.background)
+            // A message of one emoji has no bubble behind it (the web's
+            // `.bare`): the emoji IS the message, and a bubble around it is
+            // a box around a picture. With a quote or "Forwarded" above it
+            // the bubble stays, to hold them.
+            if !bareBubble {
+                UnevenRoundedRectangle(topLeadingRadius: corners.topLeading,
+                                       bottomLeadingRadius: corners.bottomLeading,
+                                       bottomTrailingRadius: corners.bottomTrailing,
+                                       topTrailingRadius: corners.topTrailing,
+                                       style: .continuous)
+                    .fill(palette.background)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 if let quote = message.reply {
                     BubbleQuote(quote: quote, author: model.quoteAuthor(quote),
@@ -201,8 +207,8 @@ struct MessageBubble: View {
                 }
                 content
             }
-            .padding(.horizontal, Cha7Metrics.bubblePaddingH)
-            .padding(.vertical, Cha7Metrics.bubblePaddingV)
+            .padding(.horizontal, bareBubble ? 2 : Cha7Metrics.bubblePaddingH)
+            .padding(.vertical, bareBubble ? 4 : Cha7Metrics.bubblePaddingV)
             // A long word has to break: the bubble is as wide as its content, and the
             // window is not always wide enough for it (`overflow-wrap: anywhere`).
             .fixedSize(horizontal: false, vertical: true)
@@ -355,7 +361,7 @@ struct MessageBubble: View {
             // app. Nothing is loaded from anywhere (the web's `loc`).
             SharedPlaceCard(place: place)
         } else if !message.text.isEmpty {
-            text(message.text)
+            text(drawnText)
         } else if message.kind == .image {
             Label("Photo", systemImage: "photo")
                 .font(Cha7Type.small)
@@ -368,8 +374,33 @@ struct MessageBubble: View {
     private func text(_ string: String) -> some View {
         MessageBlocks(text: string, link: palette.link,
                       textColor: palette.text, quiet: palette.quiet,
-                      out: message.out, revealed: $revealedSpoilers)
+                      out: message.out, big: bigEmoji,
+                      revealed: $revealedSpoilers)
             .textSelection(.enabled)
+    }
+
+    /// The bubble is not drawn: a message of one emoji stands on its own (the
+    /// web's `.bare`).
+    private var bareBubble: Bool {
+        bigEmoji && message.reply == nil && !message.fwd
+    }
+
+    /// The web's `bigOf`: a message that is only one emoji is drawn large and
+    /// without a bubble. Text alone: a caption under a photo, a file, a
+    /// contact or a place stays small.
+    private var bigEmoji: Bool {
+        guard !message.text.isEmpty, !message.deleted, message.once == nil,
+              message.media == nil, message.card == nil, message.loc == nil else { return false }
+        return TextEmoji.bigEmoji(message.text) > 0
+    }
+
+    /// The text as it is drawn. A message of one emoji is drawn as its
+    /// old-school emoticon: this app never draws a colour emoji (the only
+    /// difference from the web, and the one the user asked for). The rest of
+    /// the text is as typed.
+    private var drawnText: String {
+        guard bigEmoji else { return message.text }
+        return TextEmoji.drawn(message.text)
     }
 
     /// The pill under the bubble: each emoji once, theirs first and mine last,
@@ -386,7 +417,10 @@ struct MessageBubble: View {
             } label: {
                 HStack(spacing: 2) {
                     ForEach(pills, id: \.emoji) { pill in
-                        Text(pill.emoji)
+                        // Old school: the reaction is drawn as its text
+                        // emoticon, not as a colour emoji (the only difference
+                        // from the web). By the cable it is still the emoji.
+                        Text(TextEmoji.emoticon(forEmoji: pill.emoji) ?? pill.emoji)
                         if pill.count > 1 {
                             Text(String(pill.count))
                                 .font(Cha7Type.digits(11.2))
@@ -780,7 +814,9 @@ struct MessageMenuPanel: View {
                     close()
                     Task { await model.react(to: peer, id: id, emoji: emoji, mine: true) }
                 } label: {
-                    Text(emoji)
+                    // The six reactions, drawn as their text emoticons: this
+                    // app does not draw colour emoji.
+                    Text(TextEmoji.emoticon(forEmoji: emoji) ?? emoji)
                         .font(Cha7Type.body)
                         .frame(width: 36, height: 30)
                         .contentShape(Rectangle())

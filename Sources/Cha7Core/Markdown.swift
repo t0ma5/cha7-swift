@@ -1000,6 +1000,121 @@ public func formatText(_ raw: String) -> [Block] {
     return blocksOf(text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init), 0, &ctx)
 }
 
+// ---------- tidy white space: only what is drawn ----------
+
+/// The spaces and tabs at the end of a text (and, with `lines`, the line
+/// breaks too). The web's `rtrim`: only these characters, never the text.
+private func rtrim(_ s: String, _ lines: Bool) -> String {
+    let ns = s as NSString
+    var e = ns.length
+    while e > 0 {
+        let c = ns.character(at: e - 1)
+        if c == 0x20 || c == 0x09 || (lines && c == 0x0A) { e -= 1 } else { break }
+    }
+    return e == ns.length ? s : ns.substring(with: NSRange(location: 0, length: e))
+}
+
+/// Runs of three or more line breaks are one empty line: the web's
+/// `replace(/\n{3,}/g, '\n\n')`.
+private func collapseBlankLines(_ s: String) -> String {
+    let ns = s as NSString
+    var out = ""
+    out.reserveCapacity(ns.length)
+    var last = 0
+    var i = 0
+    while i < ns.length {
+        guard ns.character(at: i) == 0x0A else { i += 1; continue }
+        var j = i
+        while j < ns.length && ns.character(at: j) == 0x0A { j += 1 }
+        out += ns.substring(with: NSRange(location: last, length: i - last))
+        out += j - i >= 3 ? "\n\n" : ns.substring(with: NSRange(location: i, length: j - i))
+        last = j
+        i = j
+    }
+    out += ns.substring(with: NSRange(location: last, length: ns.length - last))
+    return out
+}
+
+/// One span's text: no spaces or tabs before a line break, and never more
+/// than one empty line in a row. The web's `tidyLines`.
+private func tidyLines(_ text: String) -> String {
+    guard text.contains("\n") else { return text }
+    var lines = text.components(separatedBy: "\n")
+    // The last piece is not a whole line: the next span may go on in it.
+    for k in 0..<(lines.count - 1) { lines[k] = rtrim(lines[k], false) }
+    return collapseBlankLines(lines.joined(separator: "\n"))
+}
+
+/// The spans of a block, tidied. The web's `tidySpans`.
+private func tidySpans(_ spans: [Span], _ lead: Bool) -> [Span] {
+    var out: [Span] = []
+    for p in spans {
+        // Inline code is shown as typed.
+        if p.code { out.append(p); continue }
+        var text = tidyLines(p.text)
+        // Empty lines before the first line of the message (its own indent stays).
+        if lead && out.isEmpty {
+            let ns = text as NSString
+            var start = 0
+            while start < ns.length && ns.character(at: start) == 0x0A { start += 1 }
+            if start > 0 { text = ns.substring(from: start) }
+        }
+        if !text.isEmpty {
+            if text == p.text { out.append(p) }
+            else { var q = p; q.text = text; out.append(q) }
+        }
+    }
+    // The end of the block is the end of a line.
+    while let last = out.last, !last.code {
+        let text = rtrim(last.text, true)
+        if text == last.text { break }
+        if !text.isEmpty {
+            out[out.count - 1].text = text
+            break
+        }
+        out.removeLast()
+    }
+    return out
+}
+
+/// Blocks without the white space nobody meant: spaces and tabs at the end of
+/// a line, more than one empty line in a row, and empty lines before and
+/// after the message. Code (blocks and inline) is never touched. Done on the
+/// parsed blocks, so it can't change what the text is parsed as, and only for
+/// drawing: the message, copies, quotes and search keep the text as typed.
+///
+/// The web's `tidyBlocks`. `top` is true for the blocks of the message itself:
+/// only there are the empty lines before the first line dropped.
+public func tidyBlocks(_ blocks: [Block], _ top: Bool = true) -> [Block] {
+    var out: [Block] = []
+    for b in blocks {
+        switch b {
+        case .p(let spans):
+            let tidied = tidySpans(spans, top && out.isEmpty)
+            if !tidied.isEmpty { out.append(.p(spans: tidied)) }
+        case .quote(let blocks):
+            out.append(.quote(blocks: tidyBlocks(blocks, false)))
+        case .list(let ordered, let items):
+            out.append(.list(ordered: ordered, items: items.map {
+                Item(num: $0.num, box: $0.box, blocks: tidyBlocks($0.blocks, false))
+            }))
+        case .h, .pre, .hr, .table:
+            out.append(b)
+        }
+    }
+    return out
+}
+
+/// Message text as it is drawn: formatText, tidied (tidyBlocks). A text too
+/// long to format is shown as typed, so it is not tidied either (a code block
+/// in it is not known as one).
+///
+/// The web's `shownBlocks`.
+public func shownBlocks(_ raw: String) -> [Block] {
+    let blocks = formatText(raw)
+    return raw.utf16.count > MAX_FORMAT_TEXT ? blocks : tidyBlocks(blocks)
+}
+
 /// Every span of some blocks, in reading order.
 public func spansOf(_ blocks: [Block]) -> [Span] {
     var out: [Span] = []

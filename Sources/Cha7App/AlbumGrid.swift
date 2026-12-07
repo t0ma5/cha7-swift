@@ -385,10 +385,14 @@ struct AlbumGrid: View {
                         let peer = message.peer, id = message.id
                         Task { await model.react(to: peer, id: id, emoji: emoji, mine: true) }
                     } label: {
+                        // Old school: the reaction is drawn as its text
+                        // emoticon (the only difference from the web). By the
+                        // cable it is still the emoji.
+                        let shown = TextEmoji.emoticon(forEmoji: emoji) ?? emoji
                         if message.reactMe == emoji {
-                            Label(emoji, systemImage: "checkmark")
+                            Label(shown, systemImage: "checkmark")
                         } else {
-                            Text(emoji)
+                            Text(shown)
                         }
                     }
                 }
