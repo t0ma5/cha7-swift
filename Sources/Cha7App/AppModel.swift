@@ -783,6 +783,17 @@ final class AppModel: ObservableObject {
         // would see.
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         let ok = Snapshot.window(to: dir + "/window.png")
+        // The same chat in a narrow window and in a wide one: the bubbles have
+        // to hold at any size (the web caps a row at 85% of the log and 620 px,
+        // and a message of one emoji has no bubble at all).
+        main?.setContentSize(NSSize(width: 560, height: 900))
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okNarrow = Snapshot.window(to: dir + "/narrow.png")
+        main?.setContentSize(NSSize(width: 1400, height: 900))
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okWide = Snapshot.window(to: dir + "/wide.png")
+        main?.setContentSize(NSSize(width: 1000, height: 1000))
+        try? await Task.sleep(nanoseconds: 500_000_000)
         // The composer with a file ready to go: the pending panel REPLACES the
         // field, so it is a screen of its own and it gets its own picture.
         if let bytes = Sample.sunset() {
@@ -845,10 +856,10 @@ final class AppModel: ObservableObject {
         // tick next to the name.
         try? await Task.sleep(nanoseconds: 500_000_000)
         let okHeader = Snapshot.wholeWindow(to: dir + "/header.png")
-        let all = ok && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader
+        let all = ok && okNarrow && okWide && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader
         print(all
-              ? "snapshot: \(dir)/window.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png"
-              : "snapshot: FAILED (\(ok)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png"
+              : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }
 

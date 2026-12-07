@@ -36,6 +36,13 @@ struct Cha7App: App {
                     RootView()
                 }
             }
+                // The window is not narrower than this: the chat list needs
+                // its 240 px and the open chat needs room for the composer,
+                // and a squeezed field writes its words one letter under
+                // another. The web has the same rule from the other side: below
+                // 880 px it shows one pane at a time, which a window on a
+                // desktop does not need.
+                .frame(minWidth: 720, minHeight: 480)
                 // The text size changes every font in the app, and a font is
                 // read when a view is drawn: the whole window is drawn again
                 // when the size changes, so every size is the new one.

@@ -188,7 +188,9 @@ struct ComposerView: View {
             .font(Cha7Type.body)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .frame(minHeight: Cha7Metrics.fieldHeight)
+            // The field never gets so narrow that the words go one under the
+            // other: a field of a line is a line, not a column of letters.
+            .frame(minWidth: 120, minHeight: Cha7Metrics.fieldHeight)
             .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                 .fill(Cha7Palette.panel2))
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)

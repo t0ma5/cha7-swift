@@ -450,10 +450,7 @@ struct ChatListView: View {
         if model.hidePreviews { return model.previewText(for: chat) }
         if chat.status == .request { return chat.lastText }
         if chat.lastText.isEmpty { return "No messages yet" }
-        // Old school: a preview that is only one emoji is drawn as its text
-        // emoticon (the app never draws a colour emoji).
-        let shown = TextEmoji.drawn(chat.lastText)
-        return chat.lastOut ? "You: \(shown)" : shown
+        return chat.lastOut ? "You: \(chat.lastText)" : chat.lastText
     }
 
     /// The menu of one chat, built once for both places it appears.

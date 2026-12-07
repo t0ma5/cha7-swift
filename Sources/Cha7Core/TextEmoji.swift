@@ -105,16 +105,21 @@ public enum TextEmoji {
         }
     }
 
-    /// The six reactions of the protocol (`Payload.swift`'s `reactions`) and
-    /// the emoticon each one is drawn with.
+    /// The reactions of the protocol (`Payload.swift`'s `reactions`) and the
+    /// emoticon each one is drawn with.
     ///
-    /// This is only for DRAWING: the wire still carries the emoji.
+    /// This is only for DRAWING, and only for the reactions: the wire still
+    /// carries the emoji, and the text of a message is drawn as it is typed.
+    ///
+    /// All six reactions of the protocol are in the table: the app never
+    /// draws a colour emoji, so a reaction it cannot spell as a face is not
+    /// left as a picture either.
     public static let emoticons: [Emoticon] = [
         Emoticon(emoji: "\u{1F44D}", emoticon: ":)"),         // 👍 like
         Emoticon(emoji: "\u{2764}\u{FE0F}", emoticon: "<3"), // ❤️ love
         Emoticon(emoji: "\u{1F605}", emoticon: ":D"),         // 😅 joy
         Emoticon(emoji: "\u{1F64F}", emoticon: ":P"),         // 🙏 grateful
-        Emoticon(emoji: "\u{1F440}", emoticon: "(T)"),        // 👀 cool
+        Emoticon(emoji: "\u{1F440}", emoticon: "o_O"),       // 👀 eyes
         Emoticon(emoji: "\u{1F972}", emoticon: ":'("),        // 🥲 touched
     ]
 
@@ -122,17 +127,6 @@ public enum TextEmoji {
     /// the app draws the emoji as it is).
     public static func emoticon(forEmoji emoji: String) -> String? {
         emoticonTable[emoji]
-    }
-
-    /// A text as it is drawn: a text that is only one emoji is drawn as the
-    /// old-school emoticon that stands for it. Any other text is as it is.
-    ///
-    /// This is the only difference with the web: it draws the colour emoji,
-    /// this app draws the text.
-    public static func drawn(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard bigEmoji(trimmed) > 0 else { return text }
-        return emoticon(forEmoji: trimmed) ?? text
     }
 
     private static let emoticonTable: [String: String] =

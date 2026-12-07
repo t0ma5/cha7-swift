@@ -361,7 +361,7 @@ struct MessageBubble: View {
             // app. Nothing is loaded from anywhere (the web's `loc`).
             SharedPlaceCard(place: place)
         } else if !message.text.isEmpty {
-            text(drawnText)
+            text(message.text)
         } else if message.kind == .image {
             Label("Photo", systemImage: "photo")
                 .font(Cha7Type.small)
@@ -394,14 +394,10 @@ struct MessageBubble: View {
         return TextEmoji.bigEmoji(message.text) > 0
     }
 
-    /// The text as it is drawn. A message of one emoji is drawn as its
-    /// old-school emoticon: this app never draws a colour emoji (the only
-    /// difference from the web, and the one the user asked for). The rest of
-    /// the text is as typed.
-    private var drawnText: String {
-        guard bigEmoji else { return message.text }
-        return TextEmoji.drawn(message.text)
-    }
+    /// The text as it is drawn: as it was typed. The old-school emoticons are
+    /// only for the reactions (the menu that opens when a message is picked);
+    /// the text of a message is the message, emoji included, as the web draws
+    /// it.
 
     /// The pill under the bubble: each emoji once, theirs first and mine last,
     /// with a count when both chose the same one. Tapping it takes MY reaction

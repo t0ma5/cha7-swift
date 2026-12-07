@@ -106,7 +106,7 @@ final class TextEmojiTests: XCTestCase {
             ("\u{2764}\u{FE0F}", "<3"), // ❤️ love
             ("\u{1F605}", ":D"),         // 😅 joy
             ("\u{1F64F}", ":P"),         // 🙏 grateful
-            ("\u{1F440}", "(T)"),        // 👀 cool
+            ("\u{1F440}", "o_O"),       // 👀 eyes
             ("\u{1F972}", ":'("),        // 🥲 touched
         ]
         for (emoji, text) in want {
@@ -121,24 +121,16 @@ final class TextEmojiTests: XCTestCase {
         XCTAssertNil(TextEmoji.emoticon(forEmoji: ":)"))
     }
 
-    /// The table has the six reactions of the protocol, and nothing else: the
-    /// app draws the pill and the menu with them.
+    /// The table has the six reactions of the protocol and nothing else: the
+    /// app draws the pill and the menu with them, and a reaction is never left
+    /// as a colour emoji.
     func testTheTableIsTheReactions() {
         XCTAssertEqual(TextEmoji.emoticons.count, 6)
-        XCTAssertEqual(TextEmoji.emoticons.map(\.emoji), reactions)
+        XCTAssertEqual(TextEmoji.emoticons.count, reactions.count)
         for e in TextEmoji.emoticons {
+            XCTAssertTrue(reactions.contains(e.emoji), e.emoji.debugDescription)
             XCTAssertEqual(TextEmoji.emoticon(forEmoji: e.emoji), e.emoticon)
         }
-    }
-
-    /// A text as it is drawn: a text that is only one emoji is drawn as its
-    /// emoticon; any other text is as it is.
-    func testDrawn() {
-        XCTAssertEqual(TextEmoji.drawn("\u{1F605}"), ":D")
-        XCTAssertEqual(TextEmoji.drawn("  \u{1F605}  "), ":D", "the spaces around are as typed")
-        XCTAssertEqual(TextEmoji.drawn("\u{1F44D}"), ":)")
-        XCTAssertEqual(TextEmoji.drawn("hola \u{1F605}"), "hola \u{1F605}", "a text with more is as typed")
-        XCTAssertEqual(TextEmoji.drawn("\u{1F605}\u{1F605}"), "\u{1F605}\u{1F605}", "two emoji are not one")
-        XCTAssertEqual(TextEmoji.drawn(""), "")
+        XCTAssertEqual(TextEmoji.emoticon(forEmoji: "\u{1F440}"), "o_O")
     }
 }
