@@ -183,6 +183,14 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     draft per chat), `VoicePlayerView.swift` (the player, the bars in the
     accent colour) and the mic button of the composer.
 
+- [ ] **The icons.** — NOT THE SAME, ON PURPOSE.
+  - Web: `lib/fa.ts`, a generated subset of Font Awesome (the paths are
+    drawn as SVG).
+  - Native: the system's own symbols (SF Symbols). The functions are the
+    same, but the drawings are macOS's and not the web's. Porting the web's
+    drawings means carrying a set of SVG paths (Font Awesome is CC BY 4.0)
+    and drawing them, and this app has no third-party dependency.
+
 - [ ] **The paste that keeps the formatting.** — NOT DONE.
   - Web: `lib/paste.ts`: the text copied from a web page is pasted as
     Markdown, so its bold and its lists stay in the message.

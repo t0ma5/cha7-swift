@@ -78,10 +78,20 @@ extension AppModel {
     }
 
     /// The list is read again: the marked chats are read with it.
+    ///
+    /// The box is made if it is not there yet: the list can be read before
+    /// anything has asked for the marked chats, and a box that did not exist
+    /// would drop what was just read.
     func reloadMarkedUnread() {
         guard let store else { return }
         let peers = store.markedUnreadPeers()
-        guard let held = objc_getAssociatedObject(self, &markedStateKey) as? MarkedState else { return }
+        let held: MarkedState
+        if let existing = objc_getAssociatedObject(self, &markedStateKey) as? MarkedState {
+            held = existing
+        } else {
+            held = MarkedState()
+            objc_setAssociatedObject(self, &markedStateKey, held, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
         held.peers = peers
     }
 
