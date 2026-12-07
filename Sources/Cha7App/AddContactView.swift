@@ -75,6 +75,9 @@ struct AddContactView: View {
         }
         .padding(20)
         .frame(width: 420)
+        // The sheet paints the app's own background: the system's sheet is
+        // light, and the words of a dark app on a light sheet cannot be read.
+        .background(Cha7Palette.bg)
     }
 
     /// The contact is added, and the chat opens.

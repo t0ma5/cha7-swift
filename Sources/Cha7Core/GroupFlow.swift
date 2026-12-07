@@ -222,6 +222,48 @@ public enum GroupFlow {
         return out
     }
 
+    /// A group's id: sixteen random bytes, base64url — twenty-two characters,
+    /// the shape a message id has. A contact's key has forty-three, so the
+    /// two never mix.
+    ///
+    /// (The web's `toB64url(randomBytes(16))` in `createGroup`.)
+    public static func newGroupId() -> String {
+        Base64URL.encode(cha7RandomBytes(16))
+    }
+
+    /// The state of a group that is being made: version one, signed by the
+    /// owner who makes it (the web's `signState`).
+    public static func newGroup(id: String, name: String, members: [String], owner: String,
+                                 identity: Identity) -> GroupState {
+        let state = GroupState(id: id, name: name, members: members, owner: owner, ver: 1, sig: "")
+        return sign(state, by: identity)
+    }
+
+    /// Why a group cannot be made yet, in the web's words (nil: it can).
+    ///
+    /// The three rules of `NewGroup.svelte`: three people at least (the one
+    /// who makes it and two contacts), the admin's "max group size" at most,
+    /// and a name that is a name.
+    ///
+    /// - Parameters:
+    ///   - picked: how many contacts were chosen.
+    ///   - pool: how many contacts there are to choose from.
+    ///   - maxGroup: the admin's limit for a group here.
+    public static func createProblem(name: String, picked: Int, pool: Int, maxGroup: Int) -> String? {
+        let least = Cha7Protocol.minGroupCreate
+        if pool < least - 1 {
+            return "A group needs at least \(least) people: add two contacts first."
+        }
+        if picked + 1 < least {
+            return "Pick at least \(least - 1) contacts: a group needs \(least) people."
+        }
+        if picked + 1 > maxGroup {
+            return "At most \(maxGroup) people in a group here (you and \(maxGroup - 1) contacts)."
+        }
+        if Names.cleanName(name).isEmpty { return "Give the group a name." }
+        return nil
+    }
+
     /// Is this state signed by that signer? The check the web client hands
     /// to `judgeGroupState` as `sigOk`, done here with the Ed25519 the
     /// account already has.
@@ -464,6 +506,83 @@ public enum GroupFlow {
         // At most this many early "yes" answers are kept per group.
         next.early = (early + [who]).suffix(10).map { $0 }
         return next
+    }
+
+    /// The members a text names with @: those whose "@Name" is in it, as
+    /// `mentionParts` finds them (so "@Ann Lee" names Ann Lee, not Ann). At
+    /// most `maxMentions`.
+    ///
+    /// (`mentionsIn` in web/src/lib/groups.ts.)
+    public static func mentionsIn(_ text: String, members: [MentionCandidate]) -> [String] {
+        guard text.contains("@") else { return [] }
+        let names = members.map { $0.name }.filter { !$0.isEmpty }
+        let found = mentionedNames(text, names: names)
+        var out: [String] = []
+        for member in members where !member.name.isEmpty && found.contains(member.name) {
+            out.append(member.pub)
+            if out.count >= Cha7Protocol.maxMentions { break }
+        }
+        return out
+    }
+
+    /// The names a text names with @, as a set.
+    ///
+    /// The longest names first, so "@Ann Lee" is not cut at "@Ann". A
+    /// mention starts the text or follows a space or an opening bracket or
+    /// quote (not the "@" of an e-mail address), and does not run on into a
+    /// longer word ("@Bobby" is not Bo).
+    ///
+    /// (`mentionParts` in web/src/lib/groups.ts.)
+    private static func mentionedNames(_ text: String, names: [String]) -> Set<String> {
+        let units = Array(text.utf16)
+        // The tokens, longest first.
+        let toks = Array(Set(names.filter { !$0.isEmpty }))
+            .sorted { $0.utf16.count > $1.utf16.count }
+            .map { Array("@\($0)".utf16) }
+        guard !toks.isEmpty, units.contains(0x40) else { return [] }
+        var found = Set<String>()
+        var i = 0
+        while i < units.count {
+            let opens = units[i] == 0x40 && (i == 0 || isMentionOpener(units[i - 1]))
+            if opens, let tok = toks.first(where: { token in
+                guard i + token.count <= units.count else { return false }
+                guard Array(units[i..<(i + token.count)]) == token else { return false }
+                // The token must not run on into a longer word.
+                let after = i + token.count
+                guard after < units.count else { return true }
+                return !isWordUnit(units[after])
+            }) {
+                found.insert(String(decoding: tok.dropFirst(), as: UTF16.self))
+                i += tok.count
+                continue
+            }
+            i += 1
+        }
+        return found
+    }
+
+    /// The characters before an "@" that open a mention: a space or an opening
+    /// bracket or quote.
+    private static func isMentionOpener(_ unit: UInt16) -> Bool {
+        switch unit {
+        case 0x20, 0x09, 0x0A, 0x0D: return true       // the white space
+        case 0x28, 0x5B, 0x7B: return true             // ( [ {
+        case 0x22, 0x27, 0x60: return true             // " ' `
+        case 0x201C, 0x2018: return true               // “ ‘
+        default: return false
+        }
+    }
+
+    /// A letter, a digit or an underscore: the token must not run into one.
+    private static func isWordUnit(_ unit: UInt16) -> Bool {
+        switch unit {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: return true   // 0-9 A-Z a-z
+        case 0x5F: return true                                    // _
+        case 0xC0...0x24F: return true                            // the latin letters
+        case 0x370...0x3FF, 0x400...0x4FF: return true            // greek, cyrillic
+        case 0x3040...0x30FF: return true                         // japanese
+        default: return false
+        }
     }
 
     // ---------- @mentions ----------

@@ -71,9 +71,9 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     of the chat's toolbar (`ChatView.swift`), the default for new chats in
     `SettingsView.swift` and `AppModel+Timer.swift`, and the sweep that
     deletes what is due every minute.
-  - Left: the web's line in the chat saying who changed the timer (`sysPreview`)
-    has no home in the native yet: the type is there (`Groups.SysLine.timer`,
-    `.pin`), but the row that carries it is not written yet.
+  - Note: the web's line in the chat saying who changed the timer is now
+    written too (`Groups.SysLine.timer` and `.pin`, and the row that carries
+    them).
 
 - [x] **The account's devices.**
   - Web: `components/Devices.svelte`.
@@ -181,8 +181,9 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
 
 ## 3. Large — a stage of its own
 
-- [ ] **Group chats.** — IN PROGRESS.
-  - Web: `lib/groups.ts`, `components/NewGroup.svelte`.
+- [ ] **Group chats.** — MOSTLY DONE.
+  - Web: `lib/groups.ts`, `components/NewGroup.svelte`, the group half of
+    `components/ChatView.svelte`.
   - Native, done:
     - The estado del grupo (`Groups.swift` y `GroupFlow.swift`): los miembros,
       quien lo puede cambiar, la firma, el juicio de un estado nuevo, las
@@ -192,9 +193,26 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
       las reacciones de los demas (`reacts`), las lineas (`sys`) y a quien
       menciona (`mentions`). La migracion 7 de la base.
     - El export de un chat de grupo, con el nombre de cada miembro.
-  - Native, en marcha: las ramas de grupo del planificador (el reparto a cada
-    miembro y el estado por miembro) y las pantallas (crear un grupo, las
-    menciones, las lineas del sistema, los ticks por miembro).
+    - El planificador: el estado del grupo, el reparto a cada miembro, los
+      mensajes y las reacciones de un grupo, y los recibos por miembro.
+    - Crear un grupo: `GroupFlow.newGroup` firma el estado v1,
+      `GroupFlow.createProblem` dice cuando puede hacerse, `AppModel.createGroup`
+      lo crea y lo manda a cada miembro (con una cola duradera para lo que no
+      sale), y `NewGroupView.swift` es la pantalla (el boton esta en la barra
+      y en el menu).
+    - Las pantallas: las menciones `@` en el compositor, el nombre del
+      remitente sobre su burbuja con el color del miembro, y las lineas del
+      grupo en el chat.
+    - El limite de personas del grupo (`maxGroup`) llega con el `hello` del
+      servidor, y el grupo arranca con el temporizador por defecto.
+  - Native, left:
+    - El panel del grupo (el web lo tiene en la pagina de informacion del
+      chat): renombrar el grupo, anadir y quitar miembros, cambiar el dueño,
+      y salir del grupo (`renameGroup`, `leaveGroup` y el `gleave`).
+    - Aceptar o rechazar una invitacion (`acceptInvite`, `ignoreInvite`).
+    - Los ticks por miembro en la burbuja (`groupStatus`, `groupTally`) y la
+      cuenta del grupo silenciado.
+    - Las llamadas de un grupo (`gcall`), que dependen de WebRTC.
 
 - [ ] **Calls.**
   - Web: `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte`.

@@ -203,6 +203,21 @@ enum Cha7Palette {
     /// The words on a yellow surface (the web's `--attn-ink`).
     static let attentionInk = dynamic(dark: 0x1A1400, light: 0x241D00)
 
+    /// The colour of a member's name (the web's `.mc0`..`.mc7`): one per
+    /// member, the same wherever their name shows.
+    static func member(_ n: Int) -> Color {
+        switch n % 8 {
+        case 0: return blue
+        case 1: return Color(nsColor: NSColor(hex: 0xFF8A80))
+        case 2: return accent
+        case 3: return yellow
+        case 4: return Color(nsColor: NSColor(hex: 0xC792EA))
+        case 5: return Color(nsColor: NSColor(hex: 0x4DD0E1))
+        case 6: return Color(nsColor: NSColor(hex: 0xFFB074))
+        default: return Color(nsColor: NSColor(hex: 0xF48FB1))
+        }
+    }
+
     /// A colour that follows the system's appearance.
     static func dynamic(dark: UInt32, light: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in

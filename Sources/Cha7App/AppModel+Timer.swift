@@ -97,6 +97,32 @@ extension AppModel {
         await setTimer(peer: peer, ttl: ttl)
     }
 
+    /// The timer of a group, told to every member (the web's `putTimer`
+    /// with a group: the notice carries the group's id, so every member
+    /// learns it).
+    ///
+    /// A group I made starts with my default timer; one that already has a
+    /// timer keeps it.
+    func startGroupTimer(gid: String) async {
+        let ttl = defaultTimer
+        guard ttl != 0 else { return }
+        guard let store else { return }
+        let state = store.chatState(gid)
+        guard (state["ttl"]?.numberValue ?? 0) == 0, (state["ttlAt"]?.numberValue ?? 0) == 0 else { return }
+        guard let group = groupInfo(of: gid), group.out == nil else { return }
+        let at = Int(DeviceClock.now())
+        try? store.setChatState(gid, [
+            ("ttl", .number(Double(ttl))),
+            ("ttlAt", .number(Double(at))),
+        ])
+        let payload = Payload.timer(.init(ttl: ttl, at: at, g: gid))
+        for member in Groups.otherMembers(group, me: myPub) {
+            await sendControl(to: member, payload: payload)
+        }
+        await syncToSelf(.timer(peer: gid, ttl: ttl, at: at))
+        reload()
+    }
+
     // ---------- the sweep ----------
 
     /// The messages whose hour has come, gone from this device (the web's

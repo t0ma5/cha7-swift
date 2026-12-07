@@ -69,6 +69,8 @@ public enum Cha7Protocol {
 
     /// Most members a group can ever have, owner included.
     public static let maxGroupMembers = 10
+    /// People needed to make a group: the creator and two contacts.
+    public static let minGroupCreate = 3
     /// Most people one message can mention.
     public static let maxMentions = 10
     /// Highest version a group state can have (2 ** 31).

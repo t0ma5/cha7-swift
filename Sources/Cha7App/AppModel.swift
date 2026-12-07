@@ -151,6 +151,12 @@ final class AppModel: ObservableObject {
     /// The timer a chat that begins on this device starts with (the web's
     /// `defaultTtl`): 0 (off), or one of the timers.
     @Published var defaultTimer: Int = 0
+    /// How many people a group can have here (the web's `maxGroup`): the
+    /// admin's "Max group size", which the server sends in the `hello` frame.
+    ///
+    /// Until that frame arrives it is the least a group can have (three: the
+    /// one who makes it and two contacts), and it is never more than ten.
+    @Published var maxGroup: Int = Cha7Protocol.minGroupCreate
     /// Whether my profile photo changed: the screen asks for it again.
     @Published var avatarChanged: Bool = false
     /// While the settings are being read, a change is not a change: the
@@ -247,8 +253,16 @@ final class AppModel: ObservableObject {
     /// The hello frame: the server's own limit for a file, and the cap of the
     /// protocol when it is bigger (the web's `onHello`).
     private func applyHello(_ frame: ServerFrame) {
-        guard case .hello(let hello) = frame, let maxFile = hello.maxFile, maxFile > 0 else { return }
-        maxFileBytes = min(maxFile, Blob.maxMediaBytes)
+        guard case .hello(let hello) = frame else { return }
+        if let maxFile = hello.maxFile, maxFile > 0 {
+            maxFileBytes = min(maxFile, Blob.maxMediaBytes)
+        }
+        // The admin's "Max group size": how many people a group can have
+        // here. The web keeps it in `chats.maxGroup` (chats.svelte.ts:631)
+        // and reads it from the same frame.
+        if let g = hello.maxGroup, g >= Cha7Protocol.minGroupCreate {
+            maxGroup = min(Cha7Protocol.maxGroupMembers, g)
+        }
     }
 
     /// The open chat is read, in the order the web client's `readAll` does it
@@ -511,6 +525,9 @@ final class AppModel: ObservableObject {
             // global, and a message that waited overnight does not wait for
             // the person to open a chat.
             Task { await self.resumeOutbox() }
+            // And the group states that did not go out: they are in the kv
+            // table, and they go out now.
+            Task { await self.flushGroupStates() }
             // The lock's deferred deletes: a `del` that failed offline is
             // retried on the next start (the web's dropOldLocks).
             Task { await self.retryLockDrops() }
@@ -529,7 +546,10 @@ final class AppModel: ObservableObject {
         // in front.
         NSLog("cha7: inbox %@", statusText(for: status))
         switch status {
-        case .online: statusText = "Connected"
+        case .online:
+            statusText = "Connected"
+            // The line is up: the group states that did not go out go now.
+            Task { await self.flushGroupStates() }
         case .connecting: statusText = "Connecting…"
         case .offline: statusText = "Disconnected"
         case .removed: statusText = "This account was removed on the server"
@@ -670,7 +690,12 @@ final class AppModel: ObservableObject {
         // under it, so the other side knows when to delete it (the web sends
         // the timer with every message of a chat that has one).
         let ttl = timer(of: peer)
-        let payload = Payload.text(.init(text: body, name: myName, once: once ? true : nil,
+        // A group: the members the words name with @ travel with the message,
+        // so the other side knows it is for them (the web's `mentionsIn`).
+        let named = mentions(in: body, of: peer)
+        let payload = Payload.text(.init(text: body, name: myName,
+                                          mentions: named.isEmpty ? nil : named,
+                                          once: once ? true : nil,
                                           ttl: ttl > 0 ? ttl : nil))
         // And this device deletes it at the same hour (the web's `exp`).
         let exp = ttl > 0 ? Cha7Expire.expiry(sent: ts, ttl: ttl, now: DeviceClock.now()) : nil
@@ -743,6 +768,10 @@ final class AppModel: ObservableObject {
             myName = name
         }
         use(store)
+        // A group chat, so the picture shows what a group looks like: the
+        // name of the sender over its bubble and the line the chat says
+        // about itself.
+        Sample.populateGroup(store, me: myPub)
         // A media folder of its own, with the sample's photo written into it:
         // the picture then shows the file, which is what the media stage is for.
         let folder = FileManager.default.temporaryDirectory
@@ -800,6 +829,18 @@ final class AppModel: ObservableObject {
         let okWide = Snapshot.window(to: dir + "/wide.png")
         main?.setContentSize(NSSize(width: 1000, height: 1000))
         try? await Task.sleep(nanoseconds: 500_000_000)
+        // The group chat: the sender's name over its bubble, with that
+        // member's colour, and the line the chat says about itself. The same
+        // chat in a narrow window, because the bubbles have to hold there too.
+        openPeer = Sample.groupId
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okGroup = Snapshot.window(to: dir + "/group.png")
+        main?.setContentSize(NSSize(width: 560, height: 900))
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okGroupNarrow = Snapshot.window(to: dir + "/group-narrow.png")
+        main?.setContentSize(NSSize(width: 1000, height: 1000))
+        openPeer = Sample.peerAKey
+        try? await Task.sleep(nanoseconds: 500_000_000)
         // The composer with a file ready to go: the pending panel REPLACES the
         // field, so it is a screen of its own and it gets its own picture.
         if let bytes = Sample.sunset() {
@@ -837,6 +878,12 @@ final class AppModel: ObservableObject {
         // The search over the chat (the web's Ctrl/Cmd+F): its own picture,
         // because it is a screen of its own.
         AppModel.settingsState.shown = false
+        // The screen that makes a group: a sheet of its own, and the picture
+        // is the proof that the screen draws.
+        AppModel.newGroupState.shown = true
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okNewGroup = Snapshot.sheet(to: dir + "/newgroup.png")
+        AppModel.newGroupState.shown = false
         chatSearchVisible = true
         chatSearchText = "hola"
         searchFor("hola")
@@ -862,9 +909,9 @@ final class AppModel: ObservableObject {
         // tick next to the name.
         try? await Task.sleep(nanoseconds: 500_000_000)
         let okHeader = Snapshot.wholeWindow(to: dir + "/header.png")
-        let all = ok && okNarrow && okWide && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader
+        let all = ok && okNarrow && okWide && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

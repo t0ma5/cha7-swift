@@ -62,11 +62,86 @@ struct ComposerView: View {
     @ObservedObject private var voice = VoiceSession.shared
     /// The width of the window: the composer's own margin reads it.
     @Environment(\.cha7WindowWidth) private var windowWidth
+    /// The "@" being typed, and the members it offers (the web's
+    /// `mentionQuery` and `mentionMatches`).
+    @State private var mentionQuery: MentionQuery?
+    @State private var mentionCandidates: [MentionCandidate] = []
 
     init(peer: String, text: Binding<String>? = nil, placeholder: String? = nil) {
         self.peer = peer
         self.held = text
         self.placeholder = placeholder
+    }
+
+    /// The list of members the "@" being typed offers.
+    ///
+    /// Only in a group: a 1:1 chat has no members to name. The "@" has to be
+    /// at the start of the words or after a space, and what was typed after it
+    /// is what the list matches (the web's `mentionQuery`).
+    private func updateMentions(_ text: String) {
+        let members = model.members(of: peer)
+        guard !members.isEmpty else {
+            mentionQuery = nil
+            mentionCandidates = []
+            return
+        }
+        guard let query = GroupFlow.mentionQuery(text, caret: currentCaret()) else {
+            mentionQuery = nil
+            mentionCandidates = []
+            return
+        }
+        let candidates = members.map { MentionCandidate(pub: $0.pub, name: $0.name) }
+        mentionQuery = query
+        mentionCandidates = GroupFlow.mentionMatches(candidates, q: query.q)
+    }
+
+    /// The caret of the field, in UTF-16 units: the offsets the mentions use
+    /// are the ones of the web client, which are UTF-16 too.
+    private func currentCaret() -> Int {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return 0 }
+        return editor.selectedRange.location
+    }
+
+    /// The members the "@" being typed offers.
+    private var mentionPicker: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(mentionCandidates, id: \.pub) { member in
+                Button {
+                    pickMention(member)
+                } label: {
+                    Text(member.name)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(model.memberColour(member.pub))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            .fill(Cha7Palette.panel2))
+        .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+            .strokeBorder(Cha7Palette.border, lineWidth: 1))
+    }
+
+    /// The chosen member goes into the words as "@Name ", and the caret waits
+    /// after it (the web's `insertMention`).
+    private func pickMention(_ member: MentionCandidate) {
+        guard let query = mentionQuery else { return }
+        let text = draft.wrappedValue
+        let insertion = GroupFlow.insertMention(text, start: query.start, caret: currentCaret(),
+                                                name: member.name)
+        draft.wrappedValue = insertion.text
+        mentionQuery = nil
+        mentionCandidates = []
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(30))
+            guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+            editor.selectedRange = NSRange(location: insertion.caret, length: 0)
+        }
     }
 
     /// The draft, whoever's it is.
@@ -82,6 +157,8 @@ struct ComposerView: View {
                            // belong to that message, not to the chat's draft.
                            guard model.draft.editing == nil else { return }
                            model.setDraft(newValue, for: peer)
+                           // An "@" being typed offers the members of the group.
+                           updateMentions(newValue)
                        })
     }
 
@@ -98,6 +175,10 @@ struct ComposerView: View {
             } else if attachment.media != nil {
                 pendingPanel
             } else {
+                // The members the "@" being typed offers (the web's `.mpick`).
+                if !mentionCandidates.isEmpty {
+                    mentionPicker
+                }
                 HStack(alignment: .bottom, spacing: 6) {
                     // While a message is being rewritten, the attach and the
                     // view-once buttons go away: only the field and the check

@@ -20,6 +20,9 @@ enum Sample {
     static let peerBKey = "C2gHTIL0zw0dr6H2cLwzVn-cAZnCvI_cARK0dBXUAvM"
     static let peerCKey = "EoShIlmm9vEQID3JL1GElfDSf6Cs5kHCmQCldKRlYl0"
     static let peerDKey = "HPFqEBQA6CRyZsvNsTs3scLoXgAi17UigXNMqPWW-ro"
+    /// The id of the sample group: twenty-two characters, like a message id
+    /// and not like a contact's key.
+    static let groupId = "AAAAAAAAAAAAAAAAAAAAAA"
 
     /// A picture for the sample chat: the file the media stage writes, made
     /// here so the app's own picture shows a photo and not only the words
@@ -40,6 +43,38 @@ enum Sample {
               let rep = NSBitmapImageRep(data: tiff) else { return nil }
         return rep.representation(using: .png, properties: [:])
     }
+    /// A group chat: me and two contacts, the line that says who made it,
+    /// and a word from each of the others.
+    ///
+    /// The picture of it shows what a group looks like: the name of the
+    /// sender over its bubble, with that member's colour, and the line the
+    /// chat says about itself.
+    static func populateGroup(_ store: Store, me: String) {
+        let now = Date().millisSinceEpoch
+        let gid = Sample.groupId
+        let members = [me, Sample.peerAKey, Sample.peerBKey]
+        let group = GroupInfo(id: gid, name: "Viaje", members: members, owner: me, ver: 1,
+                              sig: Base64URL.encode(Data(repeating: 7, count: 86)))
+        _ = try? store.save(Contact(pub: gid, name: "Viaje", status: .accepted,
+                                    added: now - 2 * 3600_000,
+                                    lastTs: now - 100_000,
+                                    lastText: "vale, nos vemos en la plaza",
+                                    lastOut: true, group: group))
+        // The line that says who made the group.
+        _ = try? store.save(Message(peer: gid, id: Groups.sysId(ver: 1, tag: "0"), out: false,
+                                    ts: now - 2 * 3600_000, status: .seen, sys: .create(by: me)))
+        // And a word from each of the others.
+        _ = try? store.save(Message(peer: gid, id: "g1", out: false, sender: Sample.peerAKey,
+                                    ts: now - 600_000, status: .received, type: "text", kind: .text,
+                                    text: "¿Salimos a las 8?"))
+        _ = try? store.save(Message(peer: gid, id: "g2", out: false, sender: Sample.peerBKey,
+                                    ts: now - 300_000, status: .received, type: "text", kind: .text,
+                                    text: "yo llevo el mapa"))
+        _ = try? store.save(Message(peer: gid, id: "g3", out: true, sender: me,
+                                    ts: now - 100_000, status: .read, type: "text", kind: .text,
+                                    text: "vale, nos vemos en la plaza"))
+    }
+
     /// Two chats, a request, and a chat with messages in it.
     static func populate(_ store: Store) {
         let now = Date().millisSinceEpoch

@@ -58,6 +58,10 @@ struct Cha7App: App {
                 // dies with "No ObservableObject of type AppModel found".
                 .cha7Lifecycle()
                 .cha7Settings()
+                // The screen that makes a group: opened from the toolbar and
+                // from the menu, and a sheet of the window like the settings
+                // one.
+                .cha7NewGroup()
                 // The safety number's screen: opened from the chat's menu, and
                 // a sheet of the window like the settings one.
                 .cha7Safety()
@@ -81,6 +85,8 @@ struct Cha7App: App {
             CommandGroup(replacing: .newItem) {
                 Button("Add Contact…") { addingContact = true }
                     .keyboardShortcut("n", modifiers: .command)
+                Button("New Group…") { AppModel.newGroupState.shown = true }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
             }
             // The web's `Ctrl/Cmd+F`: the search in the open chat.
             CommandGroup(after: .textEditing) {
@@ -119,6 +125,14 @@ struct RootView: View {
             ChatListView()
                 .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 420)
                 .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            AppModel.newGroupState.shown = true
+                        } label: {
+                            Label("New Group", systemImage: "person.2")
+                        }
+                        .help("Make a group with two contacts or more")
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             addingContact = true

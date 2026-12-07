@@ -88,7 +88,7 @@ struct MessageBubble: View {
                 // A row the app keeps that is not a message (a group's line about
                 // itself is the first of these): quiet, centred, no bubble — the
                 // web's `.sysline`. Drawing it as a bubble would show an empty one.
-                Text(message.text)
+                Text(systemLine)
                     .font(Cha7Type.time)
                     .foregroundStyle(Cha7Palette.muted)
                     .padding(.horizontal, 10)
@@ -201,9 +201,17 @@ struct MessageBubble: View {
                         .foregroundStyle(palette.quiet)
                 }
                 if let sender = message.sender, sender != message.peer, !message.out {
-                    Text(sender == model.myPub ? mineName : sender)
-                        .font(Cha7Type.time.weight(.semibold))
-                        .foregroundStyle(palette.quiet)
+                    // In a group, every bubble says who wrote it, with that
+                    // member's colour (the web's `.sender`).
+                    if sender == model.myPub {
+                        Text(mineName)
+                            .font(Cha7Type.time.weight(.semibold))
+                            .foregroundStyle(palette.quiet)
+                    } else {
+                        Text(model.memberName(sender, in: model.groupInfo(of: message.peer)))
+                            .font(Cha7Type.time.weight(.semibold))
+                            .foregroundStyle(model.memberColour(sender))
+                    }
                 }
                 content
             }
@@ -377,6 +385,17 @@ struct MessageBubble: View {
                       out: message.out, big: bigEmoji,
                       revealed: $revealedSpoilers)
             .textSelection(.enabled)
+    }
+
+    /// What a row that is not a message says: the chat talking about itself
+    /// (a group's line, the disappearing-messages timer, the pinned message).
+    ///
+    /// The words are the web's (`Groups.sysText`), with the names this device
+    /// knows.
+    private var systemLine: String {
+        guard let line = message.sys else { return message.text }
+        let group = model.groupInfo(of: message.peer)
+        return Groups.sysText(line, nameOf: { model.memberName($0, in: group) }, me: model.myPub)
     }
 
     /// The bubble is not drawn: a message of one emoji stands on its own (the
