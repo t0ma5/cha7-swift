@@ -90,7 +90,12 @@ extension AppModel {
             SwitcherState.shared.foregrounded()
         }
         Task { await updateBatchInputs() }
-        guard !hidden else { return }
+        if hidden {
+            // The window went to the background: the receipts that are waiting
+            // go out now, whatever their time (the web's `flushReceipts(true)`).
+            Task { await flushReceipts(all: true) }
+            return
+        }
         Task { await driver?.poke() }
         // A person came back: the requests the server keeps refusing may
         // be tried again (the web’s `resumeSigned`).

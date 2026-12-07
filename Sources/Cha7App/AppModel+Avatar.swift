@@ -55,7 +55,9 @@ extension AppModel {
         // And every accepted contact: one envelope each.
         for chat in chats where chat.status == .accepted {
             let cid = Base64URL.encode(cha7RandomBytes(16))
-            _ = await driver.send(to: chat.pub, id: cid, ts: DeviceClock.now(), payload: payload)
+            // The receipts waiting for this person ride along with it (the
+            // web's `queueControl`).
+            _ = await sendWithReceipts(to: chat.pub, id: cid, ts: DeviceClock.now(), payload: payload)
         }
         // This device keeps its own copy on the row of the chat with
         // itself, like the web does.

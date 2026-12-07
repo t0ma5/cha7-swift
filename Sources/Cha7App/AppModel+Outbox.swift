@@ -162,7 +162,7 @@ extension AppModel {
     /// out twice — which `seen` answers by dropping the second copy.
     @discardableResult
     func retry(message: Message) async -> SendError? {
-        guard let driver, Self.isQueued(message) else { return nil }
+        guard driver != nil, Self.isQueued(message) else { return nil }
         let key = OutboxState.key(message)
         guard !outbox.inFlight.contains(key) else { return nil }   // already on the wire
         guard let payload = payload(for: message) else {
@@ -192,8 +192,10 @@ extension AppModel {
         if let group = groupInfo(of: message.peer) {
             return await retryToGroup(message, payload: payload, group: group)
         }
-        let error = await driver.send(to: message.peer, id: message.id, ts: message.ts,
-                                      payload: payload, push: true)
+        // The receipts waiting for this person ride along with the message
+        // that waited (the web's `prepareOutbox`).
+        let error = await sendWithReceipts(to: message.peer, id: message.id, ts: message.ts,
+                                           payload: payload, push: true)
         guard let error else {
             setMessageStatus(message, .sent)
             // The message left: this device drops its own copy of the content

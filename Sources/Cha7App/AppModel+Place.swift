@@ -112,7 +112,7 @@ extension AppModel {
 
     /// The place, as a message of the open chat.
     private func sendLocation(_ place: Payload.LocInfo) async {
-        guard let peer = openPeer, let driver, let store else { return }
+        guard let peer = openPeer, let store else { return }
         let ttl = timer(of: peer)
         let id = Base64URL.encode(cha7RandomBytes(16))
         let ts = DeviceClock.now()
@@ -126,7 +126,8 @@ extension AppModel {
                           loc: place)
         _ = try? store.save(row)
         loadMessages()
-        let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
+        // The receipts waiting for this person ride along with the message.
+        let error = await sendWithReceipts(to: peer, id: id, ts: ts, payload: payload)
         row.status = error == nil ? .sent : .failed
         _ = try? store.save(row)
         loadMessages()
@@ -139,7 +140,7 @@ extension AppModel {
     /// they gave themselves (cleaned, because the other side's parser
     /// refuses a name that is not clean).
     func sendContactCard(pub: String, name: String) async {
-        guard let peer = openPeer, let driver, let store else { return }
+        guard let peer = openPeer, let store else { return }
         guard let key = Base64URL.canonical(pub, bytes: 32) else {
             errorText = "That contact does not have a cha7 key."
             return
@@ -157,7 +158,8 @@ extension AppModel {
                           card: Payload.CardInfo(pub: key, name: Names.cleanName(name)))
         _ = try? store.save(row)
         loadMessages()
-        let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
+        // The receipts waiting for this person ride along with the message.
+        let error = await sendWithReceipts(to: peer, id: id, ts: ts, payload: payload)
         row.status = error == nil ? .sent : .failed
         _ = try? store.save(row)
         loadMessages()

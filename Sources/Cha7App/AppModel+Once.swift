@@ -109,10 +109,7 @@ extension AppModel {
 
         // The sender learns it was opened, whatever the read-receipts setting
         // is, and my other devices delete their copy.
-        let contact = try? store.contact(pub: message.peer)
-        if contact?.status == .accepted {
-            await sendOpenedReceipt(peer: message.peer, id: message.id)
-        }
+        await sendOpenedReceipt(peer: message.peer, id: message.id)
         await sendOpenedSync(peer: message.peer, id: message.id)
 
         let content = OnceContent(kind: once.k, text: row.text, bytes: bytes,
@@ -194,11 +191,24 @@ extension AppModel {
 
     /// The sender is told that its view-once message was opened: the receipt
     /// kind the protocol carries for it.
+    ///
+    /// In a group the receipt goes to whoever wrote it and it names the group;
+    /// out of the group nobody is told. In a 1:1 chat it goes to the person,
+    /// but only to one whose request was accepted (the web's `queueReceipt`).
+    ///
+    /// It waits for its moment like any other receipt: "opened" waits three
+    /// seconds, even in a group.
     private func sendOpenedReceipt(peer: String, id: String) async {
-        guard let driver else { return }
-        let payload = Payload.receipt(.init(kind: .opened, ids: [id]))
-        let envelopeId = Base64URL.encode(cha7RandomBytes(16))
-        _ = await driver.send(to: peer, id: envelopeId, ts: DeviceClock.now(), payload: payload)
+        guard let store else { return }
+        if let group = storedContact(peer)?.group {
+            guard group.out == nil else { return }
+            guard let author = (try? store.message(peer: peer, id: id))?.sender,
+                  !author.isEmpty else { return }
+            noteReceipt(peer: author, kind: .opened, ids: [id], group: peer)
+            return
+        }
+        guard let contact = try? store.contact(pub: peer), contact.status == .accepted else { return }
+        noteReceipt(peer: peer, kind: .opened, ids: [id])
     }
 
     /// And my other devices: they delete their copy of what I just opened (the

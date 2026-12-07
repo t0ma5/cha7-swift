@@ -434,6 +434,19 @@ public final class Store: Sendable {
         return out
     }
 
+    /// The unread rows of a chat with who wrote them: what a `read` receipt
+    /// of a group is made of.
+    ///
+    /// In a group each receipt goes to whoever wrote the message (the web's
+    /// `readAll`), so the author of every row is needed — and the rows of a
+    /// group carry it in `sender` (the chat's own id is the peer).
+    public func unreadRows(peer: String) throws -> [(id: String, sender: String?)] {
+        var out: [(id: String, sender: String?)] = []
+        try db.query("SELECT id, sender FROM messages WHERE peer = ? AND out = 0 AND status = 'received' ORDER BY ts",
+                     [.text(peer)]) { out.append(($0.text(0) ?? "", $0.text(1))) }
+        return out
+    }
+
     @discardableResult
     public func markAllSeen(peer: String) throws -> Int {
         try db.run("UPDATE messages SET status = 'seen' WHERE peer = ? AND out = 0 AND status = 'received'",

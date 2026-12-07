@@ -415,14 +415,16 @@ extension AppModel {
     /// The queue goes out, one envelope at a time: the ones that go are taken
     /// off it and the ones that fail stay (the web's `flushOutbox`).
     func flushGroupPayloads() async {
-        guard let driver else { return }
+        guard driver != nil else { return }
         let queue = await groupPayloadQueue()
         guard !queue.isEmpty else { return }
         var left: [(peer: String, id: String, payload: String)] = []
         for entry in queue {
             guard let payload = Payload.decode(json: entry.payload).payload else { continue }
-            let error = await driver.send(to: entry.peer, id: entry.id,
-                                          ts: DeviceClock.now(), payload: payload)
+            // The receipts waiting for this member ride along with it (the
+            // web's `queueControl`).
+            let error = await sendWithReceipts(to: entry.peer, id: entry.id,
+                                               ts: DeviceClock.now(), payload: payload)
             if let error {
                 NSLog("cha7: group payload not sent (%d): %@", error.status, error.message)
                 left.append(entry)

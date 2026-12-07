@@ -224,12 +224,17 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
       se ve cuando lo leen.
     - El limite de personas del grupo (`maxGroup`) llega con el `hello` del
       servidor, y el grupo arranca con el temporizador por defecto.
+    - El retraso de los recibos: la cola (`Cha7Core/PendingReceipts.swift`, con
+      tests) y el reloj de la app (`AppModel+Receipts.swift`). Un recibo espera
+      3 s en un 1:1 y 60 s en un grupo, y se va con el siguiente mensaje a esa
+      persona: una tanda de mensajes es una sola peticion (el viaje en el mismo
+      envio). Lo que espera se guarda en la base (`pendingReceipts`), asi que un
+      recibo que quedo esperando al cerrar la app sale al abrirla, y al ir a
+      segundo plano salen todos (el web hace lo mismo). En un grupo el recibo
+      va al autor de cada mensaje y lleva el id del grupo, y el de un mensaje
+      de una sola vista va al autor tambien.
   - Native, left:
     - Las llamadas de un grupo (`gcall`), que dependen de WebRTC.
-    - El retraso de los recibos: el web los agrupa (3 s en un 1:1 y 60 s en
-      un grupo) para que una tanda de mensajes sea una sola respuesta; aqui
-      salen en el momento. No cambia lo que se ve, solo cuantas peticiones van
-      al servidor.
 
 - [ ] **Calls.**
   - Web: `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte`.

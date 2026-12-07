@@ -327,12 +327,36 @@ final class AppModel: ObservableObject {
         // too, and it is the reason a request keeps its badge while it is open.
         guard contact.status == .accepted else { return }
         guard !pending.isEmpty else { return }
+        // A group: each receipt goes to whoever wrote the message, and it
+        // names the group (the web's `readAll`).
+        if let group = contact.group {
+            // Out of the group (or waiting for my answer): nobody is told.
+            guard group.out == nil else { return }
+            // Read receipts off: the other side already has "delivered", and
+            // the web sends nothing more (receipts.ts's `readOn`).
+            guard readOn(group: true) else { return }
+            // The rows and who wrote them, taken BEFORE they are marked seen.
+            let rows = (try? store.unreadRows(peer: peer)) ?? []
+            let ids = (try? store.markRead(peer: peer)) ?? []
+            guard !ids.isEmpty else { return }
+            var byAuthor: [String: [String]] = [:]
+            for row in rows {
+                guard let author = row.sender, !author.isEmpty else { continue }
+                byAuthor[author, default: []].append(row.id)
+            }
+            for (author, mine) in byAuthor {
+                noteReceipt(peer: author, kind: .read, ids: mine, group: peer)
+            }
+            return
+        }
         let ids = (try? store.markRead(peer: peer)) ?? []
         guard !ids.isEmpty else { return }
         // Read receipts off: the other side already has "delivered", and the
         // web sends nothing more (receipts.ts's `readOn`).
         guard readReceipts else { return }
-        Task { await sendReceipt(peer: peer, kind: .read, ids: ids) }
+        // The receipt waits for its moment and rides along with the next
+        // message to that person (the web's `noteReceipt`).
+        noteReceipt(peer: peer, kind: .read, ids: ids)
     }
 
     /// The chat is read on THIS device: my own inbox is told, which is the web
@@ -523,6 +547,10 @@ final class AppModel: ObservableObject {
             }
             self.driver = driver
             reload()
+            // The receipts that were waiting when the app was closed: what
+            // was due meanwhile goes at once, and the rest waits where it was
+            // (the web's `restorePending`).
+            await restorePendingReceipts()
             // The sweep: a view-once message nobody opened in fourteen days
             // expires. The web does it at most once a day; here it is one
             // query, and it runs at the start and then once a day (and again
@@ -620,7 +648,12 @@ final class AppModel: ObservableObject {
         for effect in effects {
             switch effect {
             case .receipt(let peer, let kind, let id, let g):
-                Task { await sendReceipt(peer: peer, kind: kind, ids: [id], g: g) }
+                // The other side's message arrived, or was read: the receipt
+                // waits for its moment (three seconds, a minute in a group)
+                // and rides along with the next message to that person (the
+                // web's `noteReceipt`).
+                noteReceipt(peer: peer, kind: kind == .read ? .read : .delivered,
+                            ids: [id], group: g)
             case .notify(let title, let body, _):
                 notify(title: title, body: body)
             case .fetch(let message):
@@ -638,22 +671,6 @@ final class AppModel: ObservableObject {
                 break
             }
         }
-    }
-
-    /// "Delivered" or "read", back to the sender.
-    ///
-    /// A receipt is a message like any other: it is sealed to them and goes
-    /// out like one, so the other side's app moves its ticks forward.
-    private func sendReceipt(peer: String, kind: MessageStatus, ids: [String], g: String? = nil) async {
-        guard let driver, !ids.isEmpty else { return }
-        // Where read receipts are off, a "read" goes out as "delivered"
-        // (receipts.ts's `receiptOut`): the other side sees the message
-        // arrive, and nothing more. A group has its own switch.
-        let group = g != nil
-        let kind: MessageStatus = (kind == .read && !readOn(group: group)) ? .delivered : kind
-        let payload = Payload.receipt(.init(kind: kind == .read ? .read : .delivered, ids: ids, g: g))
-        let envelopeId = Base64URL.encode(cha7RandomBytes(16))
-        _ = await driver.send(to: peer, id: envelopeId, ts: Date().millisSinceEpoch, payload: payload)
     }
 
     /// A pop-up: the app is in the background and something arrived.
@@ -699,7 +716,7 @@ final class AppModel: ObservableObject {
     /// same, so the bubble is there before the server has heard of it, and a
     /// message that could not go out says so.
     func send(_ text: String) async {
-        guard let peer = openPeer, let driver, let store else { return }
+        guard let peer = openPeer, let store else { return }
         // The links lose their trackers and their AMP wrappers before the
         // text is sealed (the web client's `send` does `cleanLinks` first), so
         // the text that travels is the same one the web client sends.
@@ -736,7 +753,9 @@ final class AppModel: ObservableObject {
             await deliverToGroup(row, payload: payload, group: group)
             return
         }
-        let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
+        // The receipts waiting for this person ride along with the message:
+        // one request for both (the web's `queueReceipts`).
+        let error = await sendWithReceipts(to: peer, id: id, ts: ts, payload: payload)
         // Two answers, and `SendError.retry` is what tells them apart: a
         // failure that can go away (no network, a 5xx, an inbox that is full,
         // a key that is too old) leaves the row QUEUED — the ladder tries it

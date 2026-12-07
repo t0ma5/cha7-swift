@@ -358,7 +358,7 @@ extension AppModel {
     /// than one photo. It passes only for a photo and never a view-once
     /// message, and anything else gets it dropped here (the web's own guard).
     func sendMedia(_ prepared: PreparedMedia, caption: String, al: String? = nil, once onceOverride: Bool? = nil) async {
-        guard let peer = openPeer, let driver, let store else { return }
+        guard let peer = openPeer, let store else { return }
         // The links lose their trackers and their AMP wrappers before the
         // caption is sealed (the web client's `sendMedia` does `cleanLinks`).
         let body = LinkClean.cleanLinks(caption.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -430,7 +430,9 @@ extension AppModel {
             await deliverToGroup(row, payload: payload, group: group)
             return
         }
-        let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
+        // The receipts waiting for this person ride along with the message:
+        // one request for both (the web's `queueReceipts`).
+        let error = await sendWithReceipts(to: peer, id: id, ts: ts, payload: payload)
         row.status = error == nil ? .sent : .failed
         _ = try? store.save(row)
         loadMessages()

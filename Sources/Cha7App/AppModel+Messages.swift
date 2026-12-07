@@ -205,8 +205,8 @@ extension AppModel {
             refreshLast(row.peer)
             return
         }
-        guard let driver else { return }
-        let error = await driver.send(to: peer, id: row.id, ts: row.ts, payload: payload)
+        // The receipts waiting for this person ride along with the copy.
+        let error = await sendWithReceipts(to: peer, id: row.id, ts: row.ts, payload: payload)
         // The same two answers as everywhere else: a failure that can go away
         // leaves the row queued, and the ladder tries it again.
         row.status = error == nil ? .sent : (error?.retry == true ? .sending : .failed)
@@ -447,7 +447,7 @@ extension AppModel {
     /// outbox brings it back on its own.
     @discardableResult
     func deliverToGroup(_ row: Message, payload: Payload, group: GroupInfo) async -> Bool {
-        guard let driver else { return false }
+        guard driver != nil else { return false }
         var row = row
         let copies = GroupBatch.copies(payload, group: group, me: myPub)
         // Every member the message goes to is waiting for it.
@@ -455,8 +455,10 @@ extension AppModel {
         put(row)
         var allSent = true
         for copy in copies {
-            let error = await driver.send(to: copy.member, id: row.id, ts: row.ts,
-                                          payload: copy.payload)
+            // The receipts waiting for this member ride along with their copy
+            // of the message: one request for both (the web's `queueReceipts`).
+            let error = await sendWithReceipts(to: copy.member, id: row.id, ts: row.ts,
+                                               payload: copy.payload)
             let state: GroupCopyState = error == nil ? .sent
                 : (error?.retry == true ? .sending : .failed)
             row.mem = GroupBatch.memberCopy(row.mem, member: copy.member, st: state) ?? row.mem
@@ -491,12 +493,13 @@ extension AppModel {
     /// rest of the group.
     @discardableResult
     func retryToGroup(_ message: Message, payload: Payload, group: GroupInfo) async -> SendError? {
-        guard let driver else { return nil }
+        guard driver != nil else { return nil }
         var row = message
         var firstError: SendError?
         for copy in GroupBatch.copies(payload, group: group, me: myPub) {
-            let error = await driver.send(to: copy.member, id: row.id, ts: row.ts,
-                                          payload: copy.payload, push: true)
+            // The receipts waiting for this member ride along with their copy.
+            let error = await sendWithReceipts(to: copy.member, id: row.id, ts: row.ts,
+                                               payload: copy.payload, push: true)
             let state: GroupCopyState = error == nil ? .sent
                 : (error?.retry == true ? .sending : .failed)
             row.mem = GroupBatch.memberCopy(row.mem, member: copy.member, st: state) ?? row.mem
@@ -529,14 +532,16 @@ extension AppModel {
     /// send error — the reason lands in `errorText` either way).
     @discardableResult
     func deliver(_ row: Message, payload: Payload) async -> Bool {
-        guard let driver else { return false }
+        guard driver != nil else { return false }
         // A message of mine in a group goes out once per member.
         if let group = groupInfo(of: row.peer) {
             return await deliverToGroup(row, payload: payload, group: group)
         }
         var row = row
         put(row)
-        let error = await driver.send(to: row.peer, id: row.id, ts: row.ts, payload: payload)
+        // The receipts waiting for this person ride along with the message:
+        // one request for both (the web's `queueReceipts`).
+        let error = await sendWithReceipts(to: row.peer, id: row.id, ts: row.ts, payload: payload)
         // Two answers, and `SendError.retry` is what tells them apart: a
         // failure that can go away (no network, a 5xx, an inbox that is full,
         // a key that is too old) leaves the row QUEUED — the ladder tries it
@@ -608,9 +613,11 @@ extension AppModel {
     /// named inside it, and its age is checked there, not here.
     @discardableResult
     func sendControl(to peer: String, payload: Payload) async -> Bool {
-        guard let driver else { return false }
+        guard driver != nil else { return false }
         let id = Base64URL.encode(cha7RandomBytes(16))
-        let error = await driver.send(to: peer, id: id, ts: DeviceClock.now(), payload: payload)
+        // The receipts waiting for this person ride along with it: one request
+        // for both (the web's `queueControl`).
+        let error = await sendWithReceipts(to: peer, id: id, ts: DeviceClock.now(), payload: payload)
         if let error { errorText = error.message }
         return error == nil
     }
