@@ -17,6 +17,7 @@
 
 import AppKit
 import AVKit
+import Combine
 import Foundation
 import SwiftUI
 import Cha7Core
@@ -60,6 +61,9 @@ struct MediaView: View {
     @State private var videoPlayer: AVPlayer?
     @State private var videoPlaying = false
     @State private var videoLen: Double = 0
+    /// The state of the video, watched: its own controls can start it too,
+    /// and then the other players stop (the web's `solo.ts`).
+    @State private var videoStatus: AnyCancellable?
 
     /// The web's speed cycle for audio (MediaView.svelte: RATES).
     private let RATES: [Double] = [1, 1.5, 2]
@@ -680,6 +684,12 @@ struct MediaView: View {
         }
         player.addBoundaryTimeObserver(forTimes: [NSValue(time: .zero)], queue: .main) { [self] in
             Task { @MainActor in self.videoPlaying = false }
+        }
+        // The video's own controls can start it as well: when it starts, the
+        // other players stop.
+        videoStatus = player.publisher(for: \.timeControlStatus).sink { status in
+            guard status == .playing else { return }
+            Task { @MainActor in Solo.shared.started(ObjectIdentifier(player)) }
         }
     }
 

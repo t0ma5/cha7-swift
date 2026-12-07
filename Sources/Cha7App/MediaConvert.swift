@@ -54,6 +54,14 @@ enum MediaConvert {
         case failed
     }
 
+    /// Is a re-encoding worth it? The web's rule: a file that comes out
+    /// more than ten per cent bigger than the original is not used, and the
+    /// original goes instead.
+    static func isWorthIt(encoded: Int, original: Int) -> Bool {
+        guard original > 0 else { return true }
+        return encoded <= original * 11 / 10
+    }
+
     /// The bitrate of a stereo audio, and of a mono one (the web's).
     static let stereoBitrate = 64_000
     static let monoBitrate = 40_000
@@ -329,6 +337,11 @@ enum MediaConvert {
         await writer.finishWriting()
         guard writer.status == .completed else { return nil }
         guard let data = try? Data(contentsOf: tmp), !data.isEmpty else { return nil }
+        // A re-encoding that is clearly bigger is not worth it: the original
+        // goes instead (the web's rule: ten per cent more and the original
+        // is kept).
+        let original = ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int) ?? 0
+        guard isWorthIt(encoded: data.count, original: original) else { return nil }
 
         return Audio(bytes: data, mime: "audio/x-m4a", dur: duration.rounded())
     }

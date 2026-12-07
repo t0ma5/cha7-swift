@@ -234,6 +234,10 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     `Id3Vectors.json`. And the files themselves: the app's own test makes a
     video and an audio with a title and an artist in them, and checks that
     the ones that go out have no metadata at all.
+  - Note: the composition of AVFoundation (`AVMutableVideoComposition`) is
+    deprecated in macOS 26 (the new one is `AVVideoComposition.Configuration`),
+    and this uses the old one: it works, and it says exactly what is needed
+    (the rotation baked into the frames and the size of the plan).
 
 - [ ] **The icons.** — NOT THE SAME, ON PURPOSE.
   - Web: `lib/fa.ts`, a generated subset of Font Awesome (the paths are

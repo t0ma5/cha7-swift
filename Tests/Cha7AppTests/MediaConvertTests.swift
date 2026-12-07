@@ -82,39 +82,45 @@ final class MediaConvertTests: XCTestCase {
         XCTAssertEqual(writer.status, .completed)
     }
 
+    /// A wav of `frames` frames of a tone, written by hand: the file is
+    /// exactly as big as the sound it carries.
+    private func makeWav(at url: URL, frames: Int) throws {
+        var bytes = Data()
+        func u32(_ v: UInt32) {
+            bytes.append(contentsOf: [UInt8(v & 0xff), UInt8((v >> 8) & 0xff),
+                                     UInt8((v >> 16) & 0xff), UInt8((v >> 24) & 0xff)])
+        }
+        func u16(_ v: UInt16) {
+            bytes.append(contentsOf: [UInt8(v & 0xff), UInt8((v >> 8) & 0xff)])
+        }
+        let dataSize = UInt32(frames * 4)
+        bytes.append(contentsOf: Array("RIFF".utf8))
+        u32(36 + dataSize)
+        bytes.append(contentsOf: Array("WAVE".utf8))
+        bytes.append(contentsOf: Array("fmt ".utf8))
+        u32(16)
+        u16(1)            // PCM
+        u16(2)            // channels
+        u32(48_000)       // samples a second
+        u32(192_000)      // bytes a second
+        u16(4)            // bytes a frame
+        u16(16)           // bits a sample
+        bytes.append(contentsOf: Array("data".utf8))
+        u32(dataSize)
+        for i in 0..<frames {
+            let value = UInt16(bitPattern: Int16(sin(Double(i) / 20) * 8000))
+            u16(value)
+            u16(value)
+        }
+        try bytes.write(to: url)
+    }
+
     /// A short audio with a title and an artist in it: the tags that must
     /// not travel.
     private func makeAudio(at url: URL) async throws {
         // A second of a tone, as a wav (sixteen bits, two channels).
         let wav = folder.appendingPathComponent("tone.wav")
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: 48_000,
-            AVNumberOfChannelsKey: 2,
-            AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false,
-            AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false,
-        ]
-        let file = try AVAudioFile(forWriting: wav, settings: settings,
-                                  commonFormat: .pcmFormatInt16, interleaved: true)
-        let frames = 48_000
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
-                                           frameCapacity: AVAudioFrameCount(frames)) else {
-            return XCTFail("no buffer")
-        }
-        buffer.frameLength = AVAudioFrameCount(frames)
-        if let channels = buffer.int16ChannelData {
-            for i in 0..<frames {
-                let value = Int16(sin(Double(i) / 20) * 8000)
-                channels[0][i] = value
-                channels[1][i] = value
-            }
-        }
-        try file.write(from: buffer)
-        // The wav is closed: its header says how long it is, and the reader
-        // needs that.
-        try file.close()
+        try makeWav(at: wav, frames: 48_000)
 
         // And it as an m4a with tags: the title and the artist of a song.
         let asset = AVURLAsset(url: wav)
@@ -209,6 +215,37 @@ final class MediaConvertTests: XCTestCase {
         XCTAssertEqual(tracks.count, 1, "the new file has a sound")
         let metadata = try await asset.load(.commonMetadata)
         XCTAssertTrue(metadata.isEmpty, "the tags of the original do not travel")
+    }
+
+    /// A re-encoding that is bigger than the original is not used: the
+    /// original goes instead (the web's rule).
+    func testATinyAudioKeepsTheOriginal() async throws {
+        // One frame: the smallest audio there is, and the re-encoding of
+        // it is bigger than the file itself.
+        let url = folder.appendingPathComponent("tiny.wav")
+        try makeWav(at: url, frames: 1)
+        let audio = await MediaConvert.audio(from: url)
+        XCTAssertNil(audio, "a re-encoding that is bigger is not used")
+    }
+
+    /// The same file with a second of sound in it is re-encoded: the rule
+    /// is about the size, not about the length.
+    func testASecondOfSoundIsReEncoded() async throws {
+        let url = folder.appendingPathComponent("one.wav")
+        try makeWav(at: url, frames: 48_000)
+        let audio = await MediaConvert.audio(from: url)
+        XCTAssertNotNil(audio, "a second of sound is re-encoded")
+        XCTAssertEqual(audio?.dur, 1)
+    }
+
+    /// The rule itself: ten per cent more and the original is kept.
+    func testTheRuleOfTheSize() {
+        XCTAssertTrue(MediaConvert.isWorthIt(encoded: 100, original: 100))
+        XCTAssertTrue(MediaConvert.isWorthIt(encoded: 110, original: 100))
+        XCTAssertFalse(MediaConvert.isWorthIt(encoded: 111, original: 100))
+        XCTAssertFalse(MediaConvert.isWorthIt(encoded: 200, original: 100))
+        // The original is not known: the re-encoding goes.
+        XCTAssertTrue(MediaConvert.isWorthIt(encoded: 500, original: 0))
     }
 
     /// A file that is not a video is not converted into one.
