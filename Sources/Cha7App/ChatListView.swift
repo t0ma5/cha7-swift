@@ -39,6 +39,8 @@ enum ChatTab: String, CaseIterable {
 
 struct ChatListView: View {
     @EnvironmentObject var model: AppModel
+    /// The group whose panel is open.
+    @ObservedObject private var panel = AppModel.groupPanelState
 
     /// The chat a "Delete chat" is waiting to be confirmed. Deleting is the one
     /// action here that no menu item undoes — the history and the contact are
@@ -108,6 +110,11 @@ struct ChatListView: View {
             RenameSheet(chat: chat, text: $renameText) { name in
                 model.rename(peer: chat.pub, alias: name)
             }
+        }
+        // The group of a chat: its members and what its owner can do with them.
+        .sheet(item: $panel.target) { target in
+            GroupPanelView(gid: target.gid)
+                .environmentObject(model)
         }
     }
 
@@ -464,7 +471,8 @@ struct ChatListView: View {
                         renameText = chat.alias
                     },
                     askSafety: { AppModel.safetyState.peer = chat.pub },
-                    askDelete: { pendingDelete = chat })
+                    askDelete: { pendingDelete = chat },
+                    openGroup: { AppModel.groupPanelState.target = GroupPanelTarget(gid: chat.pub) })
     }
 
     /// The dialog's own question, with the name in it: two chats can be called
@@ -589,6 +597,8 @@ private struct ChatActions: View {
     /// The safety number's screen opens.
     let askSafety: () -> Void
     let askDelete: () -> Void
+    /// The group of the chat opens (the web's group page).
+    let openGroup: () -> Void
 
     var body: some View {
         if chat.status == .request {
@@ -609,6 +619,11 @@ private struct ChatActions: View {
             Button("Mark as read") { model.markRead(peer: chat.pub) }
         } else {
             Button("Mark as unread") { model.markUnread(peer: chat.pub) }
+        }
+        // The group of the chat: its members, and what its owner can do with
+        // them (the web's group page, in the chat's info panel).
+        if chat.group != nil {
+            Button("Group members…") { openGroup() }
         }
         // 4. The safety number: the sixty digits, and the mark. The web has
         // them in the chat's info page, which this app does not have.

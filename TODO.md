@@ -206,9 +206,9 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     - El limite de personas del grupo (`maxGroup`) llega con el `hello` del
       servidor, y el grupo arranca con el temporizador por defecto.
   - Native, left:
-    - El panel del grupo (el web lo tiene en la pagina de informacion del
-      chat): renombrar el grupo, anadir y quitar miembros, cambiar el dueño,
-      y salir del grupo (`renameGroup`, `leaveGroup` y el `gleave`).
+    - El panel del grupo (`GroupPanelView.swift`): los miembros con su color,
+      y lo que el dueno puede hacer con ellos (renombrar, anadir, quitar,
+      cambiar el dueno) y lo que puede hacer cualquiera (salir del grupo).
     - Aceptar o rechazar una invitacion (`acceptInvite`, `ignoreInvite`).
     - Los ticks por miembro en la burbuja (`groupStatus`, `groupTally`) y la
       cuenta del grupo silenciado.

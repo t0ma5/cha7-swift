@@ -348,6 +348,20 @@ public enum GroupFlow {
         return out
     }
 
+    /// The next version of a group's state, signed by its owner (the web's
+    /// `change` in chats.svelte.ts): the same group, one version higher, with
+    /// what changed.
+    public static func nextState(_ chat: GroupChat, name: String? = nil, members: [String]? = nil,
+                                  owner: String? = nil, identity: Identity) -> GroupState {
+        let state = stateOf(chat)
+        return sign(GroupState(id: state.id,
+                               name: name ?? state.name,
+                               members: members ?? state.members,
+                               owner: owner ?? state.owner,
+                               ver: state.ver + 1,
+                               sig: ""), by: identity)
+    }
+
     /// The state a group's row holds, as it was signed (`stateOf` in the
     /// web client): the signed fields, with the group's own id and name.
     public static func stateOf(_ chat: GroupChat) -> GroupState {
@@ -455,6 +469,10 @@ public enum GroupFlow {
         // ignored one, ends here either way.)
         if out { group.out = oldGroup?.out == "left" ? "left" : "removed" }
         if let m = oldGroup?.mentions, m > 0, !out { group.mentions = m }
+        // The state that made the owner the owner is kept with the group: it
+        // goes along with the next state, so a member who missed that one can
+        // still take it.
+        if let via { group.via = via }
 
         var contact = old?.contact ?? Contact(pub: next.id, name: next.name, status: .accepted, now: now)
         contact.name = next.name

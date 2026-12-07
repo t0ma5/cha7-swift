@@ -1,16 +1,16 @@
 // The group chats: what a group is, who is in it, the names its members are
-// drawn with, and how a group is made.
+// drawn with, how a group is made, and how it is changed.
 //
 // The rules are in the core (`Cha7Core/Groups.swift` for the members, the
 // tallies and the lines; `Cha7Core/GroupFlow.swift` for the state, the
 // mentions and the rule that says when a group can be made). This file is the
 // part that is a Mac: the group of the chat that is open, the names the chat
-// draws, and the group that is made from here.
+// draws, and the group that is made and changed from here.
 
 import SwiftUI
 import Cha7Core
 
-/// Why a group could not be made (the web's own words).
+/// Why a group could not be made or changed (the web's own words).
 enum GroupCreateError: Error, Equatable {
     /// The group has no name.
     case noName
@@ -22,6 +22,14 @@ enum GroupCreateError: Error, Equatable {
     case notContacts
     /// The app is not ready yet (no account, no key).
     case notReady
+    /// I am not the owner of this group.
+    case notOwner
+    /// The owner cannot be removed: they have to leave.
+    case ownerCannotBeRemoved
+    /// The member to pick is not one of the group's.
+    case pickMember
+    /// The owner has to hand the group over before leaving it.
+    case ownerMustHandOver
 
     /// What it says, in the web's words.
     var message: String {
@@ -31,6 +39,10 @@ enum GroupCreateError: Error, Equatable {
         case .tooMany(let max): return "A group can have at most \(max) people here."
         case .notContacts: return "Only your contacts can be added to a group."
         case .notReady: return "The app is not ready yet."
+        case .notOwner: return "Only the owner can change the group."
+        case .ownerCannotBeRemoved: return "To go yourself, leave the group."
+        case .pickMember: return "Pick another member of the group."
+        case .ownerMustHandOver: return "You own this group. Make another member the owner first, then leave."
         }
     }
 }
@@ -48,6 +60,8 @@ extension AppModel {
     /// A member's name: mine for them if they are a contact, else the name
     /// they gave themselves, else a short key (the web's `memberName`).
     func memberName(_ pub: String, in group: GroupInfo?) -> String {
+        // My own name is mine (the web's `memberName` says so too).
+        if pub == myPub, !myName.isEmpty { return myName }
         let contact = chats.first { $0.pub == pub } ?? requests.first { $0.pub == pub }
         return Groups.memberName(pub: pub, alias: contact?.alias, name: contact?.name, group: group)
     }
@@ -100,25 +114,25 @@ extension AppModel {
         let id = GroupFlow.newGroupId()
         let state = GroupFlow.newGroup(id: id, name: clean, members: members,
                                        owner: myPub, identity: identity)
-        let now = DeviceClock.now()
         let names = groupNames(for: members)
         // The chat appears here, with the line about the group itself.
-        let update = GroupFlow.applyState(nil, next: state, me: myPub, now: now,
+        let update = GroupFlow.applyState(nil, next: state, me: myPub, now: DeviceClock.now(),
                                           out: false, names: names)
         try? store.save(update.chat.contact)
         for (i, line) in update.lines.enumerated() {
-            let row = GroupFlow.sysRow(gid: id, ver: state.ver, tag: String(i), line: line, ts: now)
+            let row = GroupFlow.sysRow(gid: id, ver: state.ver, tag: String(i), line: line,
+                                       ts: DeviceClock.now())
             try? store.save(row)
         }
         // And every member is told (the web's `publishState`): the state
         // travels to each of them, sealed for them alone.
         let payload = Payload.groupState(.init(state: state, names: names))
         for member in members where member != myPub {
-            await queueGroupState(to: member, payload: payload)
+            await queueGroupPayload(to: member, payload: payload)
         }
         // My own inbox, for my other devices (the web's `this.multi`).
-        await queueGroupState(to: myPub, payload: payload)
-        await flushGroupStates()
+        await queueGroupPayload(to: myPub, payload: payload)
+        await flushGroupPayloads()
         // The chat is in the list now: the timer of a group is told to the
         // members, and the group has to be there to be asked for them.
         reload()
@@ -143,21 +157,147 @@ extension AppModel {
         return out
     }
 
-    // MARK: - The states that did not go out
+    // MARK: - Changing a group
 
-    /// The queue of the group states: the ones that did not reach the server
-    /// yet.
+    /// The group of a chat, when it is one and I am its owner (the web's
+    /// `owned`).
+    func ownedGroup(_ gid: String) -> GroupChat? {
+        guard let identity, let contact = chats.first(where: { $0.pub == gid }),
+              let group = contact.group, group.out == nil, group.owner == myPub else { return nil }
+        return GroupChat(contact: contact, group: group)
+    }
+
+    /// Whether I am the owner of this group (and still in it).
+    func isGroupOwner(_ gid: String) -> Bool {
+        guard let contact = chats.first(where: { $0.pub == gid }),
+              let group = contact.group, group.out == nil else { return false }
+        return group.owner == myPub
+    }
+
+    /// A state I signed: applied here, sent to the members (and to whoever
+    /// was just removed), and to my other devices (the web's `publishState`).
+    private func publishGroupState(_ next: GroupState, to recipients: [String], before: GroupChat?) async {
+        guard let store else { return }
+        let now = DeviceClock.now()
+        let names = groupNames(for: next.members)
+        let update = GroupFlow.applyState(before, next: next, me: myPub, now: now,
+                                          out: !next.members.contains(myPub), names: names)
+        try? store.save(update.chat.contact)
+        for (i, line) in update.lines.enumerated() {
+            let row = GroupFlow.sysRow(gid: next.id, ver: next.ver, tag: String(i), line: line, ts: now)
+            try? store.save(row)
+        }
+        // The state that made me the owner goes along, for a member who missed
+        // it; and who hasn't said yes yet goes along too, so a member who is
+        // new to the group knows it.
+        let via = (update.chat.contact.group?.via?.owner == myPub) ? update.chat.contact.group?.via : nil
+        let pending = update.chat.contact.group?.pending
+        let payload = Payload.groupState(.init(state: next, via: via, names: names, pending: pending))
+        for member in Set(recipients) where member != myPub {
+            await queueGroupPayload(to: member, payload: payload)
+        }
+        await queueGroupPayload(to: myPub, payload: payload)
+        await flushGroupPayloads()
+        reload()
+    }
+
+    /// The owner renames the group (the web's `renameGroup`).
+    func renameGroup(gid: String, name: String) async throws {
+        guard let chat = ownedGroup(gid), let identity = identity else { throw GroupCreateError.notOwner }
+        let clean = Names.cleanName(name)
+        guard !clean.isEmpty else { throw GroupCreateError.noName }
+        guard clean != chat.contact.name else { return }
+        let next = GroupFlow.nextState(chat, name: clean, identity: identity)
+        await publishGroupState(next, to: Groups.listedMembers(chat.group), before: chat)
+    }
+
+    /// The owner adds contacts to the group (the web's `addMembers`): they
+    /// are on the list at once, and they are in the group when their app says
+    /// yes.
+    func addMembers(gid: String, picks: [String]) async throws {
+        guard let chat = ownedGroup(gid), let identity = identity else { throw GroupCreateError.notOwner }
+        let mine = Set(people.map { $0.pub })
+        for pub in picks where !mine.contains(pub) { throw GroupCreateError.notContacts }
+        let now = Groups.listedMembers(chat.group)
+        let add = picks.filter { !now.contains($0) }
+        guard !add.isEmpty else { return }
+        guard now.count + add.count <= maxGroup else { throw GroupCreateError.tooMany(maxGroup) }
+        let next = GroupFlow.nextState(chat, members: now + add, identity: identity)
+        await publishGroupState(next, to: now + add, before: chat)
+    }
+
+    /// The owner removes a member (the web's `removeMember`): they get the
+    /// new state too, so their app says "You were removed", and nothing after
+    /// it.
+    func removeMember(gid: String, pub: String) async throws {
+        guard let chat = ownedGroup(gid), let identity = identity else { throw GroupCreateError.notOwner }
+        guard pub != myPub else { throw GroupCreateError.ownerCannotBeRemoved }
+        let now = Groups.listedMembers(chat.group)
+        guard now.contains(pub) else { return }
+        let next = GroupFlow.nextState(chat, members: now.filter { $0 != pub }, identity: identity)
+        await publishGroupState(next, to: now, before: chat)
+    }
+
+    /// The owner hands the group to another member (the web's
+    /// `transferGroup`): signed by me, and from then on only they can change
+    /// the group.
+    func transferGroup(gid: String, pub: String) async throws {
+        guard let chat = ownedGroup(gid), let identity = identity else { throw GroupCreateError.notOwner }
+        guard pub != myPub, Groups.activeMembers(chat.group).contains(pub) else {
+            throw GroupCreateError.pickMember
+        }
+        let next = GroupFlow.nextState(chat, owner: pub, identity: identity)
+        await publishGroupState(next, to: Groups.listedMembers(chat.group), before: chat)
+    }
+
+    /// I leave the group (the web's `leaveGroup`): the chat stays, and it is
+    /// read-only from now on. The others are told, so their next version of
+    /// the state drops me.
+    func leaveGroup(gid: String) async {
+        guard let store else { return }
+        guard let contact = chats.first(where: { $0.pub == gid }), var group = contact.group,
+              group.out == nil else { return }
+        let others = Groups.otherMembers(group, me: myPub)
+        // The owner leaves only when there is nobody to leave it to.
+        if group.owner == myPub && !others.isEmpty {
+            errorText = GroupCreateError.ownerMustHandOver.message
+            return
+        }
+        let now = DeviceClock.now()
+        group.out = "left"
+        var row = contact
+        row.group = group
+        row.lastTs = max(row.lastTs, now)
+        row.lastText = Groups.sysPreview(.leave(who: myPub))
+        row.lastOut = false
+        try? store.save(row)
+        let line = Groups.SysLine.leave(who: myPub)
+        let sys = GroupFlow.sysRow(gid: gid, ver: group.ver, tag: "L" + String(myPub.prefix(11)),
+                                    line: line, ts: now)
+        try? store.save(sys)
+        // And the others are told (the `gleave`).
+        for member in others {
+            await queueGroupPayload(to: member, payload: .groupLeave(.init(g: gid)))
+        }
+        await flushGroupPayloads()
+        reload()
+    }
+
+    // MARK: - The payloads that did not go out
+
+    /// The queue of the group's payloads: the ones that did not reach the
+    /// server yet.
     ///
     /// The web keeps a control payload in its outbox (`queueControl`) and
     /// flushes it when it can; here the queue is a row in the kv table — the
     /// payload and who it is for — and it survives a restart the way the
     /// web's does. The envelope id is kept, so a retry is the same envelope
     /// and the other side drops the copy it already has.
-    static let groupStateQueueKey = "groupStates"
+    static let groupQueueKey = "groupQueue"
 
     /// The queue, as it is on the disk.
-    private func groupStateQueue() async -> [(peer: String, id: String, payload: String)] {
-        guard let store, let row = await store.get(AppModel.groupStateQueueKey),
+    private func groupPayloadQueue() async -> [(peer: String, id: String, payload: String)] {
+        guard let store, let row = await store.get(AppModel.groupQueueKey),
               case .array(let items) = row else { return [] }
         return items.compactMap { item in
             guard let peer = item["peer"]?.stringValue,
@@ -168,32 +308,32 @@ extension AppModel {
     }
 
     /// The queue, written back.
-    private func saveGroupStateQueue(_ queue: [(peer: String, id: String, payload: String)]) async {
+    private func saveGroupPayloadQueue(_ queue: [(peer: String, id: String, payload: String)]) async {
         guard let store else { return }
         if queue.isEmpty {
-            await store.del(AppModel.groupStateQueueKey)
+            await store.del(AppModel.groupQueueKey)
             return
         }
-        await store.set(AppModel.groupStateQueueKey, .array(queue.map { entry in
+        await store.set(AppModel.groupQueueKey, .array(queue.map { entry in
             .object([("peer", .string(entry.peer)),
                      ("id", .string(entry.id)),
                      ("payload", .string(entry.payload))])
         }))
     }
 
-    /// Puts a group state in the queue, for one member.
-    private func queueGroupState(to peer: String, payload: Payload) async {
+    /// Puts a group payload in the queue, for one member.
+    private func queueGroupPayload(to peer: String, payload: Payload) async {
         guard store != nil else { return }
-        var queue = await groupStateQueue()
+        var queue = await groupPayloadQueue()
         queue.append((peer, Base64URL.encode(cha7RandomBytes(16)), payload.jsonString()))
-        await saveGroupStateQueue(queue)
+        await saveGroupPayloadQueue(queue)
     }
 
     /// The queue goes out, one envelope at a time: the ones that go are taken
     /// off it and the ones that fail stay (the web's `flushOutbox`).
-    func flushGroupStates() async {
+    func flushGroupPayloads() async {
         guard let driver else { return }
-        let queue = await groupStateQueue()
+        let queue = await groupPayloadQueue()
         guard !queue.isEmpty else { return }
         var left: [(peer: String, id: String, payload: String)] = []
         for entry in queue {
@@ -201,10 +341,10 @@ extension AppModel {
             let error = await driver.send(to: entry.peer, id: entry.id,
                                           ts: DeviceClock.now(), payload: payload)
             if let error {
-                NSLog("cha7: group state not sent (%d): %@", error.status, error.message)
+                NSLog("cha7: group payload not sent (%d): %@", error.status, error.message)
                 left.append(entry)
             }
         }
-        await saveGroupStateQueue(left)
+        await saveGroupPayloadQueue(left)
     }
 }

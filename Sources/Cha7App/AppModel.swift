@@ -527,7 +527,7 @@ final class AppModel: ObservableObject {
             Task { await self.resumeOutbox() }
             // And the group states that did not go out: they are in the kv
             // table, and they go out now.
-            Task { await self.flushGroupStates() }
+            Task { await self.flushGroupPayloads() }
             // The lock's deferred deletes: a `del` that failed offline is
             // retried on the next start (the web's dropOldLocks).
             Task { await self.retryLockDrops() }
@@ -549,7 +549,7 @@ final class AppModel: ObservableObject {
         case .online:
             statusText = "Connected"
             // The line is up: the group states that did not go out go now.
-            Task { await self.flushGroupStates() }
+            Task { await self.flushGroupPayloads() }
         case .connecting: statusText = "Connecting…"
         case .offline: statusText = "Disconnected"
         case .removed: statusText = "This account was removed on the server"
@@ -839,6 +839,12 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okGroupNarrow = Snapshot.window(to: dir + "/group-narrow.png")
         main?.setContentSize(NSSize(width: 1000, height: 1000))
+        // And the group's own page: its members, and what its owner can do
+        // with them.
+        AppModel.groupPanelState.target = GroupPanelTarget(gid: Sample.groupId)
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okGroupPanel = Snapshot.sheet(to: dir + "/group-panel.png")
+        AppModel.groupPanelState.target = nil
         openPeer = Sample.peerAKey
         try? await Task.sleep(nanoseconds: 500_000_000)
         // The composer with a file ready to go: the pending panel REPLACES the
@@ -909,9 +915,9 @@ final class AppModel: ObservableObject {
         // tick next to the name.
         try? await Task.sleep(nanoseconds: 500_000_000)
         let okHeader = Snapshot.wholeWindow(to: dir + "/header.png")
-        let all = ok && okNarrow && okWide && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow
+        let all = ok && okNarrow && okWide && okPending && okSettings && okWelcome && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

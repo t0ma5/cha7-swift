@@ -40,13 +40,19 @@ public struct GroupInfo: Sendable, Equatable {
     public var names: [(key: String, value: String)]?
     /// Unread messages that mention me.
     public var mentions: Int?
+    /// The state that made the current owner the owner: it goes along with the
+    /// next state, so a member who missed that one can still take it (the
+    /// web's `via`).
+    public var via: GroupState?
 
     public init(id: String, name: String, members: [String], owner: String, ver: Int, sig: String,
                 gone: [String]? = nil, out: String? = nil, pending: [String]? = nil,
-                names: [(key: String, value: String)]? = nil, mentions: Int? = nil) {
+                names: [(key: String, value: String)]? = nil, mentions: Int? = nil,
+                via: GroupState? = nil) {
         self.id = id; self.name = name; self.members = members; self.owner = owner
         self.ver = ver; self.sig = sig; self.gone = gone; self.out = out
         self.pending = pending; self.names = names; self.mentions = mentions
+        self.via = via
     }
 
     /// The name a member gave themselves, if it is known.
@@ -61,7 +67,7 @@ public struct GroupInfo: Sendable, Equatable {
         guard lhs.id == rhs.id, lhs.name == rhs.name, lhs.members == rhs.members,
               lhs.owner == rhs.owner, lhs.ver == rhs.ver, lhs.sig == rhs.sig,
               lhs.gone == rhs.gone, lhs.out == rhs.out, lhs.pending == rhs.pending,
-              lhs.mentions == rhs.mentions else { return false }
+              lhs.mentions == rhs.mentions, lhs.via == rhs.via else { return false }
         switch (lhs.names, rhs.names) {
         case (nil, nil): return true
         case let (a?, b?): return a.count == b.count && zip(a, b).allSatisfy { $0.key == $1.key && $0.value == $1.value }
@@ -85,6 +91,7 @@ public struct GroupInfo: Sendable, Equatable {
         if let pending { kv.append(("pending", .array(pending.map { .string($0) }))) }
         if let names { kv.append(("names", .object(names.map { ($0.key, .string($0.value)) }))) }
         if let mentions { kv.append(("mentions", .number(Double(mentions)))) }
+        if let via { kv.append(("via", via.json())) }
         return .object(kv)
     }
 
@@ -104,7 +111,8 @@ public struct GroupInfo: Sendable, Equatable {
                          out: v?["out"]?.stringValue,
                          pending: v?["pending"]?.arrayValue?.compactMap { $0.stringValue },
                          names: names,
-                         mentions: v?["mentions"]?.numberValue.map { Int($0) })
+                         mentions: v?["mentions"]?.numberValue.map { Int($0) },
+                         via: GroupState.parse(v?["via"]))
     }
 }
 

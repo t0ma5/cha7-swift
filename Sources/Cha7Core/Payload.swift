@@ -115,12 +115,26 @@ public struct GroupState: Sendable, Equatable {
         self.id = id; self.name = name; self.members = members; self.owner = owner; self.ver = ver; self.sig = sig
     }
 
-    func json() -> JSONValue {
+    /// The state as JSON: what the group's own row keeps (`via`), and
+    /// what the wire carries.
+    public func json() -> JSONValue {
         .object([
             ("id", .string(id)), ("name", .string(name)),
             ("members", .array(members.map { .string($0) })),
             ("owner", .string(owner)), ("ver", .number(Double(ver))), ("sig", .string(sig)),
         ])
+    }
+
+    /// A state, read back from its JSON (the wire's `parseGroupState` and
+    /// the group's own row).
+    public static func parse(_ v: JSONValue?) -> GroupState? {
+        guard let id = v?["id"]?.stringValue, !id.isEmpty,
+              let name = v?["name"]?.stringValue,
+              let members = v?["members"]?.arrayValue?.compactMap({ $0.stringValue }),
+              let owner = v?["owner"]?.stringValue,
+              let ver = v?["ver"]?.intValue,
+              let sig = v?["sig"]?.stringValue else { return nil }
+        return GroupState(id: id, name: name, members: members, owner: owner, ver: Int(ver), sig: sig)
     }
 }
 
