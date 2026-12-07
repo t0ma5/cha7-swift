@@ -162,5 +162,8 @@ say the same thing, not to invent a better one.
 - **Nothing is pushed**: the work is in local commits only. Pushing is the
   user's call, and a `git bundle` (`git bundle create cha7-nativo.bundle
   main`) is the way to hand the code to another machine without pushing.
+- The bundle is made: **`cha7-nativo.bundle`**, at the root of the repo, with the
+  whole history up to the commit that closed this phase. To take it:
+  `git clone cha7-nativo.bundle cha7`.
 - The commit messages are in Spanish, without accents, a title in one line and
   the body in paragraphs with `-` lists.
