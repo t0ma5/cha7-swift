@@ -175,7 +175,13 @@ public final class BatchPlanner {
         case .receipt(let p):
             // A receipt is not a message: it changes rows that are already
             // here, and it leaves no marker of its own.
-            try receipt(peer: item.from, kind: p.kind, ids: p.ids, at: min(item.at, ctx.now))
+            if let g = p.g {
+                // A group's receipt says what happened with ONE member's copy.
+                try groupReceipt(peer: item.from, kind: p.kind, ids: p.ids,
+                                 at: min(item.at, ctx.now), gid: g)
+            } else {
+                try receipt(peer: item.from, kind: p.kind, ids: p.ids, at: min(item.at, ctx.now))
+            }
             return false
         default:
             break
@@ -206,9 +212,18 @@ public final class BatchPlanner {
             // Only my own key may sync: what I did on another device of mine.
             if item.from == ctx.me { try sync(p) }
             return false
-        case .groupState, .groupLeave, .groupJoin:
-            // A group: the group port is not here yet, so the payload is
-            // acknowledged and dropped.
+        case .groupState(let p):
+            // A group's state from its owner (or from my own key, when another
+            // device of mine did it): judged, and taken if it may be.
+            try groupState(item, p)
+            return false
+        case .groupLeave(let p):
+            // I left the group: the chat becomes read-only and stays.
+            try groupLeave(item, p)
+            return false
+        case .groupJoin(let p):
+            // A member said yes (or wrote to the group, which says the same).
+            try groupJoin(item, p)
             return false
         case .p2p(let p):
             // Setting up a P2P chat. Not a message: no row, no receipt, no
@@ -234,12 +249,18 @@ public final class BatchPlanner {
             }
             return false
         case .text(let p):
-            if p.g != nil { return false }        // a group: not here yet
+            if let g = p.g {
+                try groupMessage(item, payload: .text(p), gid: g)
+                return false
+            }
             if item.from == ctx.me { return false }   // my own key: only a sync carries mine
             try message(item, payload: .text(p))
             return false
         case .media(let p):
-            if p.g != nil { return false }        // a group: not here yet
+            if let g = p.g {
+                try groupMessage(item, payload: .media(p), gid: g)
+                return false
+            }
             if item.from == ctx.me { return false }   // my own key: only a sync carries mine
             try message(item, payload: .media(p))
             return false
@@ -247,12 +268,18 @@ public final class BatchPlanner {
             // A contact shared in the chat: a row with no text of its own. The
             // card itself lives in the row's body (the payload), and the screen
             // that draws it is not here yet.
-            if p.g != nil { return false }
+            if let g = p.g {
+                try groupMessage(item, payload: .contactCard(p), gid: g)
+                return false
+            }
             if item.from == ctx.me { return false }
             try message(item, payload: .contactCard(p))
             return false
         case .location(let p):
-            if p.g != nil { return false }
+            if let g = p.g {
+                try groupMessage(item, payload: .location(p), gid: g)
+                return false
+            }
             if item.from == ctx.me { return false }
             try message(item, payload: .location(p))
             return false
@@ -278,17 +305,27 @@ public final class BatchPlanner {
             try avatar(item, p)
             return false
         case .edit(let p):
-            if p.g != nil { return false }
+            if let g = p.g {
+                try groupChange(item, id: p.id, text: p.text, isEdit: true, gid: g)
+                return false
+            }
             if item.from == ctx.me { return false }   // my own key: only a sync carries mine
             try change(item, id: p.id, text: p.text, isEdit: true)
             return false
         case .delete(let p):
-            if p.g != nil { return false }
+            if let g = p.g {
+                try groupChange(item, id: p.id, text: nil, isEdit: false, gid: g)
+                return false
+            }
             if item.from == ctx.me { return false }   // my own key: only a sync carries mine
             try change(item, id: p.id, text: nil, isEdit: false)
             return false
         case .react(let p):
-            if p.g != nil { return false }        // a group's reactions: not here yet
+            if let g = p.g {
+                // A group's reaction: one per member and message.
+                try groupReact(item.from, gid: g, id: p.id, e: p.e)
+                return false
+            }
             if item.from == ctx.me { return false }   // my own key: only a sync carries mine
             // Only accepted contacts can react (a stranger's reaction is
             // dropped).
@@ -364,6 +401,235 @@ public final class BatchPlanner {
         try chatState(peer: item.from, set: [("avAt", .number(at)), ("avImg", .string(p.img))])
     }
 
+    // ---------- a group ----------
+
+    /// The group chat this device holds, or nil when the chat is not a group.
+    ///
+    /// A group is a chat like any other: the chat's row, whose `pub` is the
+    /// group's id, carries the group (the web keeps the same pair in the
+    /// contact record).
+    private func groupChat(_ gid: String) throws -> GroupChat? {
+        guard let c = try contact(gid), let g = c.group else { return nil }
+        return GroupChat(contact: c, group: g)
+    }
+
+    /// Is this someone whose group payloads count here? On the list of a group
+    /// I am in (someone still waiting counts: writing to the group is a
+    /// "yes"). Never for a group I am out of: leaving is final. A block
+    /// always wins.
+    ///
+    /// (`member` in web/src/lib/batch.ts.)
+    private func member(_ gid: String, _ from: String) throws -> Bool {
+        guard let chat = try groupChat(gid) else { return false }
+        guard chat.group.out == nil else { return false }
+        guard Groups.listedMembers(chat.group).contains(from) else { return false }
+        if try contact(from)?.status == .blocked { return false }
+        return true
+    }
+
+    /// A group's state: judged, and taken if it may be. The chat's row and
+    /// the lines about the group are written.
+    ///
+    /// (`gstate` in web/src/lib/batch.ts, `applyState` in groups.ts.)
+    private func groupState(_ item: Incoming, _ p: Payload.GroupStatePayload) throws {
+        let next = p.state
+        // A chat that is not a group never becomes one.
+        let known = try contact(next.id)
+        if let known, known.group == nil { return }
+        // Nobody I blocked may put me in a group.
+        if item.from != ctx.me, try contact(item.from)?.status == .blocked { return }
+        let at = min(item.at, ctx.now)
+        var old: GroupChat?
+        if let known, let g = known.group {
+            old = GroupChat(contact: known, group: g)
+        }
+        let verdict = GroupFlow.judgeGroupState(have: old.map { GroupHeld($0) }, next: next,
+                                                via: p.via, me: ctx.me, from: item.from)
+        guard case .accepted(let out) = verdict else { return }
+        // Into a group only by someone I accepted as a contact: otherwise
+        // anyone who knows my key could put me in a group and write to me
+        // around the message-request limits.
+        if old == nil, item.from != ctx.me, try contact(item.from)?.status != .accepted { return }
+        let update = GroupFlow.applyState(old, next: next, me: ctx.me, now: at,
+                                          out: out, names: p.names, pending: p.pending)
+        try save(update.chat.contact)
+        // The lines about the group itself: one row each, with an id made
+        // from the version and the line, so the same state gives the same
+        // rows on every device.
+        for (i, line) in update.lines.enumerated() {
+            let row = GroupFlow.sysRow(gid: next.id, ver: next.ver, tag: String(i), line: line, ts: at)
+            try Store.put(w, row)
+        }
+        try refreshLast(next.id)
+    }
+
+    /// I left the group: the chat stays, and it is read-only from now on.
+    ///
+    /// (`gleave` in web/src/lib/batch.ts.)
+    private func groupLeave(_ item: Incoming, _ p: Payload.GroupLeavePayload) throws {
+        guard let chat = try groupChat(p.g) else { return }
+        // Only from a member of it: a stranger cannot empty my group.
+        guard try member(p.g, item.from) else { return }
+        var g = chat.group
+        g.out = "left"
+        var c = chat.contact
+        c.group = g
+        c.lastTs = max(c.lastTs, min(item.at, ctx.now))
+        c.lastText = Groups.sysPreview(.leave(who: ctx.me))
+        c.lastOut = false
+        try save(c)
+    }
+
+    /// A member said yes (or wrote to the group, which says the same): they
+    /// are not waiting for an answer any more.
+    ///
+    /// (`gjoin` in web/src/lib/batch.ts, `memberJoined` in groups.ts.)
+    private func groupJoin(_ item: Incoming, _ p: Payload.GroupJoinPayload) throws {
+        guard let chat = try groupChat(p.g) else { return }
+        guard try member(p.g, item.from) else { return }
+        let next = GroupFlow.memberJoined(chat, who: item.from)
+        var c = next.contact
+        c.group = next.group
+        try save(c)
+    }
+
+    /// The members a payload names with @, when it is a message that can name
+    /// them.
+    private func mentions(of payload: Payload) -> [String]? {
+        switch payload {
+        case .text(let p): return p.mentions
+        case .media(let p): return p.mentions
+        default: return nil
+        }
+    }
+
+    /// A text, a photo, a file, a shared contact or a shared place in a group
+    /// chat, from another member.
+    ///
+    /// (`groupMessage` in web/src/lib/batch.ts.)
+    private func groupMessage(_ item: Incoming, payload: Payload, gid: String) throws {
+        // Not a group of mine, or not from one of its members: dropped
+        // without a word.
+        guard try member(gid, item.from) else { return }
+        guard let chat = try groupChat(gid) else { return }
+        // An id this chat already has is never written over.
+        if try messageRow(peer: gid, id: item.id) != nil { return }
+        let viewing = ctx.active == gid && !ctx.hidden
+        let arrived = min(item.at, ctx.now)
+        var group = chat.group
+        // Their "yes" did not get here (or comes later): a message says the
+        // same.
+        if let pending = group.pending, pending.contains(item.from) {
+            group.pending = pending.filter { $0 != item.from }
+        }
+        // Only the members of the group are named by a mention.
+        let mentions = GroupFlow.validMentions(mentions(of: payload), members: group.members)
+        guard var row = try build(item: item, payload: payload, arrived: arrived,
+                                  viewing: viewing, accepted: true) else { return }
+        row.peer = gid
+        row.sender = item.from
+        if !mentions.isEmpty { row.mentions = mentions }
+        // The name they give themselves: shown where they are no contact of mine.
+        if let theirName = name(of: payload), !theirName.isEmpty,
+           group.name(of: item.from) != theirName {
+            var names = group.names ?? []
+            names.removeAll { $0.key == item.from }
+            names.append((item.from, theirName))
+            group.names = names
+        }
+        // A message that names me counts as a mention of the chat.
+        let mine = mentions.contains(ctx.me)
+        if mine, !viewing { group.mentions = (group.mentions ?? 0) + 1 }
+        var c = chat.contact
+        c.group = group
+        c.lastTs = max(c.lastTs, arrived)
+        c.lastText = BatchPlanner.cut120(groupLine(row, group: group))
+        c.lastOut = false
+        if !viewing { c.unread += 1 }
+        try Store.put(w, row, body: item.payload?.jsonString())
+        try save(c)
+        // The receipt goes to the sender alone, like in any chat.
+        effects.append(.receipt(peer: item.from, kind: viewing ? .read : .delivered, id: item.id))
+        if let media = row.media, ctx.autoOk(media) {
+            effects.append(.fetch(row))
+        }
+        // A muted group stays quiet, except when the message names me.
+        if ctx.hidden, (!c.muted || mine) {
+            effects.append(.notify(title: c.displayName,
+                                   body: groupLine(row, group: group), pub: gid))
+        }
+    }
+
+    /// The line of a group chat: who wrote it, and what.
+    ///
+    /// (`chatLine` in web/src/lib/batch.ts.)
+    private func groupLine(_ m: Message, group: GroupInfo) -> String {
+        let from = m.sender ?? ""
+        let contact = try? contact(from)
+        let who = Groups.memberName(pub: from, alias: contact?.alias,
+                                     name: contact?.name, group: group)
+        return "\(who): \(messagePreview(m))"
+    }
+
+    /// Another member's reaction in a group chat (one per member and message;
+    /// an empty one takes it back).
+    ///
+    /// (`groupReact` in web/src/lib/batch.ts.)
+    private func groupReact(_ from: String, gid: String, id: String, e: String) throws {
+        guard try member(gid, from) else { return }
+        guard let cur = try messageRow(peer: gid, id: id), !cur.deleted, cur.sys == nil else { return }
+        var reacts = cur.reacts ?? [:]
+        if e.isEmpty { reacts.removeValue(forKey: from) } else { reacts[from] = e }
+        let json = JSONValue.stringify(.object(reacts.sorted(by: { $0.key < $1.key })
+                                                  .map { ($0.key, JSONValue.string($0.value)) }))
+        try w.run("UPDATE messages SET reacts = ? WHERE peer = ? AND id = ?",
+                  [.optText(reacts.isEmpty ? nil : json), .text(gid), .text(id)])
+    }
+
+    /// A receipt from one member of a group: what it says about that
+    /// member's copy of a message of mine.
+    ///
+    /// (`memberReceipt` in groups.ts.)
+    private func groupReceipt(peer: String, kind: ReceiptKind, ids: [String],
+                               at: Double, gid: String) throws {
+        for id in ids {
+            guard let msg = try messageRow(peer: gid, id: id), msg.out else { continue }
+            var mem = msg.mem ?? [:]
+            if let next = GroupBatch.memberReceipt(mem, from: peer, kind: kind, at: at) {
+                mem = next
+            }
+            let status = GroupBatch.status(mem, group: try groupChat(gid)?.group)
+            let json = JSONValue.stringify(.object(mem.sorted(by: { $0.key < $1.key })
+                                                        .map { ($0.key, $0.value.json()) }))
+            try w.run("UPDATE messages SET mem = ?, status = ? WHERE peer = ? AND id = ?",
+                      [.text(json), .text(status.rawValue), .text(gid), .text(id)])
+        }
+    }
+
+    /// The other side edited or deleted one of their own messages in a group.
+    ///
+    /// (`change` in web/src/lib/batch.ts, with the group's chat.)
+    private func groupChange(_ item: Incoming, id: String, text: String?,
+                              isEdit: Bool, gid: String) throws {
+        guard try member(gid, item.from) else { return }
+        guard let orig = try messageRow(peer: gid, id: id) else { return }
+        // Only their own messages, and only ones that are still there.
+        guard !orig.out, !orig.deleted, orig.sender == item.from else { return }
+        let age = item.ts - (orig.sts ?? orig.ts)
+        let realAge = item.at - orig.ts
+        if isEdit {
+            let max = Cha7Protocol.editWindowMs + BatchPlanner.windowSlackMs
+            if orig.once != nil { return }
+            if age > max || realAge > max || ((text ?? "").isEmpty && orig.media == nil) { return }
+            try w.run("UPDATE messages SET text = ?, edited = ? WHERE peer = ? AND id = ?",
+                      [.text(text ?? ""), .real(ctx.now), .text(gid), .text(id)])
+        } else {
+            let max = Cha7Protocol.deleteWindowMs + BatchPlanner.windowSlackMs
+            if age > max || realAge > max { return }
+            try wipe(orig)
+        }
+        try refreshLast(gid)
+    }
     // ---------- a text, a photo, a file ----------
 
     /// A text, photo, audio or file from someone else.
@@ -447,6 +713,19 @@ public final class BatchPlanner {
                            reply: try quote(peer: item.from, p.reply), once: once,
                            fwd: p.fwd == true,
                            ttl: p.ttl, exp: exp)
+        case .contactCard(let p):
+            // A shared contact: the row has no text of its own, the card IS
+            // the message (the web's `contentOf`).
+            return Message(peer: item.from, id: item.id, out: false, ts: arrived, sts: item.ts,
+                           rcv: ctx.now, status: viewing ? .seen : .received, type: "contact",
+                           kind: .text, text: "",
+                           card: Payload.CardInfo(pub: p.pub, name: p.cname))
+        case .location(let p):
+            // A shared place: the same, with the coordinates.
+            return Message(peer: item.from, id: item.id, out: false, ts: arrived, sts: item.ts,
+                           rcv: ctx.now, status: viewing ? .seen : .received, type: "loc",
+                           kind: .text, text: "",
+                           loc: Payload.LocInfo(lat: p.lat, lon: p.lon, acc: p.acc))
         default:
             throw BatchError.notAMessage
         }

@@ -417,6 +417,9 @@ public enum GroupFlow {
         var contact = old?.contact ?? Contact(pub: next.id, name: next.name, status: .accepted, now: now)
         contact.name = next.name
         contact.status = .accepted
+        // The chat's row carries the group: that is what makes the chat a group
+        // (the web keeps the same pair in the contact record).
+        contact.group = group
         if let last = lines.last {
             contact.lastTs = max(contact.lastTs, now)
             contact.lastText = Groups.sysPreview(last)

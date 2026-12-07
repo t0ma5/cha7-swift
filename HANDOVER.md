@@ -64,10 +64,16 @@ Everything in `TODO.md`'s sections 1 and 2, plus the two debts. In short:
 Three features, each a stage of its own, and they are the only ones left:
 
 1. **Group chats.** The rules are already ported (`Cha7Core/Groups.swift`: the
-   members, the tallies, the lines about the group itself, the @mentions).
-   What is missing is the state (a group's payload is acknowledged and
-   dropped), the planner's group rules, the screens and the fan-out of a
-   message to every member.
+   members, the tallies, the lines about the group itself, the @mentions) and
+   so is the state (`Cha7Core/GroupFlow.swift`: the signature, the judgement of
+   a new state, the lines it writes, the mentions). The **model** is in the
+   database (schema step 7: `grp`, `mem`, `sys`, `reacts`, `mentions`) and the
+   **fan-out** is in (`Cha7Core/GroupBatch.swift` and the app's send path): a
+   message of mine goes out once per member, and the row keeps what happened
+   with each copy. What is left is the planner's incoming group branches (the
+   payload of a group is still acknowledged and dropped) and the screens
+   (creating a group, the @mentions in the composer, the lines of the group in
+   the chat, the per-member ticks).
 2. **Calls.** The `p2p` and `gcall` payloads are understood and dropped; the
    signalling is in. The media needs **WebRTC, which is a dependency through
    SPM** — and this app has no dependencies on purpose. Deciding that is the
@@ -109,9 +115,12 @@ them. The app shows local notifications only.
   is covered while the lock is on and that the messages are not encrypted
   yet. Encrypting the SQLite like the web's is a job of its own.
 - **The emoji are drawn old school, and only that.** The user asked for it:
-  the app never draws a colour emoji. A reaction is drawn as its text
-  emoticon and a message of one emoji is drawn as the emoticon that stands
-  for it. **On the wire nothing changes**: the emoji the web uses are the
+  the app never draws a colour emoji. The conversion happens **only in the
+  reactions** (the pill under a message and the menu that opens when a message
+  is selected), and all six have a face (`:)`, `<3`, `:D`, `:P`, `o_O`, `:'(`).
+  The text of a message is drawn as it was typed, emoji included, exactly as
+  the web draws it (a message of one emoji is drawn large and without a
+  bubble). **On the wire nothing changes**: the emoji the web uses are the
   ones that travel, so the other app sees the same thing it would see from
   the web. The table is `Cha7Core/TextEmoji.swift` (`emoticons`), one line per
   reaction.
