@@ -368,10 +368,16 @@ final class Stage2StoreTests: XCTestCase {
         let names = Store.columns.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         XCTAssertEqual(names, ["peer", "id", "out", "sender", "ts", "sts", "rcv", "status", "ptype", "kind",
                                "text", "media", "have", "reply", "once", "edited", "deleted", "starred",
-                               "fwd", "react_me", "react_them", "ttl", "exp", "card", "loc"])
+                               "fwd", "react_me", "react_them", "ttl", "exp", "card", "loc",
+                               // A group chat: how far the message got with each
+                               // member, the lines about the group, the other
+                               // members' reactions and who it mentions.
+                               "mem", "sys", "reacts", "mentions"])
         XCTAssertEqual(Store.contactColumns.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
                        ["pub", "name", "alias", "status", "added", "last_ts", "last_text", "last_out",
-                        "unread", "pinned", "muted", "verified", "archived"])
+                        "unread", "pinned", "muted", "verified", "archived",
+                        // A group chat: what the group knows about itself.
+                        "grp"])
     }
 
     // ---------- the kv (the keys' home) ----------

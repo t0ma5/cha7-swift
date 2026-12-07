@@ -121,6 +121,36 @@ final class GroupsTests: XCTestCase {
                        "Ann named the group “Los cuatro”")
         XCTAssertEqual(Groups.sysText(.owner(who: cara), nameOf: nameOf, me: cara), "You are now the owner")
         XCTAssertEqual(Groups.sysText(.owner(who: beto), nameOf: nameOf, me: cara), "Beto is now the owner")
+        // The two lines a 1:1 chat also has: the timer and the pinned message.
+        XCTAssertEqual(Groups.sysText(.timer(by: ann, ttl: 3600), nameOf: nameOf, me: cara),
+                       "Ann set disappearing messages to 1 hour")
+        XCTAssertEqual(Groups.sysText(.timer(by: ann, ttl: nil), nameOf: nameOf, me: cara),
+                       "Ann turned off disappearing messages")
+        XCTAssertEqual(Groups.sysText(.timer(by: cara, ttl: 3600), nameOf: nameOf, me: cara),
+                       "You set disappearing messages to 1 hour")
+        XCTAssertEqual(Groups.sysText(.pin(by: ann), nameOf: nameOf, me: cara), "Ann pinned a message")
+    }
+
+    /// A line survives the trip to the row and back, with its own kind: the
+    /// two lines of a 1:1 chat included.
+    func testTheLineComesBackAsItWent() {
+        let lines: [Groups.SysLine] = [
+            .create(by: ann), .add(who: cara, by: ann), .invite(who: cara, by: ann),
+            .join(who: cara), .remove(who: cara, by: ann), .leave(who: cara),
+            .rename(name: "Los cuatro", by: ann), .owner(who: cara),
+            .timer(by: ann, ttl: 3600), .timer(by: ann, ttl: nil), .pin(by: ann),
+        ]
+        for line in lines {
+            XCTAssertEqual(Groups.SysLine.parse(line.json()), line)
+        }
+    }
+
+    /// The line without names, where there are none to hand: the chat list and
+    /// the notifications.
+    func testTheLineWithoutNames() {
+        XCTAssertEqual(Groups.sysPreview(.timer(by: ann, ttl: 3600)), "Disappearing messages on")
+        XCTAssertEqual(Groups.sysPreview(.timer(by: ann, ttl: nil)), "Disappearing messages off")
+        XCTAssertEqual(Groups.sysPreview(.pin(by: ann)), "Message pinned")
     }
 
     /// The line's id is made from the group's version and the line, so the

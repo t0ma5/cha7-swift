@@ -273,6 +273,12 @@ public enum Groups {
         case leave(who: String)
         case rename(name: String, by: String)
         case owner(who: String)
+        /// The disappearing-messages timer of the chat was changed. It is a
+        /// line of a 1:1 chat too (the web's `timer`).
+        case timer(by: String, ttl: Int?)
+        /// A message of the chat was pinned. It is a line of a 1:1 chat too
+        /// (the web's `pin`).
+        case pin(by: String)
 
         /// The line's JSON (the row keeps it).
         public func json() -> JSONValue {
@@ -285,6 +291,11 @@ public enum Groups {
             case .leave(let who): return .object([("t", .string("leave")), ("who", .string(who))])
             case .rename(let name, let by): return .object([("t", .string("rename")), ("name", .string(name)), ("by", .string(by))])
             case .owner(let who): return .object([("t", .string("owner")), ("who", .string(who))])
+            case .timer(let by, let ttl):
+                var kv: [(key: String, value: JSONValue)] = [("t", .string("timer")), ("by", .string(by))]
+                if let ttl { kv.append(("ttl", .number(Double(ttl)))) }
+                return .object(kv)
+            case .pin(let by): return .object([("t", .string("pin")), ("by", .string(by))])
             }
         }
 
@@ -300,6 +311,8 @@ public enum Groups {
             case "leave": return .leave(who: v?["who"]?.stringValue ?? "")
             case "rename": return .rename(name: v?["name"]?.stringValue ?? "", by: v?["by"]?.stringValue ?? "")
             case "owner": return .owner(who: v?["who"]?.stringValue ?? "")
+            case "timer": return .timer(by: v?["by"]?.stringValue ?? "", ttl: v?["ttl"]?.numberValue.map { Int($0) })
+            case "pin": return .pin(by: v?["by"]?.stringValue ?? "")
             default: return nil
             }
         }
@@ -335,6 +348,9 @@ public enum Groups {
         case .leave(let w): return w == me ? "You left" : "\(who(w)) left"
         case .rename(let name, let by): return "\(who(by)) named the group “\(name)”"
         case .owner(let w): return w == me ? "You are now the owner" : "\(who(w)) is now the owner"
+        // The two lines of a 1:1 chat: the timer and the pinned message.
+        case .timer(let by, let ttl): return Cha7Expire.timerText(by: who(by), ttl: ttl)
+        case .pin(let by): return "\(who(by)) pinned a message"
         }
     }
 
@@ -350,6 +366,9 @@ public enum Groups {
         case .leave: return "Member left"
         case .rename: return "Group renamed"
         case .owner: return "New owner"
+        // The web's rule: a timer that is there is on, and none (or zero) is off.
+        case .timer(let by, let ttl): return (ttl ?? 0) == 0 ? "Disappearing messages off" : "Disappearing messages on"
+        case .pin: return "Message pinned"
         }
     }
 }
