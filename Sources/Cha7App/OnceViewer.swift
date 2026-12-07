@@ -336,6 +336,9 @@ struct OnceViewer: View {
         player.actionAtItemEnd = .pause
         player.preventsDisplaySleepDuringVideoPlayback = true
         mediaPlayer = player
+        // The media is in the list of the sounds: it stops the others and
+        // they stop it (the web's `solo.ts`).
+        Solo.shared.join(ObjectIdentifier(player), pause: { player.pause() })
         // Close the overlay when the media plays to its end (the web closes
         // the overlay too — there is no reply box here to keep it up).
         endCancellable = NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)
@@ -357,6 +360,7 @@ struct OnceViewer: View {
     private func teardown() {
         endCancellable?.cancel()
         endCancellable = nil
+        if let mediaPlayer { Solo.shared.leave(ObjectIdentifier(mediaPlayer)) }
         mediaPlayer?.pause()
         mediaPlayer = nil
         if let tempFile { try? FileManager.default.removeItem(at: tempFile) }
@@ -383,6 +387,7 @@ struct OnceViewer: View {
         if player.timeControlStatus == .playing {
             player.pause()
         } else {
+            Solo.shared.started(ObjectIdentifier(player))
             player.play()
         }
     }

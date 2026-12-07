@@ -587,6 +587,9 @@ struct MediaView: View {
         guard audioPlayer == nil, let url = fileURL(media) else { return }
         let player = AVPlayer(url: url)
         observeAudio(player)
+        // The audio is in the list of the sounds: it stops the others and
+        // they stop it (the web's `solo.ts`).
+        Solo.shared.join(ObjectIdentifier(player), pause: { player.pause() })
         audioPlayer = player
     }
 
@@ -614,6 +617,7 @@ struct MediaView: View {
         ensureAudioPlayer(media)
         guard let player = audioPlayer else { return }
         player.rate = Float(rate)
+        Solo.shared.started(ObjectIdentifier(player))
         player.play()
         playing = true
     }
@@ -638,6 +642,7 @@ struct MediaView: View {
             player.pause()
             videoPlaying = false
         } else {
+            Solo.shared.started(ObjectIdentifier(player))
             player.play()
             videoPlaying = true
         }
@@ -660,6 +665,9 @@ struct MediaView: View {
         // The open preview is a layer the Escape key unwinds.
         layers.mediaPreviewOpen = true
         observeVideo(player)
+        // The video is in the list of the sounds (the web's `solo.ts`).
+        Solo.shared.join(ObjectIdentifier(player), pause: { player.pause() })
+        Solo.shared.started(ObjectIdentifier(player))
         player.play()
     }
 
@@ -688,6 +696,8 @@ struct MediaView: View {
     }
 
     private func teardown() {
+        if let audioPlayer { Solo.shared.leave(ObjectIdentifier(audioPlayer)) }
+        if let videoPlayer { Solo.shared.leave(ObjectIdentifier(videoPlayer)) }
         audioPlayer?.pause()
         videoPlayer?.pause()
         if playing { playing = false }

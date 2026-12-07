@@ -75,12 +75,24 @@ struct VoicePlayerView: View {
     }
 
     /// Starts (or resumes) the note.
+    ///
+    /// A note that starts silences the others (the web's `solo.ts`).
     private func play() {
-        if let player, player.isPlaying { player.play(); playing = true; startTicker(); return }
+        if let player, player.isPlaying {
+            Solo.shared.started(ObjectIdentifier(player))
+            player.play()
+            playing = true
+            startTicker()
+            return
+        }
         do {
             let p = try AVAudioPlayer(data: bytes)
             p.delegate = nil
             p.prepareToPlay()
+            // The note is in the list of the sounds: it can stop the others,
+            // and they can stop it.
+            Solo.shared.join(ObjectIdentifier(p), pause: { p.pause() })
+            Solo.shared.started(ObjectIdentifier(p))
             p.play()
             player = p
             playing = true
@@ -103,6 +115,7 @@ struct VoicePlayerView: View {
     private func stop() {
         ticker?.invalidate()
         ticker = nil
+        if let player { Solo.shared.leave(ObjectIdentifier(player)) }
         player?.stop()
         player = nil
         playing = false
