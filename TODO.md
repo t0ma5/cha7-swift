@@ -96,6 +96,14 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     menu item in `ChatListView.swift`, the "Archived" entry with its unread
     count, and the sync frame that carries it to my other devices.
 
+- [x] **The tabs above the chat list** (All / Unread / Groups).
+  - Web: `lib/chatfilter.ts` (the rules), the pills in `components/ChatList.svelte`.
+  - Native: `Cha7Core/ChatFilter.swift` (the rules, with tests) and the three
+    pills in `ChatListView.swift`. La pestaña se recuerda (la fila `chatTab`
+    de la base), las pestanas salen a partir de seis chats (los archivados
+    cuentan), "Unread" se queda con el chat abierto mientras lo esta, y en
+    "Groups" solo hay grupos.
+
 - [x] **Send a location.**
   - Web: `lib/location.ts`, the "Place" item of the attach menu.
   - Native: `AppModel+Place.swift` (CoreLocation, a system framework), the
@@ -174,6 +182,19 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     AAC in an m4a), `AppModel+Voice.swift` (the one running recording, the
     draft per chat), `VoicePlayerView.swift` (the player, the bars in the
     accent colour) and the mic button of the composer.
+
+- [ ] **The paste that keeps the formatting.** — NOT DONE.
+  - Web: `lib/paste.ts`: the text copied from a web page is pasted as
+    Markdown, so its bold and its lists stay in the message.
+  - Native: the composer pastes the plain text. The port needs a reader for
+    the HTML of the clipboard (`NSPasteboard`'s `public.html`) and the web's
+    rules (`paste.ts`), which are a pure tree-to-Markdown conversion.
+
+- [ ] **The swipe on a bubble.** — THE MENU COVERS IT.
+  - Web: `lib/swipe.ts`: a horizontal drag on a bubble offers reply, edit
+    and delete. It is the gesture of a phone.
+  - Native: the three actions are in the message's menu (the right-click),
+    which is how this platform offers them. The gesture itself is not there.
 
 - [ ] **Push notifications.** — NOT DONE, ON PURPOSE.
   - The user decided against it: the app shows local notifications and the

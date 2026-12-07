@@ -26,6 +26,15 @@ import Foundation
 import ObjectiveC
 import Cha7Core
 
+/// The chats marked as unread, read once per reload.
+@MainActor
+final class MarkedState {
+    var peers: Set<String> = []
+}
+
+/// The associated object's key.
+@MainActor private var markedStateKey: UInt8 = 0
+
 extension AppModel {
     // ---------- the search field ----------
 
@@ -56,6 +65,34 @@ extension AppModel {
     /// The requests the filter leaves standing.
     var filteredRequests: [Contact] { requests.filter(matchesSearch) }
 
+    /// The chats marked as unread (the web's `marked`): the dot in the list
+    /// until the chat is opened.
+    ///
+    /// Read once per reload and not once per row: the tabs ask about every
+    /// chat of the list, and a query per chat is a query per chat.
+    var markedUnread: Set<String> {
+        if let held = objc_getAssociatedObject(self, &markedStateKey) as? MarkedState { return held.peers }
+        let fresh = MarkedState()
+        objc_setAssociatedObject(self, &markedStateKey, fresh, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return fresh.peers
+    }
+
+    /// The list is read again: the marked chats are read with it.
+    func reloadMarkedUnread() {
+        guard let store else { return }
+        let peers = store.markedUnreadPeers()
+        guard let held = objc_getAssociatedObject(self, &markedStateKey) as? MarkedState else { return }
+        held.peers = peers
+    }
+
+    /// The chat as the tabs above the list see it (the web's `TabChat`).
+    func tabChat(_ chat: Contact) -> TabChat {
+        TabChat(pub: chat.pub, status: chat.status, unread: chat.unread,
+                marked: markedUnread.contains(chat.pub), group: chat.group)
+    }
+
+
+
     /// The web's `hit` (ChatList.svelte:11): the name or the preview,
     /// case-insensitive, and nothing else. The web also reads a group invite's
     /// name here, and hides a pending invite's preview; both wait for groups.
@@ -66,7 +103,13 @@ extension AppModel {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if q.isEmpty { return true }
         if chat.displayName.lowercased().contains(q) { return true }
+        // A group that waits for my answer is found by its name: the state
+        // that invites me carries it.
+        if let name = chat.group?.invite?.state.name, name.lowercased().contains(q) { return true }
         if hidePreviews { return false }
+        // A group that waits for my answer shows nothing of its chat, so
+        // its last line does not match either (the web's `hit`).
+        if chat.group?.invite != nil { return false }
         return chat.lastText.lowercased().contains(q)
     }
 

@@ -185,6 +185,10 @@ extension AppModel {
         groupReadReceipts = (await store.get("groupReadReceipts"))?.boolValue ?? false
         hidePreviews = (await store.get("hidePreviews"))?.boolValue ?? false
         blurPhotos = (await store.get("blurPhotos"))?.boolValue ?? false
+        // The tab of the chat list, remembered (the web's `chatTab`).
+        if let raw = (await store.get("chatTab"))?.stringValue, let tab = ChatTab(rawValue: raw) {
+            chatTab = tab
+        }
     }
 
     /// One setting, saved at once (the web's `kvSet`).

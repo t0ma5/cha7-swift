@@ -20,6 +20,10 @@ enum Sample {
     static let peerBKey = "C2gHTIL0zw0dr6H2cLwzVn-cAZnCvI_cARK0dBXUAvM"
     static let peerCKey = "EoShIlmm9vEQID3JL1GElfDSf6Cs5kHCmQCldKRlYl0"
     static let peerDKey = "HPFqEBQA6CRyZsvNsTs3scLoXgAi17UigXNMqPWW-ro"
+    /// Two more chats, so the list has enough of them for the tabs to show
+    /// (the web's `TAB_MIN_CHATS`: six chats on, archived ones counted).
+    static let peerEKey = "K7d9Qm2LxA5vB8nC0rT3wY6uI9oP1sD4fG7hJ2kL5mN"
+    static let peerFKey = "Z4xC7vB2nM6qR9tW3yH5jK1lP8sD0fG4aU7bN2cV5eT"
     /// The id of the sample group that waits for my answer: twenty-two
     /// characters, like a message id.
     static let inviteGroupId = "BBBBBBBBBBBBBBBBBBBBBB"
@@ -119,6 +123,12 @@ enum Sample {
                                     lastText: "hola, soy Carla", unread: 1))
         _ = try? store.save(Contact(pub: Sample.peerDKey, name: "Dani", status: .accepted, added: now - 40 * day,
                                     lastTs: now - 4 * day, lastText: "nos vemos el jueves", muted: true))
+        // Two more chats, so the tabs above the list show (the web's rule:
+        // six chats on, and the archived ones count).
+        _ = try? store.save(Contact(pub: Sample.peerEKey, name: "Eva", status: .accepted, added: now - 20 * day,
+                                    lastTs: now - 2 * day, lastText: "te paso el libro"))
+        _ = try? store.save(Contact(pub: Sample.peerFKey, name: "Nico", status: .accepted, added: now - 8 * day,
+                                    lastTs: now - 5 * day, lastText: "queda en el bar de abajo"))
         // The open chat: a text, an answer, and a photo.
         _ = try? store.save(Message(peer: Sample.peerAKey, id: "m1", out: false, ts: now - 180_000,
                                     status: .seen, type: "text", kind: .text,

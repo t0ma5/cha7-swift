@@ -602,6 +602,20 @@ public final class Store: Sendable {
         chatState(peer)["marked"]?.boolValue == true
     }
 
+    /// The chats marked as unread (the web's `marked`): one query for the
+    /// whole list, and not one per chat.
+    public func markedUnreadPeers() -> Set<String> {
+        var out: Set<String> = []
+        try? db.query("SELECT k, v FROM kv WHERE k LIKE 'chat:%'") { row in
+            guard let key = row.text(0), let text = row.text(1),
+                  let json = JSONValue.tryParse(text), case .object(let pairs) = json,
+                  pairs.contains(where: { $0.key == "marked" && $0.value.boolValue == true })
+            else { return }
+            out.insert(String(key.dropFirst("chat:".count)))
+        }
+        return out
+    }
+
     // ---------- deleting one message ----------
 
     /// One message of one chat, gone from this device (the web's

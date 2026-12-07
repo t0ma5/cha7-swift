@@ -28,7 +28,7 @@ The two contracts:
 ```bash
 cd macos
 swift build --scratch-path .build-c        # build (own scratch path per agent)
-swift test  --scratch-path .build-c        # 585 tests, all green
+swift test  --scratch-path .build-c        # 593 tests, all green
 ./make-app.sh                             # the .app bundle (a real Info.plist)
 ```
 
@@ -59,6 +59,7 @@ Everything in `TODO.md`'s sections 1 and 2, plus the two debts. In short:
 | Borrar la cuenta | `AppModel+DeleteAccount.swift`, `SettingsView.swift` |
 | El contador de rechazos del reloj, cableado | `Cha7Core/Refusals.swift`, `Cha7Core/Net.swift`, `AppModel+Clock.swift` |
 | La espera de los recibos: la cola, el viaje en el mismo envio y el recibo de un grupo a su autor | `Cha7Core/PendingReceipts.swift`, `AppModel+Receipts.swift` |
+| Las pestanas de la lista de chats (All / Unread / Groups) | `Cha7Core/ChatFilter.swift`, `ChatListView.swift` |
 
 ## What is left
 

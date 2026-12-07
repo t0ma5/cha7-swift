@@ -23,16 +23,13 @@
 import SwiftUI
 import Cha7Core
 
-/// The tabs above the list: the web's `chatTab`, minus the one the model
-/// cannot answer yet (Groups: there are no group chats in this port).
-enum ChatTab: String, CaseIterable {
-    case all
-    case unread
-
+/// The word on the pill of a tab (the web's own labels).
+extension ChatTab {
     var label: String {
         switch self {
         case .all: return "All"
         case .unread: return "Unread"
+        case .groups: return "Groups"
         }
     }
 }
@@ -59,9 +56,7 @@ struct ChatListView: View {
     /// ("Yes, clear history" and "Keep").
     @State private var clearing: Contact?
 
-    /// The tab in use (the web's `pickTab`): this device's own choice, and it
-    /// is remembered for the session.
-    @State private var tab: ChatTab = .all
+
     /// The row the pointer is on, so it can be drawn the way the web draws it.
     @State private var hovering: String?
     /// The search field has the focus: the web's field grows a green edge.
@@ -194,18 +189,22 @@ struct ChatListView: View {
     // ---------- the tabs ----------
 
     /// The tabs show from this many chats on (the web's `TAB_MIN_CHATS`):
-    /// below it there is nothing worth filtering.
+    /// below it there is nothing worth filtering. The archived ones count.
     private var tabsShown: Bool {
-        model.chats.count + model.requests.count >= 6
+        model.chats.count + model.archivedChats.count >= ChatFilter.tabMinChats
     }
 
-    /// All and Unread, as the web's pills: a raised grey, and the chosen one
-    /// in green over it.
+    /// The tab in use: the remembered one only while the tabs are on screen
+    /// (the web's `tab`).
+    private var tabInUse: ChatTab { tabsShown ? model.chatTab : .all }
+
+    /// All, Unread and Groups, as the web's pills: a raised grey, and the
+    /// chosen one in green over it.
     private var tabPills: some View {
         HStack(spacing: 6) {
             ForEach(ChatTab.allCases, id: \.rawValue) { pill in
                 Button {
-                    tab = pill
+                    model.chatTab = pill
                 } label: {
                     HStack(spacing: 6) {
                         Text(pill.label)
@@ -216,13 +215,13 @@ struct ChatListView: View {
                         }
                     }
                     .font(Cha7Type.smallMedium)
-                    .foregroundStyle(tab == pill ? Cha7Palette.text : Cha7Palette.muted)
+                    .foregroundStyle(tabInUse == pill ? Cha7Palette.text : Cha7Palette.muted)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(pillBackground(pill)))
                 }
                 .buttonStyle(.plain)
-                .help(tab == pill ? "\(pill.label) chats" : "Show \(pill.label) chats")
+                .help(tabInUse == pill ? "\(pill.label) chats" : "Show \(pill.label) chats")
             }
             Spacer(minLength: 0)
         }
@@ -232,12 +231,15 @@ struct ChatListView: View {
 
     /// The chosen pill is green over the raised grey; the others are the grey.
     private func pillBackground(_ pill: ChatTab) -> Color {
-        tab == pill ? Cha7Palette.accent.opacity(0.22) : Cha7Palette.panel2
+        tabInUse == pill ? Cha7Palette.accent.opacity(0.22) : Cha7Palette.panel2
     }
 
-    /// The chats with something unread in them (the web's `unreadChats`).
+    /// The chats with something unread in them (the web's `unreadChats`):
+    /// the list and the archived ones.
     private var unreadCount: Int {
-        model.chats.filter { $0.unread > 0 && $0.status != .blocked }.count
+        (model.chats + model.archivedChats).filter {
+            ChatFilter.isUnreadChat(model.tabChat($0))
+        }.count
     }
 
     // ---------- the rows ----------
@@ -247,9 +249,9 @@ struct ChatListView: View {
     private var rows: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if !model.filteredRequests.isEmpty {
+                if !requestsShown.isEmpty {
                     sectionTitle("Requests")
-                    ForEach(model.filteredRequests) { chat in
+                    ForEach(requestsShown) { chat in
                         chatRow(chat)
                     }
                 }
@@ -257,7 +259,7 @@ struct ChatListView: View {
                     // The web only names the second list when there is a first
                     // one: a heading called "Chats" over an unheaded list is
                     // noise, and "Requests" over "Chats" is the pair.
-                    if !model.filteredRequests.isEmpty {
+                    if !requestsShown.isEmpty {
                         sectionTitle("Chats")
                     }
                     ForEach(chatsShown) { chat in
@@ -266,15 +268,15 @@ struct ChatListView: View {
                 }
                 // The archived chats: behind their own entry, at the end of
                 // the list, and out of it while it is closed.
-                if !model.archivedChats.isEmpty {
+                if !archivedAll.isEmpty {
                     archivedEntry
                     if showingArchived {
-                        ForEach(model.archivedChats) { chat in
+                        ForEach(archivedShown) { chat in
                             chatRow(chat)
                         }
                     }
                 }
-                if chatsShown.isEmpty && model.filteredRequests.isEmpty {
+                if chatsShown.isEmpty && requestsShown.isEmpty {
                     EmptyChatList(query: model.searchText)
                 }
             }
@@ -282,26 +284,44 @@ struct ChatListView: View {
         }
     }
 
-    /// The chats the tab leaves standing. Unread is the web's rule: a chat
-    /// with something unread in it, or the one that is open (reading it must
-    /// not make it jump away).
+    /// The requests the tab leaves standing: in "Groups", only the groups
+    /// that ask (the web's `requestsShown`).
+    private var requestsShown: [Contact] {
+        model.filteredRequests.filter { tabInUse != .groups || $0.group != nil }
+    }
+
+    /// The chats the tab leaves standing (the web's `inView`): a chat with
+    /// something unread in it, or the one that is open (reading it must not
+    /// make it jump away), and in "Groups" only the groups.
     private var chatsShown: [Contact] {
-        switch tab {
-        case .all:
-            return model.filteredChats
-        case .unread:
-            // The web's rule: a blocked contact is never in the tab, and the
-            // open chat stays in it (reading it must not make it jump away).
-            return model.filteredChats.filter {
-                ($0.unread > 0 && $0.status != .blocked) || $0.pub == model.openPeer
-            }
+        model.filteredChats.filter {
+            ChatFilter.inTab(model.tabChat($0), tabInUse, active: model.openPeer)
         }
+    }
+
+    /// The archived chats of this tab (the web's `archivedAll`).
+    private var archivedAll: [Contact] {
+        model.archivedChats.filter {
+            ChatFilter.inTab(model.tabChat($0), tabInUse, active: model.openPeer)
+        }
+    }
+
+    /// The archived chats of this tab that the search leaves standing (the
+    /// web's `archivedShown`).
+    private var archivedShown: [Contact] {
+        archivedAll.filter { model.matchesSearch($0) }
     }
 
     /// The “Archived” entry: one row under the chats, with the unread
     /// count of what is inside it (the web’s `.archrow`).
     private var archivedEntry: some View {
-        let unread = model.archivedChats.reduce(0) { $0 + $1.unread }
+        // The web's `archivedUnread`: the messages not read yet, or one for a
+        // chat marked as unread, and nothing for a blocked contact.
+        let unread = archivedAll.reduce(0) { total, chat in
+            guard chat.status != .blocked else { return total }
+            return total + (chat.unread > 0 ? chat.unread
+                            : (model.isMarkedUnread(chat.pub) ? 1 : 0))
+        }
         return Button {
             showingArchived.toggle()
         } label: {

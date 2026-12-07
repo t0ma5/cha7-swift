@@ -154,6 +154,14 @@ final class AppModel: ObservableObject {
             Task { await saveSetting("blurPhotos", .bool(blurPhotos)) }
         }
     }
+    /// The tab in use above the chat list (the web's `picked`): this
+    /// device's own choice, and it is remembered (the kv row `chatTab`).
+    @Published var chatTab: ChatTab = .all {
+        didSet {
+            guard chatTab != oldValue, !loadingSettings else { return }
+            Task { await saveSetting("chatTab", .string(chatTab.rawValue)) }
+        }
+    }
     /// The size of the text in the whole app (the web's `textSize`). It is
     /// this device's own choice, kept outside the database, so it is known
     /// before the window is drawn — and with the lock on, before the unlock.
@@ -248,6 +256,9 @@ final class AppModel: ObservableObject {
         // paints a list that is one reload behind — the chat stays at "2" on
         // screen while its messages are already read.
         readOpenChat()
+        // The chats marked as unread: the dot in the list, and what the
+        // tabs look at (the web's `marked`).
+        reloadMarkedUnread()
         // A group that waits for my answer (someone added me, or added me
         // back) is in the requests, not in the chats: the web's `sorted` and
         // `requests` (chats.svelte.ts:430).
@@ -880,6 +891,13 @@ final class AppModel: ObservableObject {
         let okWide = Snapshot.window(to: dir + "/wide.png")
         main?.setContentSize(NSSize(width: 1000, height: 1000))
         try? await Task.sleep(nanoseconds: 500_000_000)
+        // The list in its "Groups" tab: only the groups are in it, and the
+        // tab is this device's own choice (the web's `chatTab`).
+        chatTab = .groups
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okGroupsTab = Snapshot.window(to: dir + "/groups-tab.png")
+        chatTab = .all
+        try? await Task.sleep(nanoseconds: 400_000_000)
         // The group chat: the sender's name over its bubble, with that
         // member's colour, and the line the chat says about itself. The same
         // chat in a narrow window, because the bubbles have to hold there too.
