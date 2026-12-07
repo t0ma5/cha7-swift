@@ -47,6 +47,15 @@ struct MessageBubble: View {
     /// reveals every spoiler in the bubble.
     @State private var revealedSpoilers = false
     @State private var hovering = false
+    /// The swipe in progress: how far the bubble has travelled, what it
+    /// would do if it were let go now, and whether that is already enough
+    /// (the web's `swipe`).
+    @State private var swipeOffset: CGFloat = 0
+    @State private var swipeAction: Swipe.Action?
+    @State private var swipeArmed = false
+    /// The axis of the drag: 0 undecided, 1 horizontal (ours), -1 vertical
+    /// (the log's).
+    @State private var swipeAxis = 0
     /// The menu is open: the `…` button's own panel. It is the model's,
     /// because a menu belongs to the chat and not to one bubble (and the
     /// picture of the app can open it, like a person does).
@@ -109,6 +118,12 @@ struct MessageBubble: View {
             // bubble, never in it. So a row is the same three pieces, mirrored.
             if message.out {
                 Spacer(minLength: 0)
+                    // The double click of the web's desktop rule, on the row
+                    // and never on the bubble: `rowDblClick` returns as soon
+                    // as the click is inside the bubble, where the double
+                    // click selects the word.
+                    .background(Color.clear)
+                    .onTapGesture(count: 2) { doubleTapReply() }
             }
             column
                 // A bubble on a wide window is still a bubble: the web caps a
@@ -118,6 +133,8 @@ struct MessageBubble: View {
                 .frame(maxWidth: bubbleMaxWidth, alignment: .leading)
             if !message.out {
                 Spacer(minLength: 0)
+                    .background(Color.clear)
+                    .onTapGesture(count: 2) { doubleTapReply() }
             }
         }
         .frame(maxWidth: .infinity)
@@ -153,6 +170,12 @@ struct MessageBubble: View {
             if showsFooter {
                 footer
             }
+        }
+        // The hint of the swipe, drawn where the bubble was: the bubble goes
+        // over it (the web's `.swipe-hint`, which is before the bubble in
+        // the row).
+        .background(alignment: swipeHintSide) {
+            swipeHint
         }
     }
 
@@ -229,11 +252,19 @@ struct MessageBubble: View {
             // selects it).
             .contentShape(Rectangle())
             // One tap: in selection mode it picks the message (the web's
-            // `togglePick`). The double tap has the priority, so a double
-            // click never picks twice.
+            // `togglePick`).
             .onTapGesture { singleTap() }
-            .highPriorityGesture(TapGesture(count: 2).onEnded { doubleTapReply() })
+            // The swipe (the web's `swipeStart`, `swipeMove` and
+            // `swipeEnd`): a horizontal drag moves the bubble and offers the
+            // action, and the vertical axis is left to the log.
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { value in swipeChanged(value) }
+                    .onEnded { _ in swipeEnded() }
+            )
         }
+        // The bubble travels with the drag (the web's `--sw`).
+        .offset(x: swipeOffset)
         // The options are drawn over the bubble's edge, not beside it in the
         // flow: the web's `…` is absolutely positioned (ChatView.svelte:4313),
         // so it costs the bubble no width.
@@ -247,15 +278,115 @@ struct MessageBubble: View {
         }
     }
 
-    /// Double-click on the bubble's background: the web's desktop rule — starts
-    /// a reply, mine or theirs. Not on a deleted message (the reply would quote
-    /// a ghost) and not in a blocked chat (the composer is dead there too).
-    /// The text is not this layer, so the word stays selected.
+    /// Double-click on the row, next to the bubble: the web's desktop rule —
+    /// starts a reply, mine or theirs. It is never on the bubble: there the
+    /// double click selects the word (`rowDblClick` returns as soon as the
+    /// click is inside the bubble). Not on a deleted message (the reply would
+    /// quote a ghost) and not in a blocked chat (the composer is dead there
+    /// too).
     private func doubleTapReply() {
         cancelOnceOpen()
         guard !model.selecting else { return }
         guard !message.deleted, !chatBlocked else { return }
         model.beginReply(message)
+    }
+
+    // ---------- the swipe ----------
+
+    /// The drag moves the bubble: the axis is locked once, and only one way.
+    ///
+    /// The vertical axis belongs to the log, so a drag that is clearly
+    /// vertical does nothing here (the web's `swipeAxis`).
+    private func swipeChanged(_ value: DragGesture.Value) {
+        guard !model.selecting, !chatFrozen else { return }
+        let dx = Double(value.translation.width)
+        let dy = Double(value.translation.height)
+        if swipeAxis == 0 {
+            swipeAxis = Swipe.axis(dx: dx, dy: dy)
+            if swipeAxis != 1 { return }
+            // The menu of the message goes away when the drag becomes
+            // horizontal (the web's `swipeMove`).
+            model.menuFor = nil
+        }
+        guard swipeAxis == 1 else { return }
+        let action = Swipe.action(dx: dx, ctx: swipeAllowed)
+        swipeAction = action
+        swipeArmed = Swipe.armed(dx: dx, action: action)
+        swipeOffset = action.map { Swipe.clamp(dx: dx, action: $0) } ?? 0
+    }
+
+    /// The bubble is let go: the action, if the bubble went far enough.
+    private func swipeEnded() {
+        let action = swipeArmed ? swipeAction : nil
+        swipeAxis = 0
+        swipeAction = nil
+        swipeArmed = false
+        withAnimation(.easeOut(duration: 0.15)) { swipeOffset = 0 }
+        guard let action else { return }
+        perform(swipe: action)
+    }
+
+    /// What the bubble is allowed to do (the web's `swipeAllowed`).
+    private var swipeAllowed: Swipe.Allowed {
+        Swipe.Allowed(out: message.out,
+                      deleted: message.deleted,
+                      canEdit: model.canEdit(message) && !chatFrozen,
+                      canReply: !message.out && !chatFrozen)
+    }
+
+    /// What the swipe does when the bubble is let go (the web's `swipeEnd`).
+    private func perform(swipe action: Swipe.Action) {
+        switch action {
+        case .reply:
+            model.beginReply(message)
+        case .edit:
+            model.beginEdit(message)
+        case .delete:
+            // Everything but media and unsent rows can come back from the
+            // undo bar (the web's `undoable`). The others have no way back,
+            // so the menu opens instead, as it does in the web.
+            if undoable {
+                model.deleteForMe(ids: [message.id])
+            } else {
+                model.menuFor = MessageBubble.menuKey(message)
+            }
+        }
+    }
+
+    /// Whether the delete can be taken back (the web's `undoable`).
+    private var undoable: Bool {
+        message.media == nil && !message.deleted
+            && message.status != .sending && message.status != .failed
+    }
+
+    /// The hint of the swipe: the action the drag would do, drawn where the
+    /// bubble was (the web's `.swipe-hint`).
+    @ViewBuilder
+    private var swipeHint: some View {
+        if let action = swipeAction {
+            Image(systemName: swipeIcon(action))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(swipeArmed ? Cha7Palette.accent : Cha7Palette.muted)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Cha7Palette.panel))
+                .overlay(Circle().strokeBorder(swipeArmed ? Cha7Palette.accent : Cha7Palette.border,
+                                               lineWidth: 1))
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The icon of an action: the web's `trash`, `edit` and `reply`.
+    private func swipeIcon(_ action: Swipe.Action) -> String {
+        switch action {
+        case .edit: return "pencil"
+        case .delete: return "trash"
+        case .reply: return "arrowshape.turn.up.left"
+        }
+    }
+
+    /// Where the hint goes: where the bubble came from.
+    private var swipeHintSide: Alignment {
+        swipeOffset > 0 ? .leading : .trailing
     }
 
     /// One tap on the bubble. It only means something in selection mode,

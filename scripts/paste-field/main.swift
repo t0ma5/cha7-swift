@@ -7,7 +7,8 @@
 //
 // It checks the web's rules: the Markdown of a copied page, the links
 // without their trackers, the files and the pictures of the clipboard, and
-// the plain words when there is no formatting to keep.
+// the plain words when there is no formatting to keep. And it checks that a
+// paste that goes to another field is not touched at all.
 //
 //   swiftc -swift-version 6 -o .build-c/paste-field \
 //     -I .build-c/out/Products/Debug -L .build-c/out/Products/Debug -lCha7Core \
@@ -35,13 +36,29 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 Pasteboard.install()
 
+/// The window where the boxes are: a paste only happens in the box that has
+/// the cursor, so the harness gives it to one at a time.
+let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 320),
+                   styleMask: [.titled], backing: .buffered, defer: false)
+win.makeKeyAndOrderFront(nil)
+
+/// A box with nothing in it, with the cursor in it.
+@MainActor
+func freshBox(_ width: CGFloat = 320) -> NSTextView {
+    let box = NSTextView(frame: NSRect(x: 10, y: 10, width: width, height: 90))
+    win.contentView?.addSubview(box)
+    win.makeFirstResponder(box)
+    return box
+}
+
 /// The clipboard, as the person copied it.
 @MainActor
-func put(_ plain: String?, _ html: String?) {
+func put(_ plain: String?, _ html: String?, picture: Data? = nil) {
     let board = NSPasteboard.general
     board.clearContents()
     if let plain { board.setString(plain, forType: .string) }
     if let html { board.setString(html, forType: .html) }
+    if let picture { board.setData(picture, forType: .png) }
 }
 
 /// The paste, done the way the system does it: the method that the Edit menu
@@ -56,12 +73,6 @@ func paste(_ view: NSTextView) {
 func composer(_ target: Pasteboard.Target, files: @escaping ([URL]) -> Void = { _ in },
               image: @escaping (Data, String) -> Void = { _, _ in }) {
     Pasteboard.take(target, owner: UUID(), files: files, image: image)
-}
-
-/// A box with nothing in it.
-@MainActor
-func freshBox(_ width: CGFloat = 320) -> NSTextView {
-    NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 90))
 }
 
 // ---------- the message box ----------
@@ -116,12 +127,8 @@ check("the caption takes a one-line Markdown", caption2.string, "one **two**")
 
 // ---------- the field editor (the one-line field of SwiftUI) ----------
 
-let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 140),
-                   styleMask: [.titled], backing: .buffered, defer: false)
-let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 320, height: 24))
+let field = NSTextField(frame: NSRect(x: 10, y: 200, width: 320, height: 24))
 win.contentView?.addSubview(field)
-win.makeKeyAndOrderFront(nil)
-RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 win.makeFirstResponder(field)
 RunLoop.current.run(until: Date().addingTimeInterval(0.4))
 if let editor = field.currentEditor() as? NSTextView {
@@ -133,6 +140,17 @@ if let editor = field.currentEditor() as? NSTextView {
     failures += 1
     print("FAIL  the field editor exists")
 }
+
+// ---------- another field is not touched ----------
+
+put("PLAIN", nil)
+composer(.message)
+let other = NSTextView(frame: NSRect(x: 10, y: 240, width: 320, height: 40))
+win.contentView?.addSubview(other)
+// The cursor stays in the box of the composer: this one is not it.
+win.makeFirstResponder(box)
+paste(other)
+check("another field pastes as the system does", other.string, "PLAIN")
 
 // ---------- the files and the pictures ----------
 
@@ -153,12 +171,29 @@ let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
                            bytesPerRow: 0, bitsPerPixel: 0)!
 let png = rep.representation(using: .png, properties: [:])!
 var picture: String? = nil
-board.clearContents()
-board.setData(png, forType: .png)
+
+put(nil, nil, picture: png)
 composer(.message, image: { _, ext in picture = ext })
 let pictureBox = freshBox()
 paste(pictureBox)
 check("the picture of the clipboard is taken", picture, "png")
+
+// A picture copied from a page comes with the address of the picture.
+picture = nil
+put("https://example.com/pic.png", nil, picture: png)
+composer(.message, image: { _, ext in picture = ext })
+let pictureBox2 = freshBox()
+paste(pictureBox2)
+check("the picture of a page is taken", picture, "png")
+
+// A picture that comes with words does not steal them.
+picture = nil
+put("a b", "<p>a <strong>b</strong></p>", picture: png)
+composer(.message, image: { _, ext in picture = ext })
+let bothBox = freshBox()
+paste(bothBox)
+check("a picture does not steal the words", bothBox.string, "a **b**")
+check("and it is not taken either", picture ?? "nil", "nil")
 
 print(failures == 0 ? "Todo igual." : "\(failures) fallo(s)")
 exit(failures == 0 ? 0 : 1)

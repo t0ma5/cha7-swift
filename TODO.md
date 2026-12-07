@@ -209,11 +209,26 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     case by case, over 105 vectors; `scripts/paste-field` runs the app's own
     code against real text views, the editor of a one-line field included.
 
-- [ ] **The swipe on a bubble.** — THE MENU COVERS IT.
+- [x] **The swipe on a bubble.** — DONE.
   - Web: `lib/swipe.ts`: a horizontal drag on a bubble offers reply, edit
     and delete. It is the gesture of a phone.
-  - Native: the three actions are in the message's menu (the right-click),
-    which is how this platform offers them. The gesture itself is not there.
+  - Native: `Cha7Core/Swipe.swift` (the slop, the distances and the decision
+    table, the port of `lib/swipe.ts`) and the gesture in `MessageBubble.swift`:
+    the bubble travels with the drag, the hint says what the drag would do,
+    and letting go does it when the bubble went far enough (deleting needs
+    the longer pull, and a message that cannot be taken back opens the menu
+    instead, as in the web).
+  - The one difference, and it is a platform one: the web only swipes with
+    a finger, because with the mouse the drag selects the text. Here the
+    drag is the trackpad's, so the drag swipes; what it used to do (select
+    the text of the bubble) is now the double click.
+  - The double click also moved where the web has it: on the row, next to
+    the bubble, and never on the bubble itself (`rowDblClick` returns as soon
+    as the click is inside the bubble, where the double click selects the
+    word).
+  - Checked: `scripts/swipe-parity` runs the web's own `swipe.ts` inside
+    node and compares it with this port, case by case, over 849 cases frozen
+    in `SwipeVectors.json`.
 
 - [ ] **Push notifications.** — NOT DONE, ON PURPOSE.
   - The user decided against it: the app shows local notifications and the

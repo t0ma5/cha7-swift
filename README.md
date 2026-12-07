@@ -50,6 +50,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Unlink.swift` | Forgetting a device: the signed statement that says this device of the account is gone. `
 | `Sources/Cha7Core/LinkClean.swift` | The links of a message as they are shown: without https://, http://, www. and a lone end slash. `
 | `Sources/Cha7Core/Paste.swift` | The paste that keeps the formatting: the HTML of the clipboard read as Markdown, the rules of the web's `lib/paste.ts` (the marks, the lists, the tables, the code fences) and the rule of the box (`pasteText`: the Markdown when there is any formatting, the links without their trackers, the plain words otherwise). |
+| `Sources/Cha7Core/Swipe.swift` | The swipe of a bubble: the slop, the two distances and the decision table (to the right mine is edited and theirs is answered, to the left mine is deleted). The port of the web's `lib/swipe.ts`. |
 | `Sources/Cha7Core/HTMLTree.swift` | The reader of the HTML of the clipboard, with no dependencies: the tags, the attributes, the void and the raw tags, the closing that is left out, and the entities (the ones with a semicolon and the ones without). |
 | `Sources/Cha7Core/Usage.swift` | "Usage today" for the admin: the GraphQL queries, reading the answers, the thresholds, TURN, the Pages projects and what the inboxes hold (shared/src/usage.ts). `
 | `Sources/Cha7Core/Clock.swift` | The device clock and the correction that makes it agree with the server's: the estimate (how far off, learned from the answers the app gets anyway), the refusal counter, the pace, and `DeviceClock` — the clock everything is signed with. The port of `shared/src/clock.ts` and of the app's half of `web/src/lib/clock.ts`. |
@@ -98,6 +99,7 @@ Two contracts, and they are not the same one:
 | `Tests/Cha7CoreTests/MediaStoreTests.swift` | The files on disk: a file comes back byte for byte, the chunks are the file, a chunk moved to another position does not open, a chunk of another file does not open, and "which files are missing" is a query over the `have` column (the web client walks every message it has in memory to answer it). |
 | `Tests/Cha7CoreTests/ContactLinkTests.swift` | The contact link, against the web client's own vectors: what it writes, what it reads, and what it refuses (a name is cleaned, not refused; a hand-edited key still names a real inbox). |
 | `Tests/Cha7CoreTests/AvatarTests.swift` | The profile photo: the bytes (a still WebP, a JPEG, what is refused) and the payload that carries them. `
+| `Tests/Cha7CoreTests/SwipeTests.swift` | The swipe: the 849 vectors that are the web's own answers (frozen in `SwipeVectors.json`) and the rules of the gesture. |
 | `Tests/Cha7CoreTests/PasteTests.swift` | The paste: the 105 vectors that are the web's own answers (frozen in `PasteVectors.json`) and the rule of the box (`pasteText`). |
 | `Tests/Cha7CoreTests/ClockTests.swift` | The clock: the server's time is read from the headers, a right clock is not corrected, one odd answer changes nothing, a new value needs two that agree, a refusal with the time counts at once, the counter gives up after five and waits a quarter of an hour, and the pace lets a forced reconnect through at most once every thirty seconds. The port of the web's own `scripts/clock-test.ts`, case for case. |
 | `Tests/Cha7CoreTests/SafetyTests.swift` | The safety number: the digits are the browser's (the `safety` section of the vectors file), the same from both sides, the code carries them, a scanned code says the same thing the browser says, and the mark lives on the contact's row and travels from my other devices. |
@@ -130,6 +132,10 @@ The paste has two checks of its own:
 # the parity of the rules: the web's own paste.ts, in a WebKit, against this port
 cd macos && swiftc -o .build-c/paste-parity Sources/Cha7Core/Paste.swift \
   Sources/Cha7Core/HTMLTree.swift scripts/paste-parity/main.swift && .build-c/paste-parity
+
+# the parity of the swipe: the web's own swipe.ts, in node, against this port
+cd macos && swiftc -o .build-c/swipe-parity Sources/Cha7Core/Swipe.swift \
+  scripts/swipe-parity/main.swift && .build-c/swipe-parity
 
 # the paste of the app, with the app's own code, over real text views
 cd macos && swiftc -swift-version 6 -o .build-c/paste-field \
@@ -652,6 +658,7 @@ The full list, item by item, with the size of each one, is
 | Hide cha7 in the app switcher | `lib/cover.ts` | done (`AppModel+Switcher.swift`) |
 | A gallery of one chat | `components/MediaGallery.svelte` | done (`AppModel+Gallery.swift`, `ChatGalleryView.swift`) |
 | Import WhatsApp / Telegram | `lib/importer.ts` | done (`Importer.swift`, `ImportView.swift`) |
+| The swipe on a bubble | `lib/swipe.ts` | done: a horizontal drag moves the bubble, the hint says what the drag would do, and letting go answers, edits or deletes (`Swipe.swift`, `MessageBubble.swift`). The web only swipes with a finger; here the drag is the trackpad's, and what the drag used to do (select the text) is the double click, which also moved to the row, as in the web |
 | The paste that keeps the formatting | `lib/paste.ts`, `ChatView.svelte`'s `onPaste` | done: the HTML of the clipboard read as Markdown, the links without their trackers, the files and the pictures on their way as attachments, and the plain words when there is no formatting to keep (`Paste.swift`, `HTMLTree.swift`, `Pasteboard.swift`) |
 | The text of the chat | `lib/text.ts`, `lib/markdown.ts` | done: a link to a known site is drawn as its label (`YouTube · video`), a long link is cut in the middle, a message of one emoji is drawn large and without a bubble, and the white space nobody meant is left out (`TextLinks.swift`, `TextEmoji.swift`, `Markdown.swift`) |
 | Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |

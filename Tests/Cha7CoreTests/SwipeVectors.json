@@ -1,0 +1,6130 @@
+[
+  {
+    "answer" : -1,
+    "dx" : -200,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -200,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -200,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -120,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -120,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -120,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -120,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -120,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -105,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -105,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -105,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -105,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -105,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -105,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -105,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -104,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -104,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -104,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -104,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -104,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -104,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -104,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -104,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -104,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -103,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -103,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -56,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -56,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -56,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -56,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -56,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -56,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -56,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -56,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -55,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -55,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -55,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -55,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -55,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -55,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -8,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -8,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : -8,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -8,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : -7,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : -7,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : -7,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : -7,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : 0,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : 0,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : 0,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 0,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : 7,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : 7,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 0,
+    "dx" : 7,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 7,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 8,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 8,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 8,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 8,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 55,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 55,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 55,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 55,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 55,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 55,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 56,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 56,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 56,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 56,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 56,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 56,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 56,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 56,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 103,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 103,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 104,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 104,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 104,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 104,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 104,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 104,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 104,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 104,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 104,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 105,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 105,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 105,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 105,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 105,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 105,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 105,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 120,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 120,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 120,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 120,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 120,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 200,
+    "dy" : -200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : -120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : -105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : -104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : -103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : -56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : -55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : -8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : -7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 0,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 7,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 8,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 55,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 56,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 103,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 104,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 105,
+    "kind" : "axis"
+  },
+  {
+    "answer" : 1,
+    "dx" : 200,
+    "dy" : 120,
+    "kind" : "axis"
+  },
+  {
+    "answer" : -1,
+    "dx" : 200,
+    "dy" : 200,
+    "kind" : "axis"
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "edit",
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : "delete",
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : true
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : true,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : "reply",
+    "canEdit" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : -7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 0,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 7,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 8,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 55,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 56,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 103,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 104,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 105,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 120,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "answer" : null,
+    "canEdit" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "dx" : 200,
+    "kind" : "action",
+    "out" : false
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : -200,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -88,
+    "dx" : -200,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : true,
+    "dx" : -200,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -136,
+    "dx" : -200,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : -200,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -88,
+    "dx" : -200,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -200,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : -120,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -88,
+    "dx" : -120,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : true,
+    "dx" : -120,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -120,
+    "dx" : -120,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : -120,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -88,
+    "dx" : -120,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -120,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : -105,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -88,
+    "dx" : -105,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : true,
+    "dx" : -105,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -105,
+    "dx" : -105,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : -105,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -88,
+    "dx" : -105,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -105,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : -104,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -88,
+    "dx" : -104,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : true,
+    "dx" : -104,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -104,
+    "dx" : -104,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : -104,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -88,
+    "dx" : -104,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -104,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : -103,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -88,
+    "dx" : -103,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : -103,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -103,
+    "dx" : -103,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : -103,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -88,
+    "dx" : -103,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -103,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : -56,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -56,
+    "dx" : -56,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : -56,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -56,
+    "dx" : -56,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : -56,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -56,
+    "dx" : -56,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -56,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : false,
+    "dx" : -55,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -55,
+    "dx" : -55,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : -55,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -55,
+    "dx" : -55,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : false,
+    "dx" : -55,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -55,
+    "dx" : -55,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -55,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : false,
+    "dx" : -8,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -8,
+    "dx" : -8,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : -8,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -8,
+    "dx" : -8,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : false,
+    "dx" : -8,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -8,
+    "dx" : -8,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -8,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : false,
+    "dx" : -7,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : -7,
+    "dx" : -7,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : -7,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : -7,
+    "dx" : -7,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : false,
+    "dx" : -7,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : -7,
+    "dx" : -7,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : -7,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : false,
+    "dx" : 0,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 0,
+    "dx" : 0,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : 0,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 0,
+    "dx" : 0,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : false,
+    "dx" : 0,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 0,
+    "dx" : 0,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 0,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : false,
+    "dx" : 7,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 7,
+    "dx" : 7,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : 7,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 7,
+    "dx" : 7,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : false,
+    "dx" : 7,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 7,
+    "dx" : 7,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 7,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : false,
+    "dx" : 8,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 8,
+    "dx" : 8,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : 8,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 8,
+    "dx" : 8,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : false,
+    "dx" : 8,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 8,
+    "dx" : 8,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 8,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : false,
+    "dx" : 55,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 55,
+    "dx" : 55,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : 55,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 55,
+    "dx" : 55,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : false,
+    "dx" : 55,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 55,
+    "dx" : 55,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 55,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : 56,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 56,
+    "dx" : 56,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : 56,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 56,
+    "dx" : 56,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : 56,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 56,
+    "dx" : 56,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 56,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : 103,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 88,
+    "dx" : 103,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : false,
+    "dx" : 103,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 103,
+    "dx" : 103,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : 103,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 88,
+    "dx" : 103,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 103,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : 104,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 88,
+    "dx" : 104,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : true,
+    "dx" : 104,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 104,
+    "dx" : 104,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : 104,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 88,
+    "dx" : 104,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 104,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : 105,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 88,
+    "dx" : 105,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : true,
+    "dx" : 105,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 105,
+    "dx" : 105,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : 105,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 88,
+    "dx" : 105,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 105,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : 120,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 88,
+    "dx" : 120,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : true,
+    "dx" : 120,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 120,
+    "dx" : 120,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : 120,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 88,
+    "dx" : 120,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 120,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : true,
+    "dx" : 200,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 88,
+    "dx" : 200,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "delete",
+    "answer" : true,
+    "dx" : 200,
+    "kind" : "armed"
+  },
+  {
+    "action" : "delete",
+    "answer" : 136,
+    "dx" : 200,
+    "kind" : "clamp"
+  },
+  {
+    "action" : "reply",
+    "answer" : true,
+    "dx" : 200,
+    "kind" : "armed"
+  },
+  {
+    "action" : "reply",
+    "answer" : 88,
+    "dx" : 200,
+    "kind" : "clamp"
+  },
+  {
+    "answer" : false,
+    "dx" : 200,
+    "kind" : "armed"
+  },
+  {
+    "action" : "edit",
+    "answer" : 56,
+    "kind" : "threshold"
+  },
+  {
+    "action" : "delete",
+    "answer" : 104,
+    "kind" : "threshold"
+  },
+  {
+    "action" : "reply",
+    "answer" : 56,
+    "kind" : "threshold"
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "mouse",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "mouse",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "mouse",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "mouse",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "mouse",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "mouse",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "mouse",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "mouse",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "mouse",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "mouse",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "mouse",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "mouse",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "mouse",
+    "selecting" : false
+  },
+  {
+    "answer" : true,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "mouse",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "mouse",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "mouse",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "touch",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "touch",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "touch",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "touch",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "touch",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "touch",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "touch",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "touch",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "touch",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "touch",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "touch",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "touch",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "touch",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "touch",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "touch",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "touch",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "pen",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "pen",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "pen",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "pen",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "pen",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "pen",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "pen",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "pen",
+    "selecting" : true
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "pen",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "pen",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "pen",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : true,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "pen",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "pen",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : true,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "pen",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : true,
+    "pointer" : "pen",
+    "selecting" : false
+  },
+  {
+    "answer" : false,
+    "canReply" : false,
+    "deleted" : false,
+    "kind" : "dbl",
+    "onText" : false,
+    "pointer" : "pen",
+    "selecting" : false
+  }
+]

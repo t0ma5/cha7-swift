@@ -64,7 +64,14 @@ enum Pasteboard {
     /// the system's own paste goes on.
     @MainActor static func paste(into editor: NSTextView) -> Bool {
         guard let target else { return false }
+        // Only the box that has the cursor: a paste that goes to any other
+        // field (the search of the chat, the settings) is the system's own.
+        guard editor === editor.window?.firstResponder else { return false }
         let board = NSPasteboard.general
+
+        // The words: the plain ones, and the HTML that comes with them.
+        let raw = board.string(forType: .string) ?? ""
+        let html = board.string(forType: .html) ?? ""
 
         // The files come first, as in the web: a picture copied from a page
         // goes out as a picture, not as the words of the page.
@@ -74,18 +81,20 @@ enum Pasteboard {
                 onFiles?(files)
                 return true
             }
-            if let picture = board.picture() {
-                onImage?(picture.data, picture.ext)
-                return true
+            // A picture with no words of its own: a screenshot, or an image
+            // copied from a page (whose only text is its address). A picture
+            // that comes with words (an office app that draws a preview of
+            // what it copies) does not steal them.
+            if html.isEmpty, raw.isEmpty || raw.isJustAnAddress {
+                if let picture = board.picture() {
+                    onImage?(picture.data, picture.ext)
+                    return true
+                }
             }
         } else if !files.isEmpty {
             // The caption is an input of the web: it takes no files at all.
             return true
         }
-
-        // The words: the plain ones, and the HTML that comes with them.
-        let raw = board.string(forType: .string) ?? ""
-        let html = board.string(forType: .html) ?? ""
         // The box of the web is a textarea: what it receives is always plain
         // text, never the rich text of the clipboard. Here the text view
         // would paste the rich one, so the words are put in by hand.
@@ -124,6 +133,14 @@ extension NSTextView {
 }
 
 // MARK: - What is on the clipboard
+
+extension String {
+    /// Whether the text is only an address: the address of the picture that
+    /// was copied from a page, and nothing else.
+    var isJustAnAddress: Bool {
+        !contains(where: { $0.isWhitespace }) && lowercased().hasPrefix("http")
+    }
+}
 
 extension NSPasteboard {
     /// The files of the clipboard: what was copied in the Finder.
