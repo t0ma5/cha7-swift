@@ -426,6 +426,94 @@ extension AppModel {
 
     // ---------- the machinery below the actions ----------
 
+    // ---------- a message of mine in a group ----------
+
+    /// The group a chat is, when it is one.
+    ///
+    /// nil for a 1:1 chat: a group is a chat whose row carries the group.
+    func groupInfo(of peer: String) -> GroupInfo? {
+        chats.first { $0.pub == peer }?.group
+    }
+
+    /// A message of mine in a group goes out once per member: the same
+    /// envelope, sealed for each one (the web's `enqueue`,
+    /// chats.svelte.ts:2888).
+    ///
+    /// The row keeps what happened with each copy (`mem`), and the bubble shows
+    /// the summary of it. A copy that could not go leaves its member in
+    /// `failed` (or in `sending`, when the failure may go away), and the
+    /// outbox brings it back on its own.
+    @discardableResult
+    func deliverToGroup(_ row: Message, payload: Payload, group: GroupInfo) async -> Bool {
+        guard let driver else { return false }
+        var row = row
+        let copies = GroupBatch.copies(payload, group: group, me: myPub)
+        // Every member the message goes to is waiting for it.
+        row.mem = GroupBatch.pending(group, me: myPub)
+        put(row)
+        var allSent = true
+        for copy in copies {
+            let error = await driver.send(to: copy.member, id: row.id, ts: row.ts,
+                                          payload: copy.payload)
+            let state: GroupCopyState = error == nil ? .sent
+                : (error?.retry == true ? .sending : .failed)
+            row.mem = GroupBatch.memberCopy(row.mem, member: copy.member, st: state) ?? row.mem
+            if let error {
+                allSent = false
+                errorText = error.message
+                armOutboxRetry()
+            }
+        }
+        row.status = GroupBatch.status(row.mem, group: group)
+        _ = try? store?.save(row)
+        if openPeer == row.peer, let n = messages.firstIndex(where: { $0.id == row.id }) {
+            messages[n] = row
+        }
+        if allSent {
+            // The message left: this device drops its own copy of the content
+            // of a view-once message.
+            dropOnceContent(peer: row.peer, id: row.id)
+            // My other devices learn about the outbound message from this sync
+            // (the web's `syncOut`).
+            await syncOutgoing(row: row, text: row.text, al: nil)
+        }
+        refreshLast(row.peer)
+        return allSent
+    }
+
+    /// A message of mine in a group, tried again: one copy per member, and
+    /// the row keeps what happened with each one.
+    ///
+    /// The first failure is the one that is told about: the others are tried
+    /// anyway, because a member whose inbox is busy says nothing about the
+    /// rest of the group.
+    @discardableResult
+    func retryToGroup(_ message: Message, payload: Payload, group: GroupInfo) async -> SendError? {
+        guard let driver else { return nil }
+        var row = message
+        var firstError: SendError?
+        for copy in GroupBatch.copies(payload, group: group, me: myPub) {
+            let error = await driver.send(to: copy.member, id: row.id, ts: row.ts,
+                                          payload: copy.payload, push: true)
+            let state: GroupCopyState = error == nil ? .sent
+                : (error?.retry == true ? .sending : .failed)
+            row.mem = GroupBatch.memberCopy(row.mem, member: copy.member, st: state) ?? row.mem
+            if let error, firstError == nil { firstError = error }
+        }
+        row.status = GroupBatch.status(row.mem, group: group)
+        _ = try? store?.save(row)
+        if let firstError {
+            errorText = firstError.message
+            setMessageStatus(row, firstError.retry ? .sending : .failed)
+        } else {
+            setMessageStatus(row, row.status)
+            // The message left: this device drops its own copy of the content
+            // of a view-once message.
+            dropOnceContent(peer: row.peer, id: row.id)
+        }
+        return firstError
+    }
+
     /// A new message: the row first, as "sending", then the wire, then the row
     /// again with what happened. The three steps of `AppModel.send`, for the
     /// actions that make a message of their own (a reply, a forward).
@@ -440,6 +528,10 @@ extension AppModel {
     @discardableResult
     func deliver(_ row: Message, payload: Payload) async -> Bool {
         guard let driver else { return false }
+        // A message of mine in a group goes out once per member.
+        if let group = groupInfo(of: row.peer) {
+            return await deliverToGroup(row, payload: payload, group: group)
+        }
         var row = row
         put(row)
         let error = await driver.send(to: row.peer, id: row.id, ts: row.ts, payload: payload)

@@ -72,7 +72,8 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     `SettingsView.swift` and `AppModel+Timer.swift`, and the sweep that
     deletes what is due every minute.
   - Left: the web's line in the chat saying who changed the timer (`sysPreview`)
-    has no home in the native yet.
+    has no home in the native yet: the type is there (`Groups.SysLine.timer`,
+    `.pin`), but the row that carries it is not written yet.
 
 - [x] **The account's devices.**
   - Web: `components/Devices.svelte`.
@@ -180,13 +181,20 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
 
 ## 3. Large — a stage of its own
 
-- [ ] **Group chats.**
+- [ ] **Group chats.** — IN PROGRESS.
   - Web: `lib/groups.ts`, `components/NewGroup.svelte`.
-  - Native: the rules are in (`Groups.swift`) but the state is not stored and
-    there are no screens: a group's payload is acknowledged and dropped.
-  - Left: the schema, the planner's group rules, the screens (the member
-    list, the @mentions, the per-member ticks), and the fan-out of a message
-    to every member.
+  - Native, done:
+    - The estado del grupo (`Groups.swift` y `GroupFlow.swift`): los miembros,
+      quien lo puede cambiar, la firma, el juicio de un estado nuevo, las
+      lineas del sistema y las menciones. Con tests.
+    - El modelo: la fila de un chat de grupo dice lo que el grupo sabe de si
+      mismo, y una fila de mensaje dice como llego con cada miembro (`mem`),
+      las reacciones de los demas (`reacts`), las lineas (`sys`) y a quien
+      menciona (`mentions`). La migracion 7 de la base.
+    - El export de un chat de grupo, con el nombre de cada miembro.
+  - Native, en marcha: las ramas de grupo del planificador (el reparto a cada
+    miembro y el estado por miembro) y las pantallas (crear un grupo, las
+    menciones, las lineas del sistema, los ticks por miembro).
 
 - [ ] **Calls.**
   - Web: `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte`.

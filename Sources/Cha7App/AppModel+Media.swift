@@ -401,10 +401,17 @@ extension AppModel {
                           text: body, media: media,
                           once: once ? OnceInfo(st: .out, k: Once.kind(of: MessageKind(rawValue: prepared.kind.rawValue) ?? .text, fname: prepared.name)) : nil,
                           ttl: ttl > 0 ? ttl : nil, exp: exp)
+        // A group: the file goes to my own inbox (the upload below) and the
+        // payload says so, so the members know where to fetch it from.
+        let group = groupInfo(of: peer)
+        if let group, var groupMedia = row.media {
+            groupMedia.at = myPub
+            row.media = groupMedia
+        }
         _ = try? store.save(row)
         loadMessages()
         // The bytes go up before the message that announces them.
-        if let error = await uploadMedia(for: row) {
+        if let error = await uploadMedia(for: row, group: group) {
             errorText = error.message
             row.status = error.retry ? .sending : .failed
             _ = try? store.save(row)
@@ -416,6 +423,11 @@ extension AppModel {
             _ = try? store.save(row)
             loadMessages()
             errorText = "This message is no longer on this device. Delete it and send it again."
+            return
+        }
+        // A message of mine in a group goes out once per member.
+        if let group {
+            await deliverToGroup(row, payload: payload, group: group)
             return
         }
         let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
@@ -519,7 +531,7 @@ extension AppModel {
     /// A file that is not on this device any more is not a failure to retry:
     /// it will never be there again, so the message waits for a tap and says
     /// so (the web's "The file is no longer on this device.").
-    func uploadMedia(for row: Message) async -> SendError? {
+    func uploadMedia(for row: Message, group: GroupInfo? = nil) async -> SendError? {
         guard let media = row.media else { return nil }
         guard media.uploaded != true else { return nil }
         guard let identity, let net, let mediaStore else {
@@ -537,12 +549,18 @@ extension AppModel {
         } catch {
             return SendError(MediaSendError.noLocalCopy.message, retry: false)
         }
+        // A group's file goes to MY OWN inbox, and the members of the group
+        // are its readers (the web's rule, media.ts:418): one upload for the
+        // whole group, and the members fetch it from there. The payload says
+        // whose inbox holds it (`at`).
+        let target = group == nil ? row.peer : myPub
+        let readers = group.map { Groups.otherMembers($0, me: myPub) }
         // Every chunk, oldest first, and the first refusal stops it: the
         // server keeps the chunks it has, so the retry continues where this
         // one stopped.
         let error = await BlobUpload.upload(chunks: chunks) { index, chunk, hash in
-            await net.blobPut(to: row.peer, from: identity, cert: cert, id: media.storedId,
-                              index: index, total: chunks.count, readers: nil,
+            await net.blobPut(to: target, from: identity, cert: cert, id: media.storedId,
+                              index: index, total: chunks.count, readers: readers,
                               body: chunk, bodyHash: hash)
         }
         if let error { return error }        // And now the row says the file is there. A whole-row write, with the

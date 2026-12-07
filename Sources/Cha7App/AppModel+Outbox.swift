@@ -179,13 +179,19 @@ extension AppModel {
         // before its bytes (the web's `payloadFor`, chats.svelte.ts:2292). A
         // file that is not on this device any more will never be, so that
         // failure waits for a tap instead of the ladder.
-        if let error = await uploadMedia(for: message) {
+        if let error = await uploadMedia(for: message, group: groupInfo(of: message.peer)) {
             errorText = error.message
             setMessageStatus(message, error.retry ? .sending : .failed)
             return error
         }
         // Push: a message that waited is the one worth waking a phone for, and
         // `prepareOutbox` sends the queue with push while the composer does not.
+        // A message of mine in a group goes out once per member: the same
+        // envelope, sealed for each one, and the row keeps what happened with
+        // each copy.
+        if let group = groupInfo(of: message.peer) {
+            return await retryToGroup(message, payload: payload, group: group)
+        }
         let error = await driver.send(to: message.peer, id: message.id, ts: message.ts,
                                       payload: payload, push: true)
         guard let error else {

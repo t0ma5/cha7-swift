@@ -680,6 +680,12 @@ final class AppModel: ObservableObject {
                           ttl: ttl > 0 ? ttl : nil, exp: exp)
         _ = try? store.save(row)
         loadMessages()
+        // A message of mine in a group goes out once per member: the same
+        // envelope, sealed for each one.
+        if let group = groupInfo(of: peer) {
+            await deliverToGroup(row, payload: payload, group: group)
+            return
+        }
         let error = await driver.send(to: peer, id: id, ts: ts, payload: payload)
         // Two answers, and `SendError.retry` is what tells them apart: a
         // failure that can go away (no network, a 5xx, an inbox that is full,
