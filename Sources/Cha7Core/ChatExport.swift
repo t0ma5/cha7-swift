@@ -7,6 +7,26 @@
 
 import Foundation
 
+/// The names a group's export needs: who each member is, and what a line
+/// about the group says (the web's `GroupNames` in `lib/export.ts`).
+///
+/// Without it (a 1:1 chat) every received message is the peer's.
+public struct ChatExportNames {
+    /// The name of a member, by their key.
+    public let member: (String) -> String
+    /// What a line about the chat itself says (nobody wrote it).
+    public let sys: (Groups.SysLine) -> String
+    /// A 1:1 chat after all: only `sys` is used (its two kinds of line: the
+    /// disappearing-messages timer was changed, a message was pinned).
+    public let solo: Bool
+
+    public init(member: @escaping (String) -> String,
+                sys: @escaping (Groups.SysLine) -> String,
+                solo: Bool = false) {
+        self.member = member; self.sys = sys; self.solo = solo
+    }
+}
+
 /// What an exported chat says about itself and its rows.
 public enum ChatExport {
     /// `2026-11-17 14:08` in local time (the web`s `stamp`).
@@ -41,20 +61,32 @@ public enum ChatExport {
     /// `peerName` is who the other side is called, `myName` what I am
     /// called. The rows are the ones of this chat, oldest first.
     public static func text(_ messages: [Message], peerName: String, myName: String,
-                            exportedAt: Double = Date().millisSinceEpoch) -> String {
-        var lines = ["cha7 chat with \(peerName)", "Exported \(stamp(exportedAt))", ""]
+                            exportedAt: Double = Date().millisSinceEpoch,
+                            names: ChatExportNames? = nil) -> String {
+        // A group chat says so in its first line; a 1:1 chat with lines of its
+        // own (`solo`) is a 1:1 chat.
+        let group = (names?.solo == true) ? nil : names
+        var lines = [group == nil ? "cha7 chat with \(peerName)" : "cha7 group chat \(peerName)",
+                     "Exported \(stamp(exportedAt))", ""]
         // The view-once messages among the rows: a reply that quotes one never
         // shows a snippet of it, even when the quote itself did not say so
         // (the web's `onceIdsOf`).
         let onceIds = Set(messages.filter { $0.once != nil }.map(\.id))
         for m in messages {
-            let who = m.out ? myName : peerName
+            // A line about the chat itself (the timer was changed, a message
+            // was pinned, the group changed): nobody wrote it.
+            if let line = m.sys {
+                lines.append("[\(stamp(m.ts))] * \(names?.sys(line) ?? "Chat updated")")
+                continue
+            }
+            // In a group, every message says who wrote it.
+            let who = m.out ? myName : (group != nil && m.sender != nil ? group!.member(m.sender!) : peerName)
             let edited = (m.edited != nil && !m.deleted) ? " (edited)" : ""
             lines.append("[\(stamp(m.ts))] \(who)\(edited): \(body(m))")
             if let reply = m.reply {
                 lines.append("  ↳ \(quoteText(reply, knownOnce: onceIds.contains(reply.id)))")
             }
-            let reactions = reactionLine(m, peerName: peerName, myName: myName)
+            let reactions = reactionLine(m, peerName: peerName, myName: myName, group: group)
             if !m.deleted, !reactions.isEmpty {
                 lines.append("  (reactions: \(reactions))")
             }
@@ -64,9 +96,15 @@ public enum ChatExport {
     }
 
     /// The reactions of a row, in the web`s order: theirs first, mine last.
-    private static func reactionLine(_ m: Message, peerName: String, myName: String) -> String {
+    private static func reactionLine(_ m: Message, peerName: String, myName: String,
+                                      group: ChatExportNames?) -> String {
         var parts: [String] = []
         if let them = m.reactThem { parts.append("\(peerName) \(them)") }
+        // A group's other members, each one with its own name. Sorted by key,
+        // so two exports of the same chat say the same thing.
+        for (pub, emoji) in (m.reacts ?? [:]).sorted(by: { $0.key < $1.key }) {
+            parts.append("\(group?.member(pub) ?? peerName) \(emoji)")
+        }
         if let mine = m.reactMe { parts.append("\(myName) \(mine)") }
         return parts.joined(separator: ", ")
     }
@@ -84,16 +122,32 @@ public enum ChatExport {
     /// The same facts as the text export, in a shape a program can read:
     /// the app, the moment of the export, the chat and the rows.
     public static func json(_ messages: [Message], peerName: String, myName: String,
-                            exportedAt: Double = Date().millisSinceEpoch) -> String {
+                            exportedAt: Double = Date().millisSinceEpoch,
+                            names: ChatExportNames? = nil) -> String {
+        let group = (names?.solo == true) ? nil : names
         let onceIds = Set(messages.filter { $0.once != nil }.map(\.id))
         var rows: [JSONValue] = []
         for m in messages {
+            // A line about the chat itself: a row of its own kind.
+            if let line = m.sys {
+                rows.append(.object([
+                    ("id", .string(m.id)),
+                    ("at", .string(iso(m.ts))),
+                    ("kind", .string("system")),
+                    ("text", .string(names?.sys(line) ?? "Chat updated")),
+                ]))
+                continue
+            }
             var kv: [(key: String, value: JSONValue)] = [
                 ("id", .string(m.id)),
                 ("at", .string(iso(m.ts))),
                 ("from", .string(m.out ? "me" : "them")),
                 ("kind", .string(m.kind?.rawValue ?? "text")),
             ]
+            // A group chat: who of the members wrote it.
+            if let group, !m.out, let sender = m.sender {
+                kv.append(("sender", .string(group.member(sender))))
+            }
             // A view-once message: that it was one, and nothing of what it said.
             let once = m.once != nil
             kv.append(("text", .string(once ? "" : m.text)))
@@ -116,10 +170,16 @@ public enum ChatExport {
                     ("snippet", .string(quoteText(reply, knownOnce: onceIds.contains(reply.id)))),
                 ])))
             }
-            if !m.deleted, m.reactMe != nil || m.reactThem != nil {
+            if !m.deleted, m.reactMe != nil || m.reactThem != nil || !(m.reacts ?? [:]).isEmpty {
                 var rv: [(key: String, value: JSONValue)] = []
                 if let me = m.reactMe { rv.append(("me", .string(me))) }
                 if let them = m.reactThem { rv.append(("them", .string(them))) }
+                // A group: the other members' reactions, with their names.
+                if let group, let reacts = m.reacts, !reacts.isEmpty {
+                    let members = reacts.sorted(by: { $0.key < $1.key })
+                        .map { (group.member($0.key), JSONValue.string($0.value)) }
+                    rv.append(("members", .object(members)))
+                }
                 kv.append(("reactions", .object(rv)))
             }
             rows.append(.object(kv))
@@ -127,7 +187,9 @@ public enum ChatExport {
         let root = JSONValue.object([
             ("app", .string("cha7")),
             ("exportedAt", .string(iso(exportedAt))),
-            ("chat", .object([("peer", .string(peerName)), ("me", .string(myName))])),
+            ("chat", .object(group == nil
+                ? [("peer", .string(peerName)), ("me", .string(myName))]
+                : [("group", .string(peerName)), ("me", .string(myName))])),
             ("messages", .array(rows)),
         ])
         // The web's `JSON.stringify(value, null, 2)`: indented, one line per

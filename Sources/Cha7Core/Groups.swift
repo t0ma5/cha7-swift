@@ -68,6 +68,44 @@ public struct GroupInfo: Sendable, Equatable {
         default: return false
         }
     }
+
+    /// The group as JSON: what the chat's row keeps (the web's `group` on the
+    /// contact record, `db.ts:173`).
+    public func json() -> JSONValue {
+        var kv: [(key: String, value: JSONValue)] = [
+            ("id", .string(id)),
+            ("name", .string(name)),
+            ("members", .array(members.map { .string($0) })),
+            ("owner", .string(owner)),
+            ("ver", .number(Double(ver))),
+            ("sig", .string(sig)),
+        ]
+        if let gone { kv.append(("gone", .array(gone.map { .string($0) }))) }
+        if let out { kv.append(("out", .string(out))) }
+        if let pending { kv.append(("pending", .array(pending.map { .string($0) }))) }
+        if let names { kv.append(("names", .object(names.map { ($0.key, .string($0.value)) }))) }
+        if let mentions { kv.append(("mentions", .number(Double(mentions)))) }
+        return .object(kv)
+    }
+
+    /// A group, read back from its row. nil when the row holds no group (or
+    /// one without an id: it is not a chat then).
+    public static func parse(_ v: JSONValue?) -> GroupInfo? {
+        guard let id = v?["id"]?.stringValue, !id.isEmpty else { return nil }
+        let members = v?["members"]?.arrayValue?.compactMap { $0.stringValue } ?? []
+        let names = v?["names"]?.object?.map { ($0.key, $0.value.stringValue ?? "") }
+        return GroupInfo(id: id,
+                         name: v?["name"]?.stringValue ?? "",
+                         members: members,
+                         owner: v?["owner"]?.stringValue ?? "",
+                         ver: Int(v?["ver"]?.numberValue ?? 0),
+                         sig: v?["sig"]?.stringValue ?? "",
+                         gone: v?["gone"]?.arrayValue?.compactMap { $0.stringValue },
+                         out: v?["out"]?.stringValue,
+                         pending: v?["pending"]?.arrayValue?.compactMap { $0.stringValue },
+                         names: names,
+                         mentions: v?["mentions"]?.numberValue.map { Int($0) })
+    }
 }
 
 /// One member's copy of a message of mine.

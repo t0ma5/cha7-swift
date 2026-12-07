@@ -323,13 +323,29 @@ public struct Message: Sendable, Equatable {
     /// `loc`). The row has no text either.
     public var loc: Payload.LocInfo?
 
+    /// A group chat, my message: how far it got with each member it went to
+    /// (the web's `mem`, `db.ts:218`). The row's `status` is the summary of
+    /// it (`Groups.groupStatus`).
+    public var mem: [String: MemberState]?
+    /// A group chat: the other members' reactions, one emoji each (the web's
+    /// `reacts`, `db.ts:222`).
+    public var reacts: [String: String]?
+    /// A group chat: a line about the group itself, not a message (the web's
+    /// `sys`, `db.ts:224`). A row with one is not a bubble.
+    public var sys: Groups.SysLine?
+    /// A group chat: the members this message mentions with @ (the web's
+    /// `mentions`, `db.ts:216`).
+    public var mentions: [String]?
+
     public init(peer: String, id: String, out: Bool, sender: String? = nil, ts: Double, sts: Double? = nil,
                 rcv: Double? = nil, status: MessageStatus, type: String? = nil, kind: MessageKind? = nil,
                 text: String = "", media: MediaMeta? = nil, reply: Quote? = nil, once: OnceInfo? = nil,
                 edited: Double? = nil, deleted: Bool = false, starred: Bool = false, fwd: Bool = false,
                 reactMe: String? = nil, reactThem: String? = nil,
                 ttl: Int? = nil, exp: Double? = nil,
-                card: Payload.CardInfo? = nil, loc: Payload.LocInfo? = nil) {
+                card: Payload.CardInfo? = nil, loc: Payload.LocInfo? = nil,
+                mem: [String: MemberState]? = nil, reacts: [String: String]? = nil,
+                sys: Groups.SysLine? = nil, mentions: [String]? = nil) {
         self.peer = peer; self.id = id; self.out = out; self.sender = sender; self.ts = ts
         self.sts = sts; self.rcv = rcv; self.status = status; self.type = type; self.kind = kind
         self.text = text; self.media = media; self.reply = reply; self.once = once; self.edited = edited
@@ -337,6 +353,7 @@ public struct Message: Sendable, Equatable {
         self.reactMe = reactMe; self.reactThem = reactThem
         self.ttl = ttl; self.exp = exp
         self.card = card; self.loc = loc
+        self.mem = mem; self.reacts = reacts; self.sys = sys; self.mentions = mentions
     }
 
     /// Is this a line a chat window draws? Rows the app keeps for other reasons
@@ -387,15 +404,19 @@ public struct Contact: Sendable, Equatable {
     /// It stays there when a new message comes, and it travels to my other
     /// devices as a sync frame, like the pin.
     public var archived: Bool
+    /// Set on a group chat: what the group knows about itself (the web's
+    /// `group` on the chat record, `db.ts:173`). A chat without it is a 1:1.
+    public var group: GroupInfo?
 
     public init(pub: String, name: String, alias: String = "", status: ContactStatus, added: Double,
                 lastTs: Double = 0, lastText: String = "", lastOut: Bool = false, unread: Int = 0,
                 pinned: Bool = false, muted: Bool = false, verified: Bool = false,
-                archived: Bool = false) {
+                archived: Bool = false, group: GroupInfo? = nil) {
         self.pub = pub; self.name = name; self.alias = alias; self.status = status; self.added = added
         self.lastTs = lastTs; self.lastText = lastText; self.lastOut = lastOut; self.unread = unread
         self.pinned = pinned; self.muted = muted; self.verified = verified
         self.archived = archived
+        self.group = group
     }
 
     /// `blankContact` (batch.ts:77): a chat that starts because a stranger

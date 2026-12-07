@@ -53,9 +53,12 @@ extension AppModel {
             errorText = "There is nothing to export in this chat."
             return
         }
+        // A group chat exports with the names of its members and its lines
+        // about itself (the web's `GroupNames`); a 1:1 chat has none of that.
+        let names = exportNames(for: chat)
         let content = kind == .text
-            ? ChatExport.text(rows, peerName: peerName, myName: myName)
-            : ChatExport.json(rows, peerName: peerName, myName: myName)
+            ? ChatExport.text(rows, peerName: peerName, myName: myName, names: names)
+            : ChatExport.json(rows, peerName: peerName, myName: myName, names: names)
 
         let panel = NSSavePanel()
         panel.title = kind == .text ? "Export chat as text" : "Export chat as JSON"
@@ -70,6 +73,31 @@ extension AppModel {
         } catch {
             errorText = "The chat could not be written: \(error.localizedDescription)"
         }
+    }
+
+    /// The names a group's export needs: who each member is, and what its
+    /// lines about itself say. nil for a 1:1 chat.
+    private func exportNames(for chat: Contact?) -> ChatExportNames? {
+        guard let group = chat?.group else { return nil }
+        // The names are taken HERE, while the model is at hand: the exporter's
+        // closures are not tied to the main actor and must not reach for it.
+        let members = Dictionary(uniqueKeysWithValues:
+            Groups.listedMembers(group).map { ($0, memberName($0, in: group)) })
+        let me = myPub
+        return ChatExportNames(
+            member: { members[$0] ?? Groups.shortKey($0) },
+            sys: { line in
+                Groups.sysText(line,
+                              nameOf: { members[$0] ?? Groups.shortKey($0) },
+                              me: me)
+            })
+    }
+
+    /// A member's name: mine for them if they are a contact, else the name they
+    /// gave themselves, else a short key (the web's `memberName`).
+    private func memberName(_ pub: String, in group: GroupInfo) -> String {
+        let contact = chats.first { $0.pub == pub } ?? requests.first { $0.pub == pub }
+        return Groups.memberName(pub: pub, alias: contact?.alias, name: contact?.name, group: group)
     }
 
     /// Every row of a chat, oldest first: the whole chat, not a page.

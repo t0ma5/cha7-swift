@@ -16,12 +16,16 @@ items marked as such below. Sections 3 and 4 are what is left, and they are a
 stage of their own. The handover note is **[HANDOVER.md](HANDOVER.md)**.
 
 **The one difference with the web, on purpose: the emoji are old school.** The
-app never draws a colour emoji. A reaction is drawn as its text emoticon
-(`:)`, `<3`, `:D`, `:P`, `(T)`, `:'(`) and a message that is only one emoji is
-drawn as the emoticon that stands for it, large and without a bubble. On the
-wire nothing changes: the emoji of the web are the ones that travel, so the
-other app sees the same thing it would see from the web. The table is in
-`Cha7Core/TextEmoji.swift`.
+app never draws a colour emoji in a reaction: a reaction is drawn as its text
+emoticon (`:)`, `<3`, `:D`, `:P`, `o_O`, `:'(`) and that is all six of them, so
+no reaction is ever left as a picture. The conversion happens only where the
+user picks one (the pill under a message and the menu that opens when a
+message is selected). The text of a message is drawn as it was typed, emoji
+included, exactly as the web draws it: a message that is only one emoji is
+drawn large and without a bubble, as a picture, because that is the web's
+`bigEmoji` and not a reaction. On the wire nothing changes: the emoji of the
+web are the ones that travel, so the other app sees the same thing it would
+see from the web. The table is in `Cha7Core/TextEmoji.swift`.
 
 ## 1. Small — a screen or a setting
 

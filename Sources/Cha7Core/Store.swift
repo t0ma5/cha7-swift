@@ -209,6 +209,22 @@ public final class Store: Sendable {
             // it travels to my other devices as a sync frame.
             "ALTER TABLE contacts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
         ],
+        [
+            // A group chat. Two things are new: the chat's row says what the
+            // group knows about itself (its members, its owner, its version),
+            // and a message of mine says how far it got with each member it
+            // went to.
+            //
+            // They are columns of JSON, like `card` and `loc`: the chat reads
+            // them and the list does not. A group chat is stored like any
+            // chat — a row in `contacts` whose `pub` is the group's id and
+            // message rows whose `peer` is that id — so nothing else moves.
+            "ALTER TABLE contacts ADD COLUMN grp TEXT",
+            "ALTER TABLE messages ADD COLUMN mem TEXT",
+            "ALTER TABLE messages ADD COLUMN sys TEXT",
+            "ALTER TABLE messages ADD COLUMN reacts TEXT",
+            "ALTER TABLE messages ADD COLUMN mentions TEXT",
+        ],
     ]
 
     /// Opens the database at `path` (a file, or ":memory:") and brings the
@@ -649,10 +665,11 @@ public final class Store: Sendable {
     /// not among them: it is the whole payload, and 500 of them is a lot of JSON
     /// to decode in order to draw a list of bubbles.
     static let columns = "peer, id, out, sender, ts, sts, rcv, status, ptype, kind, text, media, have, "
-        + "reply, once, edited, deleted, starred, fwd, react_me, react_them, ttl, exp, card, loc"
+        + "reply, once, edited, deleted, starred, fwd, react_me, react_them, ttl, exp, card, loc, "
+        + "mem, sys, reacts, mentions"
 
     static let contactColumns = "pub, name, alias, status, added, last_ts, last_text, last_out, unread, "
-        + "pinned, muted, verified, archived"
+        + "pinned, muted, verified, archived, grp"
 
     /// Which column holds what, as the same constants the SELECT list uses: a
     /// reader that counts by hand and a column list that grow apart is the classic
@@ -662,6 +679,7 @@ public final class Store: Sendable {
         static let type = 8, kind = 9, text = 10, media = 11, have = 12, reply = 13, once = 14
         static let edited = 15, deleted = 16, starred = 17, fwd = 18, reactMe = 19, reactThem = 20
         static let ttl = 21, exp = 22, card = 23, loc = 24
+        static let mem = 25, sys = 26, reacts = 27, mentions = 28
     }
 
     static func row(_ r: Row) -> Message {
@@ -681,6 +699,29 @@ public final class Store: Sendable {
            case .some(let q) = Payload.parseQuote(json) { reply = q }
         var once: OnceInfo?
         if let text = r.text(Column.once), let json = JSONValue.tryParse(text) { once = OnceInfo.parse(json) }
+        // A group chat, my message: how far it got with each member.
+        var mem: [String: MemberState]?
+        if let text = r.text(Column.mem), let json = JSONValue.tryParse(text), let kv = json.object {
+            var out: [String: MemberState] = [:]
+            for pair in kv {
+                if let state = MemberState.parse(pair.value) { out[pair.key] = state }
+            }
+            if !out.isEmpty { mem = out }
+        }
+        // A group chat: the other members' reactions.
+        var reacts: [String: String]?
+        if let text = r.text(Column.reacts), let json = JSONValue.tryParse(text), let kv = json.object {
+            var out: [String: String] = [:]
+            for pair in kv {
+                if let emoji = pair.value.stringValue { out[pair.key] = emoji }
+            }
+            if !out.isEmpty { reacts = out }
+        }
+        // A group chat: a line about the group itself.
+        let sys = r.text(Column.sys).flatMap { JSONValue.tryParse($0) }.flatMap { Groups.SysLine.parse($0) }
+        // A group chat: who this message mentions.
+        let mentions = r.text(Column.mentions).flatMap { JSONValue.tryParse($0) }?
+            .arrayValue?.compactMap { $0.stringValue }
         return Message(
             peer: r.text(Column.peer) ?? "", id: r.text(Column.id) ?? "", out: r.bool(Column.out),
             sender: r.text(Column.sender),
@@ -694,7 +735,8 @@ public final class Store: Sendable {
             ttl: r.optInt(Column.ttl).flatMap { $0 == 0 ? nil : Int($0) },
             exp: r.optDouble(Column.exp),
             card: cardOf(r.text(Column.card)),
-            loc: locOf(r.text(Column.loc))
+            loc: locOf(r.text(Column.loc)),
+            mem: mem, reacts: reacts, sys: sys, mentions: mentions
         )
     }
 
@@ -703,7 +745,8 @@ public final class Store: Sendable {
                 status: ContactStatus(rawValue: r.text(3) ?? "") ?? .request,
                 added: r.double(4), lastTs: r.double(5), lastText: r.text(6) ?? "",
                 lastOut: r.bool(7), unread: r.int(8), pinned: r.bool(9), muted: r.bool(10),
-                verified: r.bool(11), archived: r.bool(12))
+                verified: r.bool(11), archived: r.bool(12),
+                group: GroupInfo.parse(r.text(13).flatMap { JSONValue.tryParse($0) }))
     }
 
     static func put(_ w: Runner, _ m: Message, body: String? = nil) throws {
@@ -713,8 +756,8 @@ public final class Store: Sendable {
     static let putMessage = """
         INSERT INTO messages (peer, id, out, sender, ts, sts, rcv, status, ptype, kind, text, media,
                               have, reply, once, edited, deleted, starred, fwd, react_me, react_them,
-                              ttl, exp, card, loc, body)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              ttl, exp, card, loc, mem, sys, reacts, mentions, body)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (peer, id) DO UPDATE SET
             out = excluded.out, sender = excluded.sender, ts = excluded.ts, sts = excluded.sts,
             rcv = excluded.rcv, status = excluded.status, ptype = excluded.ptype, kind = excluded.kind,
@@ -723,18 +766,21 @@ public final class Store: Sendable {
             starred = excluded.starred, fwd = excluded.fwd, react_me = excluded.react_me,
             react_them = excluded.react_them, ttl = excluded.ttl, exp = excluded.exp,
             card = excluded.card, loc = excluded.loc,
+            mem = excluded.mem, sys = excluded.sys, reacts = excluded.reacts,
+            mentions = excluded.mentions,
             body = COALESCE(excluded.body, messages.body)
         """
 
     static let putContact = """
         INSERT INTO contacts (pub, name, alias, status, added, last_ts, last_text, last_out, unread,
-                              pinned, muted, verified, archived)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              pinned, muted, verified, archived, grp)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (pub) DO UPDATE SET
             name = excluded.name, alias = excluded.alias, status = excluded.status,
             added = excluded.added, last_ts = excluded.last_ts, last_text = excluded.last_text,
             last_out = excluded.last_out, unread = excluded.unread, pinned = excluded.pinned,
-            muted = excluded.muted, verified = excluded.verified, archived = excluded.archived
+            muted = excluded.muted, verified = excluded.verified, archived = excluded.archived,
+            grp = COALESCE(excluded.grp, contacts.grp)
         """
 
     /// The bindings of a row. A nil `body` means "the row keeps the one it has"
@@ -754,6 +800,10 @@ public final class Store: Sendable {
             .optInteger(m.ttl), .optReal(m.exp),
             .optText(m.card.map { JSONValue.stringify($0.json()) }),
             .optText(m.loc.map { JSONValue.stringify($0.json()) }),
+            .optText(m.mem.map(memJSON)),
+            .optText(m.sys.map { JSONValue.stringify($0.json()) }),
+            .optText(m.reacts.map(reactsJSON)),
+            .optText(m.mentions.map { JSONValue.stringify(.array($0.map { .string($0) })) }),
             .optText(body),
         ]
     }
@@ -762,7 +812,8 @@ public final class Store: Sendable {
         [.text(c.pub), .text(c.name), .text(c.alias), .text(c.status.rawValue), .real(c.added),
          .real(c.lastTs), .text(c.lastText), .integer(c.lastOut ? 1 : 0), .integer(Int64(c.unread)),
          .integer(c.pinned ? 1 : 0), .integer(c.muted ? 1 : 0), .integer(c.verified ? 1 : 0),
-         .integer(c.archived ? 1 : 0)]
+         .integer(c.archived ? 1 : 0),
+         .optText(c.group.map { JSONValue.stringify($0.json()) })]
     }
 }
 
@@ -878,4 +929,20 @@ private func cardOf(_ json: String?) -> Payload.CardInfo? {
 private func locOf(_ json: String?) -> Payload.LocInfo? {
     guard let json, let value = JSONValue.tryParse(json) else { return nil }
     return Payload.parseLoc(lat: value["lat"], lon: value["lon"], acc: value["acc"])
+}
+
+// MARK: - The group columns
+
+/// How far a message of mine got with each member, as the row keeps it.
+private func memJSON(_ mem: [String: MemberState]) -> String {
+    var kv: [(key: String, value: JSONValue)] = []
+    for (member, state) in mem { kv.append((member, state.json())) }
+    return JSONValue.stringify(.object(kv))
+}
+
+/// The other members' reactions, as the row keeps them.
+private func reactsJSON(_ reacts: [String: String]) -> String {
+    var kv: [(key: String, value: JSONValue)] = []
+    for (member, emoji) in reacts { kv.append((member, .string(emoji))) }
+    return JSONValue.stringify(.object(kv))
 }
