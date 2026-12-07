@@ -132,7 +132,11 @@ struct RootView: View {
                         Button {
                             AppModel.newGroupState.shown = true
                         } label: {
-                            Label("New Group", systemImage: "person.2")
+                            Label {
+                                Text("New Group")
+                            } icon: {
+                                FaIcon("group", size: 13.6)
+                            }
                         }
                         .help("Make a group with two contacts or more")
                     }
@@ -140,7 +144,11 @@ struct RootView: View {
                         Button {
                             addingContact = true
                         } label: {
-                            Label("Add Contact", systemImage: "person.badge.plus")
+                            Label {
+                                Text("Add Contact")
+                            } icon: {
+                                FaIcon("add-user", size: 13.6)
+                            }
                         }
                         .help("Add a contact from their contact link")
                     }
@@ -169,8 +177,7 @@ struct RootView: View {
 struct EmptyChat: View {
     var body: some View {
         VStack(spacing: Cha7Metrics.gap) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 34))
+            FaIcon("chats", size: 34)
                 .foregroundStyle(Cha7Palette.muted.opacity(0.6))
             Text("Pick a chat")
                 .font(Cha7Type.heading)

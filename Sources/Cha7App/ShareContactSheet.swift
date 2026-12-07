@@ -44,8 +44,7 @@ struct ShareContactSheet: View {
                                     .font(Cha7Type.body)
                                     .foregroundStyle(Cha7Palette.text)
                                 Spacer(minLength: 8)
-                                Image(systemName: "chevron.right")
-                                    .font(.custom(Cha7Font.family, size: 12))
+                                FaIcon("right", size: 12)
                                     .foregroundStyle(Cha7Palette.muted)
                             }
                             .padding(.horizontal, Cha7Metrics.inset)

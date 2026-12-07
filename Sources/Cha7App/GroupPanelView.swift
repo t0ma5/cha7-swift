@@ -69,14 +69,22 @@ struct GroupPanelView: View {
                     Button {
                         renaming = true
                     } label: {
-                        Label("Rename", systemImage: "pencil")
+                        Label {
+                            Text("Rename")
+                        } icon: {
+                            FaIcon("edit", size: 13.6)
+                        }
                     }
                     .buttonStyle(.plain)
                     .help("Rename the group")
                     Button {
                         adding = true
                     } label: {
-                        Label("Add member", systemImage: "person.badge.plus")
+                        Label {
+                            Text("Add member")
+                        } icon: {
+                            FaIcon("add-user", size: 13.6)
+                        }
                     }
                     .buttonStyle(.plain)
                     .help("Add a contact to the group")
@@ -86,7 +94,11 @@ struct GroupPanelView: View {
                 Button {
                     leave()
                 } label: {
-                    Label("Leave group", systemImage: "rectangle.portrait.and.arrow.right")
+                    Label {
+                        Text("Leave group")
+                    } icon: {
+                        FaIcon("leave", size: 13.6)
+                    }
                 }
                 .buttonStyle(.plain)
                 .help("Leave the group")
@@ -146,7 +158,7 @@ struct GroupPanelView: View {
                         Task { await remove(member.pub) }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    FaIcon("more", size: 16)
                         .foregroundStyle(Cha7Palette.muted)
                 }
                 .menuStyle(.borderlessButton)
@@ -324,8 +336,7 @@ private struct MemberPickerSheet: View {
             if on { picked.remove(person.pub) } else { picked.insert(person.pub) }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: on ? "checkmark.square.fill" : "square")
-                    .font(Cha7Type.small)
+                FaCheck(on: on, size: 13.6)
                     .foregroundStyle(on ? Cha7Palette.accent : Cha7Palette.muted)
                 Text(person.displayName)
                     .font(Cha7Type.body)

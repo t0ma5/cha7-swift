@@ -181,8 +181,7 @@ struct ChatView: View {
                         .foregroundStyle(Cha7Palette.text)
                     // The web's tick next to the name (ChatView.svelte:2650).
                     if contact?.verified == true {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(Cha7Type.note)
+                        FaIcon("verified", size: 12.8)
                             .foregroundStyle(Cha7Palette.accent)
                             .help("Safety number verified")
                             .accessibilityLabel("Safety number verified")
@@ -203,7 +202,7 @@ struct ChatView: View {
             Button {
                 pickingDay.toggle()
             } label: {
-                Image(systemName: "calendar")
+                FaIcon("calendar", size: 16)
                     .foregroundStyle(pickingDay ? Cha7Palette.accent : Cha7Palette.muted)
             }
             .help("Jump to a date")
@@ -258,14 +257,18 @@ struct ChatView: View {
                         Task { await model.setTimer(peer: peer, ttl: choice.ttl) }
                     } label: {
                         if choice.ttl == current {
-                            Label(choice.label, systemImage: "checkmark")
+                            Label {
+                                Text(choice.label)
+                            } icon: {
+                                FaIcon("check", size: 13.6)
+                            }
                         } else {
                             Text(choice.label)
                         }
                     }
                 }
             } label: {
-                Image(systemName: current > 0 ? "timer" : "timer")
+                FaIcon("timer", size: 16)
                     .foregroundStyle(current > 0 ? Cha7Palette.accent : Cha7Palette.muted)
             }
             .help(current > 0 ? "Disappearing messages: \(Cha7Expire.label(current))" : "Disappearing messages: off")
@@ -285,7 +288,7 @@ struct ChatView: View {
             Button {
                 importOpen = true
             } label: {
-                Image(systemName: "square.and.arrow.down")
+                FaIcon("download", size: 16)
             }
             .help("Import a chat history")
             .accessibilityLabel("Import a chat history")
@@ -297,7 +300,7 @@ struct ChatView: View {
             Button {
                 galleryOpen = true
             } label: {
-                Image(systemName: "photo.on.rectangle.angled")
+                FaIcon("photos", size: 16)
             }
             .help("Media shared in this chat")
             .accessibilityLabel("Media shared in this chat")
@@ -330,7 +333,7 @@ struct ChatView: View {
                 }
             }
         } label: {
-            Image(systemName: "arrowshape.turn.up.right")
+            FaIcon("forward", size: 16)
         }
         .help("Forward selected messages")
         .disabled(model.selected.isEmpty)
@@ -342,7 +345,7 @@ struct ChatView: View {
         Button {
             copyPickedText()
         } label: {
-            Image(systemName: "doc.on.doc")
+            FaIcon("copy", size: 16)
         }
         .help("Copy selected messages")
         .disabled(model.selected.isEmpty)
@@ -356,7 +359,7 @@ struct ChatView: View {
             model.endSelect()
             model.deleteForMe(ids: ids)
         } label: {
-            Image(systemName: "trash")
+            FaIcon("trash", size: 16)
         }
         .help("Delete selected messages")
         .disabled(model.selected.isEmpty)
@@ -394,8 +397,7 @@ struct ChatView: View {
     private var pinnedBar: some View {
         if let pinned = model.pinnedMessage {
             HStack(spacing: 8) {
-                Image(systemName: "pin.fill")
-                    .font(Cha7Type.note)
+                FaIcon("pin", size: 12.8)
                     .foregroundStyle(Cha7Palette.muted)
                 Button {
                     model.scroll(to: pinned.id)
@@ -418,8 +420,7 @@ struct ChatView: View {
                 Button {
                     model.unpinMessage()
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(Cha7Type.note)
+                    FaIcon("close", size: 12.8)
                         .foregroundStyle(Cha7Palette.muted)
                 }
                 .buttonStyle(.plain)
@@ -448,8 +449,7 @@ struct ChatView: View {
     /// the way back.
     private func undoBar(_ ids: [String]) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "trash")
-                .font(Cha7Type.note)
+            FaIcon("trash", size: 12.8)
                 .foregroundStyle(Cha7Palette.muted)
             Text(ids.count == 1 ? "Deleted for you" : "\(ids.count) messages deleted")
                 .font(Cha7Type.small)
@@ -464,8 +464,7 @@ struct ChatView: View {
             Button {
                 model.dismissDeletedForYou()
             } label: {
-                Image(systemName: "xmark")
-                    .font(Cha7Type.note)
+                FaIcon("close", size: 12.8)
                     .foregroundStyle(Cha7Palette.muted)
             }
             .buttonStyle(.plain)
@@ -710,7 +709,7 @@ struct ChatView: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "arrow.down")
+                FaIcon("down", size: 13.6)
                 Text(unseen > 0 ? "\(unseen) new" : "Latest")
             }
             .font(Cha7Type.smallMedium)
@@ -805,8 +804,7 @@ struct ChatView: View {
             if let invite = model.groupInvite(peer) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Image(systemName: "person.2")
-                            .font(Cha7Type.small)
+                        FaIcon("group", size: 13.6)
                             .foregroundStyle(Cha7Palette.accent)
                         Text(inviteTitle(invite))
                             .font(Cha7Type.body.weight(.semibold))

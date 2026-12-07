@@ -59,8 +59,7 @@ struct SafetyNumberView: View {
     /// The web's label: an icon and the words, quiet.
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "lock.shield")
-                .font(Cha7Type.small)
+            FaIcon("shield", size: 13.6)
                 .foregroundStyle(Cha7Palette.muted)
             Text("Safety number")
                 .font(Cha7Type.small)
@@ -69,8 +68,7 @@ struct SafetyNumberView: View {
             Button {
                 dismiss()
             } label: {
-                Image(systemName: "xmark")
-                    .font(Cha7Type.small)
+                FaIcon("close", size: 13.6)
                     .foregroundStyle(Cha7Palette.muted)
             }
             .buttonStyle(.plain)
@@ -136,7 +134,11 @@ struct SafetyNumberView: View {
                 Button {
                     scanning = true
                 } label: {
-                    Label("Scan their code", systemImage: "qrcode.viewfinder")
+                    Label {
+                        Text("Scan their code")
+                    } icon: {
+                        FaIcon("qr", size: 13.6)
+                    }
                         .cha7Button(.primary)
                 }
                 .buttonStyle(.plain)
@@ -144,8 +146,11 @@ struct SafetyNumberView: View {
             Button {
                 model.setVerified(pub: peer, on: !verified)
             } label: {
-                Label(verified ? "Remove verified" : "Mark as verified",
-                      systemImage: "checkmark.seal")
+                Label {
+                    Text(verified ? "Remove verified" : "Mark as verified")
+                } icon: {
+                    FaIcon("verified", size: 13.6)
+                }
                     .cha7Button(.ghost)
             }
             .buttonStyle(.plain)
@@ -158,8 +163,7 @@ struct SafetyNumberView: View {
     private var mark: some View {
         HStack(alignment: .top, spacing: 6) {
             if verified {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(Cha7Type.note)
+                FaIcon("verified", size: 12.8)
                     .foregroundStyle(Cha7Palette.accent)
                 Text("You marked this number as verified. The mark is kept on your devices only; \(name) isn't told.")
             } else {

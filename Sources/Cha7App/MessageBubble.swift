@@ -224,7 +224,11 @@ struct MessageBubble: View {
                 if message.fwd {
                     // The one thing a forwarded message owes its reader: it was
                     // written somewhere else.
-                    Label("Forwarded", systemImage: "arrowshape.turn.up.right")
+                    Label {
+                        Text("Forwarded")
+                    } icon: {
+                        FaIcon("forward", size: 11.52)
+                    }
                         .font(Cha7Type.digits(11.52))
                         .italic()
                         .foregroundStyle(palette.quiet)
@@ -368,8 +372,7 @@ struct MessageBubble: View {
     @ViewBuilder
     private var swipeHint: some View {
         if let action = swipeAction {
-            Image(systemName: swipeIcon(action))
-                .font(.system(size: 17, weight: .semibold))
+            FaIcon(swipeIcon(action), size: 17)
                 .foregroundStyle(swipeArmed ? Cha7Palette.accent : Cha7Palette.muted)
                 .frame(width: 34, height: 34)
                 .background(Circle().fill(Cha7Palette.panel))
@@ -382,9 +385,9 @@ struct MessageBubble: View {
     /// The icon of an action: the web's `trash`, `edit` and `reply`.
     private func swipeIcon(_ action: Swipe.Action) -> String {
         switch action {
-        case .edit: return "pencil"
+        case .edit: return "edit"
         case .delete: return "trash"
-        case .reply: return "arrowshape.turn.up.left"
+        case .reply: return "reply"
         }
     }
 
@@ -455,8 +458,11 @@ struct MessageBubble: View {
         if message.deleted {
             // The placeholder is the message: the row stayed behind to say there
             // was one. Mine says who deleted it, because I know.
-            Label(message.out ? "You deleted this message" : "This message was deleted",
-                  systemImage: "nosign")
+            Label {
+                Text(message.out ? "You deleted this message" : "This message was deleted")
+            } icon: {
+                FaIcon("ban", size: 12.8)
+            }
                 .font(Cha7Type.note)
                 .italic()
                 .foregroundStyle(palette.quiet)
@@ -468,7 +474,11 @@ struct MessageBubble: View {
             // eye: what it says is that someone looked (`3, onceIcon).
             let openable = OnceWords.canOpen(message, now: Date().millisSinceEpoch)
             let shown = OnceWords.label(for: message, now: Date().millisSinceEpoch)
-            let label = Label(opening ? "Opening…" : shown, systemImage: OnceWords.onceIcon(message))
+            let label = Label {
+                Text(opening ? "Opening…" : shown)
+            } icon: {
+                FaIcon(OnceWords.onceIcon(message), size: openable ? 16 : 13.6)
+            }
                 .font(openable ? Cha7Type.bodyMedium : Cha7Type.small)
                 .italic(!openable)
                 .foregroundStyle(openable ? palette.accent : palette.quiet)
@@ -508,7 +518,11 @@ struct MessageBubble: View {
         } else if !message.text.isEmpty {
             text(message.text)
         } else if message.kind == .image {
-            Label("Photo", systemImage: "photo")
+            Label {
+                Text("Photo")
+            } icon: {
+                FaIcon("image", size: 13.6)
+            }
                 .font(Cha7Type.small)
                 .italic()
                 .foregroundStyle(palette.quiet)
@@ -720,8 +734,11 @@ struct MessageBubble: View {
         Button {
             Task { await model.retry(message: message) }
         } label: {
-            Label("Not delivered to " + memberNames(unreached) + " · retry",
-                  systemImage: "exclamationmark.triangle")
+            Label {
+                Text("Not delivered to " + memberNames(unreached) + " · retry")
+            } icon: {
+                FaIcon("warn", size: 13.6)
+            }
                 .font(Cha7Type.smallMedium)
                 .foregroundStyle(Cha7Palette.danger)
         }
@@ -741,7 +758,11 @@ struct MessageBubble: View {
         Button {
             Task { await model.retry(message: message) }
         } label: {
-            Label("Not sent · retry", systemImage: "exclamationmark.triangle")
+            Label {
+                Text("Not sent · retry")
+            } icon: {
+                FaIcon("warn", size: 13.6)
+            }
                 .font(Cha7Type.smallMedium)
                 .foregroundStyle(Cha7Palette.danger)
         }
@@ -757,8 +778,7 @@ struct MessageBubble: View {
         Button {
             model.menuFor = MessageBubble.menuKey(message)
         } label: {
-            Image(systemName: "ellipsis")
-                .font(Cha7Type.bodyMedium)
+            FaIcon("more", size: 16)
                 .foregroundStyle(Cha7Palette.muted)
                 .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         }
@@ -811,7 +831,11 @@ struct MessageBubble: View {
                         Task { await model.react(to: peer, id: id, emoji: emoji, mine: true) }
                     } label: {
                         if message.reactMe == emoji {
-                            Label(emoji, systemImage: "checkmark")
+                            Label {
+                                Text(emoji)
+                            } icon: {
+                                FaIcon("check", size: 13.6)
+                            }
                         } else {
                             Text(emoji)
                         }
@@ -819,19 +843,31 @@ struct MessageBubble: View {
                     .accessibilityLabel(message.reactMe == emoji ? "Remove \(emoji)" : "React \(emoji)")
                 }
             } label: {
-                Label("React", systemImage: "hand.thumbsup")
+                Label {
+                    Text("React")
+                } icon: {
+                    FaIcon("hand.thumbsup", size: 13.6)
+                }
             }
             Button {
                 model.beginReply(message)
             } label: {
-                Label("Reply", systemImage: "arrowshape.turn.up.left")
+                Label {
+                    Text("Reply")
+                } icon: {
+                    FaIcon("reply", size: 13.6)
+                }
             }
         }
         if !message.deleted && !message.text.isEmpty && message.once == nil {
             Button {
                 model.copyText(of: message)
             } label: {
-                Label("Copy text", systemImage: "doc.on.doc")
+                Label {
+                    Text("Copy text")
+                } icon: {
+                    FaIcon("copy", size: 13.6)
+                }
             }
         }
         if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
@@ -841,7 +877,11 @@ struct MessageBubble: View {
             Button {
                 model.beginEdit(message)
             } label: {
-                Label(message.media != nil ? "Edit caption" : "Edit", systemImage: "pencil")
+                Label {
+                    Text(message.media != nil ? "Edit caption" : "Edit")
+                } icon: {
+                    FaIcon("edit", size: 13.6)
+                }
             }
         }
         Button {
@@ -849,19 +889,31 @@ struct MessageBubble: View {
             model.startSelect()
             model.toggleSelect(message.id)
         } label: {
-            Label("Select", systemImage: "checkmark")
+            Label {
+                Text("Select")
+            } icon: {
+                FaIcon("check", size: 13.6)
+            }
         }
         if model.pinnedMessageId == message.id {
             Button {
                 model.unpinMessage()
             } label: {
-                Label("Unpin", systemImage: "pin")
+                Label {
+                    Text("Unpin")
+                } icon: {
+                    FaIcon("pin", size: 13.6)
+                }
             }
         } else if !message.deleted && message.once == nil && !chatFrozen {
             Button {
                 model.pinMessage(id: message.id)
             } label: {
-                Label("Pin", systemImage: "pin")
+                Label {
+                    Text("Pin")
+                } icon: {
+                    FaIcon("pin", size: 13.6)
+                }
             }
         }
         if let stamps = deliveryStamps {
@@ -871,13 +923,21 @@ struct MessageBubble: View {
         Button(role: .destructive) {
             model.deleteForMe(ids: [message.id])
         } label: {
-            Label("Delete for me", systemImage: "trash")
+            Label {
+                Text("Delete for me")
+            } icon: {
+                FaIcon("trash", size: 13.6)
+            }
         }
         if model.canDeleteForAll(message) {
             Button(role: .destructive) {
                 confirmingDelete = true
             } label: {
-                Label("Delete for everyone", systemImage: "trash")
+                Label {
+                    Text("Delete for everyone")
+                } icon: {
+                    FaIcon("trash", size: 13.6)
+                }
             }
         }
     }
@@ -896,7 +956,11 @@ struct MessageBubble: View {
                 }
             }
         } label: {
-            Label("Forward to…", systemImage: "arrowshape.turn.up.right")
+            Label {
+                Text("Forward to…")
+            } icon: {
+                FaIcon("forward", size: 13.6)
+            }
         }
         .disabled(forwardTargets.isEmpty)
     }
@@ -993,25 +1057,25 @@ struct MessageMenuPanel: View {
             }
             // 2. Reply.
             if !message.deleted && !frozen {
-                item("Reply", "arrowshape.turn.up.left") { model.beginReply(message) }
+                item("Reply", "reply") { model.beginReply(message) }
             }
             // 3. Copy text.
             if !message.deleted && !message.text.isEmpty && message.once == nil {
-                item("Copy text", "doc.on.doc") { model.copyText(of: message) }
+                item("Copy text", "copy") { model.copyText(of: message) }
             }
             // 4. Forward.
             if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
                 // The panel stays: the forward list is inside it.
-                item("Forward", "arrowshape.turn.up.right", closes: false) { forwarding = true }
+                item("Forward", "forward", closes: false) { forwarding = true }
             }
             // 5. Edit (or Edit caption).
             if model.canEdit(message) {
-                item(message.media != nil ? "Edit caption" : "Edit", "pencil") {
+                item(message.media != nil ? "Edit caption" : "Edit", "edit") {
                     model.beginEdit(message)
                 }
             }
             // 6. Select.
-            item("Select", "checkmark") {
+            item("Select", "check") {
                 model.startSelect()
                 model.toggleSelect(message.id)
             }
@@ -1125,7 +1189,7 @@ struct MessageMenuPanel: View {
         } label: {
             HStack(spacing: 8) {
                 if let icon {
-                    Image(systemName: icon)
+                    FaIcon(icon, size: 13.6)
                         .frame(width: 16)
                 }
                 Text(title)
@@ -1145,7 +1209,7 @@ struct MessageMenuPanel: View {
     /// Where a copy could go: the other chats, the requests last.
     private var forwardList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            item("Back", "chevron.left", closes: false) { forwarding = false }
+            item("Back", "back", closes: false) { forwarding = false }
             Divider().padding(.vertical, 4)
             ForEach(forwardTargets) { chat in
                 item(chat.displayName + (chat.status == .request ? " (request)" : ""), nil) {
@@ -1243,8 +1307,7 @@ struct BubbleQuote: View {
                     .foregroundStyle(Cha7Palette.text)
                 HStack(spacing: 4) {
                     if let icon = icon {
-                        Image(systemName: icon)
-                            .font(Cha7Type.small)
+                        FaIcon(icon, size: 13.6)
                             .foregroundStyle(Cha7Palette.muted)
                     }
                     Text(once ? OnceWords.quotePreview : quote.snippet)
@@ -1285,10 +1348,10 @@ struct BubbleQuote: View {
     /// The icon says what kind of thing was quoted; a quoted text needs none.
     private var icon: String? {
         switch quote.kind {
-        case .image: return "photo"
-        case .audio: return "music.note"
+        case .image: return "image"
+        case .audio: return "music"
         case .video: return "video"
-        case .file: return "doc"
+        case .file: return "file"
         case .text: return nil
         }
     }
@@ -1363,9 +1426,9 @@ struct BubbleTicks: View {
         Group {
             switch shown {
             case .sending:
-                Image(systemName: "clock")
+                FaIcon("clock", size: 13.6)
             case .sent:
-                Image(systemName: "checkmark")
+                FaIcon("check", size: 13.6)
             case .delivered:
                 checkmark
             case .read:
@@ -1431,7 +1494,7 @@ struct ReplyBar: View {
                     Button {
                         draft.clear()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        FaIcon("close", size: 16)
                             .foregroundStyle(Cha7Palette.muted)
                     }
                     .buttonStyle(.plain)
@@ -1447,7 +1510,7 @@ struct ReplyBar: View {
                     Button {
                         draft.clear()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        FaIcon("close", size: 16)
                             .foregroundStyle(Cha7Palette.muted)
                     }
                     .buttonStyle(.plain)
@@ -1494,11 +1557,11 @@ enum OnceWords {
 
     static func icon(_ kind: OnceKind) -> String {
         switch kind {
-        case .image: return "photo"
-        case .audio: return "music.note"
+        case .image: return "image"
+        case .audio: return "music"
         case .voice: return "mic"
         case .video: return "video"
-        case .file: return "doc"
+        case .file: return "file"
         case .text: return "eye"
         }
     }
@@ -1510,7 +1573,7 @@ enum OnceWords {
     static func onceIcon(_ message: Message) -> String {
         guard let once = message.once else { return icon(.text) }
         if message.out || once.st == .noOnce { return icon(once.k) }
-        return "eye.slash"
+        return "eye-slash"
     }
 
     /// The words on a view-once bubble (`onceLabel`, 1:1): what it was, until

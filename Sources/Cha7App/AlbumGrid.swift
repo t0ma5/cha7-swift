@@ -173,7 +173,11 @@ struct AlbumGrid: View {
                                 once: model.showsOnce(quote), mine: lead.out)
                 }
                 if lead.fwd {
-                    Label("Forwarded", systemImage: "arrowshape.turn.up.right")
+                    Label {
+                        Text("Forwarded")
+                    } icon: {
+                        FaIcon("forward", size: 12.8)
+                    }
                         .font(Cha7Type.note)
                         .italic()
                         .foregroundStyle(palette.quiet)
@@ -318,7 +322,11 @@ struct AlbumGrid: View {
                                 }
                             }
                         } label: {
-                            Label("Not sent · retry", systemImage: "exclamationmark.triangle")
+                            Label {
+                                Text("Not sent · retry")
+                            } icon: {
+                                FaIcon("warn", size: 13.6)
+                            }
                                 .font(Cha7Type.smallMedium)
                                 .foregroundStyle(Cha7Palette.danger)
                         }
@@ -358,8 +366,7 @@ struct AlbumGrid: View {
         Menu {
             actions
         } label: {
-            Image(systemName: "ellipsis")
-                .font(Cha7Type.bodyMedium)
+            FaIcon("more", size: 16)
                 .foregroundStyle(Cha7Palette.muted)
                 .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         }
@@ -390,32 +397,52 @@ struct AlbumGrid: View {
                         // cable it is still the emoji.
                         let shown = TextEmoji.emoticon(forEmoji: emoji) ?? emoji
                         if message.reactMe == emoji {
-                            Label(shown, systemImage: "checkmark")
+                            Label {
+                                Text(shown)
+                            } icon: {
+                                FaIcon("check", size: 13.6)
+                            }
                         } else {
                             Text(shown)
                         }
                     }
                 }
             } label: {
-                Label("React", systemImage: "hand.thumbsup")
+                Label {
+                    Text("React")
+                } icon: {
+                    FaIcon("hand.thumbsup", size: 13.6)
+                }
             }
             if model.canEdit(message) {
                 Button {
                     model.beginEdit(message)
                 } label: {
-                    Label("Edit", systemImage: "pencil")
+                    Label {
+                        Text("Edit")
+                    } icon: {
+                        FaIcon("edit", size: 13.6)
+                    }
                 }
             }
             Button {
                 model.beginReply(message)
             } label: {
-                Label("Reply", systemImage: "arrowshape.turn.up.left")
+                Label {
+                    Text("Reply")
+                } icon: {
+                    FaIcon("reply", size: 13.6)
+                }
             }
             if !message.text.isEmpty && message.once == nil {
                 Button {
                     model.copyText(of: message)
                 } label: {
-                    Label("Copy text", systemImage: "doc.on.doc")
+                    Label {
+                        Text("Copy text")
+                    } icon: {
+                        FaIcon("copy", size: 13.6)
+                    }
                 }
             }
             if message.once == nil, message.media != nil || !message.text.isEmpty {
@@ -427,7 +454,11 @@ struct AlbumGrid: View {
             Button(role: .destructive) {
                 confirmingDelete = true
             } label: {
-                Label("Delete for everyone", systemImage: "trash")
+                Label {
+                    Text("Delete for everyone")
+                } icon: {
+                    FaIcon("trash", size: 13.6)
+                }
             }
         }
     }
@@ -443,7 +474,11 @@ struct AlbumGrid: View {
                 }
             }
         } label: {
-            Label("Forward to…", systemImage: "arrowshape.turn.up.right")
+            Label {
+                Text("Forward to…")
+            } icon: {
+                FaIcon("forward", size: 13.6)
+            }
         }
         .disabled(forwardTargets.isEmpty)
     }

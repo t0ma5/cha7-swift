@@ -84,7 +84,11 @@ struct ChatListView: View {
                 Menu {
                     if let chat = model.selectedChat { actions(chat) }
                 } label: {
-                    Label("Chat", systemImage: "ellipsis.circle")
+                    Label {
+                        Text("Chat")
+                    } icon: {
+                        FaIcon("more", size: 13.6)
+                    }
                 }
                 .help("Actions for the selected chat")
                 .disabled(model.selectedChat == nil)
@@ -156,8 +160,7 @@ struct ChatListView: View {
     /// green edge while it has the focus.
     private var filter: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(Cha7Type.small)
+            FaIcon("search", size: 13.6)
                 .foregroundStyle(Cha7Palette.muted)
             TextField("Search chats", text: $model.searchText)
                 .textFieldStyle(.plain)
@@ -166,8 +169,7 @@ struct ChatListView: View {
                 .focused($filtering)
             if !model.searchText.isEmpty {
                 Button { model.searchText = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(Cha7Type.small)
+                    FaIcon("close", size: 13.6)
                         .foregroundStyle(Cha7Palette.muted)
                 }
                 .buttonStyle(.plain)
@@ -326,8 +328,7 @@ struct ChatListView: View {
             showingArchived.toggle()
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: showingArchived ? "chevron.down" : "chevron.right")
-                    .font(.custom(Cha7Font.family, size: 11))
+                FaIcon("archive", size: 11)
                     .foregroundStyle(Cha7Palette.muted)
                 Text("Archived")
                     .font(Cha7Type.body.weight(.semibold))
@@ -380,8 +381,7 @@ struct ChatListView: View {
                     // compared (ChatList.svelte:73). A request has none: it is
                     // not a contact of mine yet.
                     if chat.verified && chat.status != .request {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(Cha7Type.note)
+                        FaIcon("verified", size: 12.8)
                             .foregroundStyle(Cha7Palette.accent)
                             .help("Safety number verified")
                             .accessibilityLabel("Safety number verified")
@@ -400,14 +400,12 @@ struct ChatListView: View {
                     // not mine yet has nothing to pin or mute.
                     if chat.status != .request {
                         if chat.pinned {
-                            Image(systemName: "pin.fill")
-                                .font(Cha7Type.time)
+                            FaIcon("pin", size: 12)
                                 .foregroundStyle(Cha7Palette.muted)
                                 .help("Pinned")
                         }
                         if chat.muted {
-                            Image(systemName: "bell.slash")
-                                .font(Cha7Type.time)
+                            FaIcon("mute", size: 12)
                                 .foregroundStyle(Cha7Palette.muted)
                                 .help("Muted")
                         }

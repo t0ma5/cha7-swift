@@ -56,7 +56,7 @@ struct DevicesView: View {
     /// The web's first panel: the list, and what "Forget" means.
     private var devicesCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            heading("desktopcomputer", "Devices")
+            heading("device", "Devices")
             if state.devices.isEmpty {
                 Text("Connecting…")
                     .font(Cha7Type.small)
@@ -79,8 +79,7 @@ struct DevicesView: View {
     /// One device of the account: this one, or another one with a Forget.
     private func deviceRow(_ device: Hello.Device) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            Image(systemName: "desktopcomputer")
-                .font(Cha7Type.small)
+            FaIcon("device", size: 13.6)
                 .foregroundStyle(Cha7Palette.muted)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.id == state.thisDeviceId
@@ -139,7 +138,7 @@ struct DevicesView: View {
     /// The web's second panel: the link for another device, and its QR.
     private var linkCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            heading("qrcode", "Link a new device")
+            heading("qr", "Link a new device")
             if let link {
                 linkOffer(link)
                 Text("The link works for one download. If you copy it, paste it right away: the app clears the clipboard after pasting.")
@@ -174,7 +173,11 @@ struct DevicesView: View {
                 Button {
                     makeLink()
                 } label: {
-                    Label(busy ? "Encrypting…" : "Show link and QR", systemImage: "qrcode")
+                    Label {
+                        Text(busy ? "Encrypting…" : "Show link and QR")
+                    } icon: {
+                        FaIcon("qr", size: 13.6)
+                    }
                         .cha7Button(.primary)
                 }
                 .buttonStyle(.plain)
@@ -309,8 +312,7 @@ struct DevicesView: View {
     /// The web's h2, with its icon.
     private func heading(_ icon: String, _ title: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(Cha7Type.small)
+            FaIcon(icon, size: 13.6)
                 .foregroundStyle(Cha7Palette.muted)
             Text(title)
                 .font(Cha7Type.heading)
@@ -321,8 +323,7 @@ struct DevicesView: View {
     /// The web's `.note warn`: a line with a warning in front of it.
     private func warn(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(Cha7Type.note)
+            FaIcon("warn", size: 12.8)
                 .foregroundStyle(Cha7Palette.yellow)
             Text(text)
                 .font(Cha7Type.small)

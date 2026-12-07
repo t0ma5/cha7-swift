@@ -36,9 +36,9 @@ enum GalleryTab: String, CaseIterable, Identifiable {
     /// The tab icon (the web has one for each of its tabs).
     var icon: String {
         switch self {
-        case .photos: return "photo"
-        case .audio: return "music.note"
-        case .files: return "doc"
+        case .photos: return "image"
+        case .audio: return "music"
+        case .files: return "file"
         case .links: return "link"
         }
     }
@@ -90,8 +90,7 @@ struct ChatGalleryView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(Cha7Type.bodyMedium)
+                FaIcon("back", size: 16)
                     .foregroundStyle(Cha7Palette.text)
             }
             .buttonStyle(.plain)
@@ -114,8 +113,7 @@ struct ChatGalleryView: View {
             ForEach(GalleryTab.allCases) { t in
                 Button { tab = t } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: t.icon)
-                            .font(Cha7Type.small)
+                        FaIcon(t.icon, size: 13.6)
                         Text(t.label)
                             .font(Cha7Type.smallMedium)
                         Text(String(count(of: t)))
@@ -178,7 +176,7 @@ struct ChatGalleryView: View {
     private var photoList: some View {
         let months = galleryMonths(content?.photos ?? [], ts: { $0.message.ts })
         if months.isEmpty {
-            empty("No photos in this chat yet.", icon: "photo")
+            empty("No photos in this chat yet.", icon: "image")
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(months) { month in
@@ -223,7 +221,7 @@ struct ChatGalleryView: View {
     private var audioList: some View {
         let months = galleryMonths(content?.audio ?? [], ts: { $0.message.ts })
         if months.isEmpty {
-            empty("No audio in this chat yet.", icon: "music.note")
+            empty("No audio in this chat yet.", icon: "music")
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(months) { month in
@@ -241,7 +239,7 @@ struct ChatGalleryView: View {
     /// One audio message.
     private func audioCard(_ item: GalleryMedia) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            badge(icon: (item.message.media?.fname ?? "").isEmpty ? "mic" : "music.note")
+            badge(icon: (item.message.media?.fname ?? "").isEmpty ? "mic" : "music")
             VStack(alignment: .leading, spacing: 4) {
                 Text(audioName(item.message))
                     .font(Cha7Type.bodyMedium)
@@ -281,7 +279,7 @@ struct ChatGalleryView: View {
     private var fileList: some View {
         let months = galleryMonths(content?.files ?? [], ts: { $0.message.ts })
         if months.isEmpty {
-            empty("No files in this chat yet.", icon: "doc")
+            empty("No files in this chat yet.", icon: "file")
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(months) { month in
@@ -392,8 +390,7 @@ struct ChatGalleryView: View {
             onShow?(id)
             dismiss()
         } label: {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(Cha7Type.small)
+            FaIcon("chats", size: 13.6)
                 .foregroundStyle(Cha7Palette.text)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Cha7Palette.panel2))
@@ -405,8 +402,7 @@ struct ChatGalleryView: View {
 
     /// The little square with the icon of a row (the web has one).
     private func badge(icon: String) -> some View {
-        Image(systemName: icon)
-            .font(Cha7Type.body)
+        FaIcon(icon, size: 16)
             .foregroundStyle(Cha7Palette.accent)
             .frame(width: 38, height: 38)
             .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
@@ -426,8 +422,7 @@ struct ChatGalleryView: View {
     /// What a tab with nothing in it says (the web says the same).
     private func empty(_ text: String, icon: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 30))
+            FaIcon(icon, size: 30)
                 .foregroundStyle(Cha7Palette.muted.opacity(0.5))
             Text(text)
                 .font(Cha7Type.small)

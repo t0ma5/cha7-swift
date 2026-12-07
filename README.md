@@ -93,6 +93,9 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Id3.swift` | The tags of an mp3 (the artist, the album, the cover art, the comments): the ID3v2 block at the start and the ID3v1 block at the end go. The port of the web's `stripId3`. |
 | `Sources/Cha7App/MediaConvert.swift` | The re-encoding of the files that go out, with AVFoundation: the reader reads the file and the writer writes a new one with only the picture and the sound, so the metadata of the original does not travel. |
 | `Sources/Cha7App/Solo.swift` | One sound at a time: the list of the players that are on screen, and the one that starts stops the others (the web's `lib/solo.ts`). |
+| `Sources/Cha7App/SVGPath.swift` | The reader of the language of the paths of SVG: the whole grammar (moveto, lineto, horizontal and vertical, curveto, the smooth ones, the quadratic ones, the arcs and closepath), the arcs turned into cubics the way the browser turns them, and the box the path draws in. Foundation only. |
+| `Sources/Cha7App/FA.swift` | The 86 icons of the web: the box of each one and its path, written by `scripts/fa-gen/gen.mjs` from the web's own `fa.ts` (Font Awesome Free — icons: CC BY 4.0, Fonticons, Inc., https://fontawesome.com/license/free). |
+| `Sources/Cha7App/FAIcon.swift` | Drawing them: the height is the size of the text (and it grows with the app's text size), the width is what the box of the icon asks for, and the color is the one of the line (the `currentColor` of the web). The radio and the checkbox are drawn the way the web draws them, because they are native controls there. |
 | `Sources/Cha7App/Pasteboard.swift` | The paste of the composer: it listens to the one method where every paste of the system ends (`NSTextView.paste:`), and only while the composer has the focus. The words of the web's `onPaste`: a file or a picture on the clipboard goes out as an attachment, and the text copied from a page goes in as Markdown. |
 | `Sources/Cha7App/AppModel+Media.swift` | The files, both ways: the download (the chunks come down, are opened and written) and the upload (the file is read, its facts are taken, it is sealed and put to the recipient's inbox, and the message that announces it goes out AFTER). The preparation of a file — what it is, its size, its preview — is off the main thread, because a forty-megapixel picture is a second of work. |
 | `Sources/Cha7App/AppModel+Clock.swift` | The app's half of the clock: the correction remembered from last time (the kv row "clockOffset"), the row saved again when it changes, and the notice that tells the person that their clock is off (the web's own words). |
@@ -163,6 +166,15 @@ cd macos && swiftc -swift-version 6 -o .build-c/paste-field \
   -I .build-c/out/Products/Debug -L .build-c/out/Products/Debug -lCha7Core -lsqlite3 \
   -Xcc -fmodule-map-file=Sources/CSQLite/module.modulemap -I Sources/CSQLite \
   Sources/Cha7App/Pasteboard.swift scripts/paste-field/main.swift && .build-c/paste-field
+
+# the icons: the web's own paths, drawn by the browser and by the app, and
+# compared pixel by pixel (needs Chrome and node)
+cd macos && swiftc -swift-version 6 -o .build-c/fa-parity Sources/Cha7App/FA.swift \
+  Sources/Cha7App/SVGPath.swift Sources/Cha7App/FAIcon.swift \
+  scripts/fa-parity/main.swift && .build-c/fa-parity
+
+# the table of the icons, written again from the web's own fa.ts
+cd macos && node scripts/fa-gen/gen.mjs
 ```
 
 The transport suites open real loopback listeners and drive URLSession, and
@@ -684,6 +696,7 @@ The full list, item by item, with the size of each one, is
 | Automatic backup to a folder | `lib/autobackup.ts`, `components/AutoBackup.svelte` | done: the copy of the account written into a folder of one's own, every day or every week, the last four files kept, the key in the system's Keychain and the passphrase asked once, the first copy written at once (`AutoBackup.swift`, `AppModel+AutoBackup.swift`, `AutoBackupView.swift`) |
 | The swipe on a bubble | `lib/swipe.ts` | done: a horizontal drag moves the bubble, the hint says what the drag would do, and letting go answers, edits or deletes (`Swipe.swift`, `MessageBubble.swift`). The web only swipes with a finger; here the drag is the trackpad's, and what the drag used to do (select the text) is the double click, which also moved to the row, as in the web |
 | The paste that keeps the formatting | `lib/paste.ts`, `ChatView.svelte`'s `onPaste` | done: the HTML of the clipboard read as Markdown, the links without their trackers, the files and the pictures on their way as attachments, and the plain words when there is no formatting to keep (`Paste.swift`, `HTMLTree.swift`, `Pasteboard.swift`) |
+| The icons | `lib/fa.ts`, `components/Icon.svelte` | done: the same drawings, the paths of the web's Font Awesome read by the app's own reader of the SVG paths, at the size of the text and in the color of the line (`SVGPath.swift`, `FA.swift`, `FAIcon.swift`). The radio and the checkbox are drawn the way the web draws them (they are native controls there); the wave of a voice note, the thumbs up of the reaction and the list of the connection log keep the system's drawing, because the web has no page for them |
 | The text of the chat | `lib/text.ts`, `lib/markdown.ts` | done: a link to a known site is drawn as its label (`YouTube · video`), a long link is cut in the middle, a message of one emoji is drawn large and without a bubble, and the white space nobody meant is left out (`TextLinks.swift`, `TextEmoji.swift`, `Markdown.swift`) |
 | Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |
 | Groups | `lib/groups.ts`, `components/NewGroup.svelte` | done: the signed state, the planner (the state, the messages, the reactions, the receipts per member), the screens (creating a group, the panel of its members, the invitation with Join / Ignore) and the per-member ticks. The group calls (`gcall`) need WebRTC |

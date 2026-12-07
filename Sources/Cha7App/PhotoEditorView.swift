@@ -77,8 +77,7 @@ struct PhotoEditorView: View {
                 .foregroundStyle(Cha7Palette.text)
             Spacer(minLength: 8)
             Button { undo() } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.custom(Cha7Font.family, size: 14))
+                FaIcon("undo", size: 14)
                     .foregroundStyle(Cha7Palette.text)
             }
             .buttonStyle(.plain)
@@ -240,7 +239,11 @@ struct PhotoEditorView: View {
                         sel = PhotoEdit.startCrop(width: dims.w, height: dims.h, square: square)
                     }
                     Button { applyCrop() } label: {
-                        Label("Crop", systemImage: "checkmark")
+                        Label {
+                            Text("Crop")
+                        } icon: {
+                            FaIcon("check", size: 13.6)
+                        }
                             .font(Cha7Type.smallMedium)
                             .foregroundStyle(Cha7Palette.accent)
                     }
@@ -268,9 +271,9 @@ struct PhotoEditorView: View {
                 if !avatar {
                     toolButton("Crop", icon: "crop", on: tool == "crop") { pick("crop") }
                 }
-                toolButton("Rotate", icon: "rotate.right", on: false) { rotate() }
+                toolButton("Rotate", icon: "retry", on: false) { rotate() }
                 if !avatar {
-                    toolButton("Hide", icon: "eye.slash", on: tool == "hide") { pick("hide") }
+                    toolButton("Hide", icon: "eye-slash", on: tool == "hide") { pick("hide") }
                 }
             }
         }
@@ -283,7 +286,11 @@ struct PhotoEditorView: View {
     /// A tool button, the web's `.tool`.
     private func toolButton(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label {
+                Text(title)
+            } icon: {
+                FaIcon(icon, size: 13.6)
+            }
                 .font(Cha7Type.smallMedium)
                 .foregroundStyle(on ? Cha7Palette.accent : Cha7Palette.text)
                 .frame(maxWidth: .infinity)

@@ -16,8 +16,7 @@ struct ChatSearchBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(Cha7Type.small)
+            FaIcon("search", size: 13.6)
                 .foregroundStyle(Cha7Palette.muted)
 
             TextField("Search this chat", text: Binding(
@@ -35,19 +34,19 @@ struct ChatSearchBar: View {
             }
 
             Button { model.searchPrevious() } label: {
-                Image(systemName: "chevron.up")
+                FaIcon("up", size: 16)
             }
             .help("Previous match")
             .disabled(model.chatSearchHits.isEmpty)
 
             Button { model.searchNext() } label: {
-                Image(systemName: "chevron.down")
+                FaIcon("down", size: 16)
             }
             .help("Next match")
             .disabled(model.chatSearchHits.isEmpty)
 
             Button { model.closeSearch() } label: {
-                Image(systemName: "xmark")
+                FaIcon("close", size: 16)
             }
             .help("Close search")
         }

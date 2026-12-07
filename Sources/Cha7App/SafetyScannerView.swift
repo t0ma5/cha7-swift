@@ -62,8 +62,7 @@ struct SafetyScannerView: View {
             Button {
                 close()
             } label: {
-                Image(systemName: "xmark")
-                    .font(Cha7Type.small)
+                FaIcon("close", size: 13.6)
                     .foregroundStyle(.white)
             }
             .buttonStyle(.plain)
@@ -109,16 +108,22 @@ struct SafetyScannerView: View {
                     .cha7Button(.ghost)
                     .buttonStyle(.plain)
             case .match:
-                Label("The numbers match. \(name) is marked as verified.",
-                      systemImage: "checkmark.seal.fill")
+                Label {
+                    Text("The numbers match. \(name) is marked as verified.")
+                } icon: {
+                    FaIcon("verified", size: 16)
+                }
                     .font(Cha7Type.bodyMedium)
                     .foregroundStyle(Cha7Palette.accent)
                 Button("Done") { close() }
                     .cha7Button(.primary)
                     .buttonStyle(.plain)
             case .mismatch:
-                Label("Doesn't match. Don't trust this chat until you've checked why.",
-                      systemImage: "exclamationmark.triangle.fill")
+                Label {
+                    Text("Doesn't match. Don't trust this chat until you've checked why.")
+                } icon: {
+                    FaIcon("warn", size: 16)
+                }
                     .font(Cha7Type.bodyMedium)
                     .foregroundStyle(Cha7Palette.danger)
                 Text("Nothing was marked. Make sure \(name) showed the code of the chat with you, then scan again. If it still doesn't match, a key may have been swapped: compare the digits in person.")
@@ -133,7 +138,11 @@ struct SafetyScannerView: View {
                         .buttonStyle(.plain)
                 }
             case .failed:
-                Label(scanner.error, systemImage: "exclamationmark.triangle.fill")
+                Label {
+                    Text(scanner.error)
+                } icon: {
+                    FaIcon("warn", size: 16)
+                }
                     .font(Cha7Type.bodyMedium)
                     .foregroundStyle(Cha7Palette.danger)
                 HStack(spacing: 8) {

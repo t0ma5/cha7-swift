@@ -137,8 +137,7 @@ struct NewGroupView: View {
             toggle(person.pub)
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: on ? "checkmark.square.fill" : "square")
-                    .font(Cha7Type.small)
+                FaCheck(on: on, size: 13.6)
                     .foregroundStyle(on ? Cha7Palette.accent : Cha7Palette.muted)
                 Text(person.displayName)
                     .font(Cha7Type.body)

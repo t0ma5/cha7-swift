@@ -72,8 +72,7 @@ struct OnceViewer: View {
     /// close button at the top right (the web's close icon).
     private var titleBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "eye")
-                .font(Cha7Type.bodyMedium)
+            FaIcon("eye", size: 16)
                 .foregroundStyle(Cha7Palette.accent)
             Text(title)
                 .font(Cha7Type.smallTitle)
@@ -81,8 +80,7 @@ struct OnceViewer: View {
                 .foregroundStyle(.white)
             Spacer(minLength: 16)
             Button(action: { dismiss() }) {
-                Image(systemName: "xmark")
-                    .font(Cha7Type.bodyMedium)
+                FaIcon("close", size: 16)
                     .foregroundStyle(Cha7Palette.muted)
                     .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
             }
@@ -146,8 +144,7 @@ struct OnceViewer: View {
             .frame(maxWidth: 520, maxHeight: 320)
         case .audio, .voice:
             VStack(spacing: 10) {
-                Image(systemName: "waveform")
-                    .font(Cha7Type.title)
+                FaIcon("waveform", size: 28)
                     .foregroundStyle(Cha7Palette.muted)
                 Text(content.name ?? "Voice message")
                     .font(Cha7Type.bodyMedium)
@@ -184,8 +181,7 @@ struct OnceViewer: View {
     private var playerRow: some View {
         HStack(spacing: 10) {
             Button(action: togglePlayback) {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(Cha7Type.bodyMedium)
+                FaIcon(playing ? "pause" : "play", size: 16)
                     .foregroundStyle(Cha7Palette.accentInk)
                     .frame(width: 36, height: 36)
                     .background(Cha7Palette.accent)
@@ -211,8 +207,7 @@ struct OnceViewer: View {
     private var fileView: some View {
         VStack(spacing: 6) {
             HStack(spacing: 12) {
-                Image(systemName: "doc")
-                    .font(Cha7Type.title)
+                FaIcon("file", size: 28)
                     .foregroundStyle(Cha7Palette.muted)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Names.cleanFileName(content.name ?? ""))
@@ -228,7 +223,11 @@ struct OnceViewer: View {
                 .frame(maxWidth: 260, alignment: .leading)
                 Spacer()
                 if fileSaved {
-                    Label("Saved", systemImage: "checkmark")
+                    Label {
+                        Text("Saved")
+                    } icon: {
+                        FaIcon("check", size: 16)
+                    }
                         .font(Cha7Type.bodyMedium)
                         .foregroundStyle(Cha7Palette.accent)
                 } else if content.bytes != nil {
@@ -275,8 +274,7 @@ struct OnceViewer: View {
                     .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                              .strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
                 Button(action: submitReply) {
-                    Image(systemName: "paperplane.fill")
-                        .font(Cha7Type.bodyMedium)
+                    FaIcon("send", size: 16)
                         .foregroundStyle(Cha7Palette.accentInk)
                         .frame(width: Cha7Metrics.fieldHeight, height: Cha7Metrics.fieldHeight)
                         .background(Cha7Palette.accent)

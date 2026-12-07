@@ -18,8 +18,7 @@ struct SharedContactCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Image(systemName: "person.crop.circle")
-                    .font(Cha7Type.bodyMedium)
+                FaIcon("user", size: 16)
                     .foregroundStyle(Cha7Palette.accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(card.name.isEmpty ? "Contact" : card.name)
@@ -50,8 +49,7 @@ struct SharedPlaceCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: "mappin.and.ellipse")
-                    .font(Cha7Type.note)
+                FaIcon("location", size: 12.8)
                     .foregroundStyle(Cha7Palette.accent)
                 Text(coords)
                     .font(Cha7Type.bodyMedium.monospacedDigit())

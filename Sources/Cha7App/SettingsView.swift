@@ -493,8 +493,7 @@ struct SettingsView: View {
                     model.setAutoDownload(choice)
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: model.autoDownload == choice ? "largecircle.fill.circle" : "circle")
-                            .font(.system(size: 16))
+                        FaRadio(on: model.autoDownload == choice, size: 16)
                             .foregroundStyle(model.autoDownload == choice ? Cha7Palette.accent : Cha7Palette.muted)
                         Text(choice.label)
                             .font(Cha7Type.body)
@@ -522,8 +521,7 @@ struct SettingsView: View {
                     model.setDefaultTimer(choice.ttl)
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: model.defaultTimer == choice.ttl ? "largecircle.fill.circle" : "circle")
-                            .font(.system(size: 16))
+                        FaRadio(on: model.defaultTimer == choice.ttl, size: 16)
                             .foregroundStyle(model.defaultTimer == choice.ttl ? Cha7Palette.accent : Cha7Palette.muted)
                         Text(choice.label)
                             .font(Cha7Type.body)
@@ -685,7 +683,7 @@ struct SettingsView: View {
                 .foregroundStyle(Cha7Palette.muted)
             ForEach(lockAfterChoices, id: \.ms) { choice in
                 HStack(spacing: 8) {
-                    Image(systemName: "circle")
+                    FaRadio(on: rec.after == choice.ms, size: 16)
                         .foregroundStyle(rec.after == choice.ms ? Cha7Palette.accent : Cha7Palette.muted)
                     Button {
                         setAutoLock(choice.ms)
@@ -1118,7 +1116,7 @@ struct SettingsToolbarButton: View {
         Button {
             if !model.locked { account.shown = true }
         } label: {
-            Image(systemName: "gearshape")
+            FaIcon("gear", size: 16)
         }
         .help("Settings… (⌘,)")
     }

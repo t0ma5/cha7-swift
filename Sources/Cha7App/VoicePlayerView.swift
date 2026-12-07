@@ -45,8 +45,7 @@ struct VoicePlayerView: View {
         Button {
             if playing { pause() } else { play() }
         } label: {
-            Image(systemName: playing ? "pause.fill" : "play.fill")
-                .font(.custom(Cha7Font.family, size: 13))
+            FaIcon(playing ? "pause" : "play", size: 13)
                 .foregroundStyle(Cha7Palette.accentInk)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Cha7Palette.accent))

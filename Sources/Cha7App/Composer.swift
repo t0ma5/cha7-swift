@@ -318,8 +318,7 @@ struct ComposerView: View {
                     .font(Cha7Type.smallMedium)
                     .foregroundStyle(Cha7Palette.muted)
             } else {
-                Image(systemName: "paperclip")
-                    .font(.custom(Cha7Font.family, size: 16.8))
+                FaIcon("attach", size: 16.8)
                     .foregroundStyle(Cha7Palette.text)
             }
         }
@@ -342,8 +341,7 @@ struct ComposerView: View {
         Button {
             Task { await voice.start(peer: peer) }
         } label: {
-            Image(systemName: "mic.fill")
-                .font(.custom(Cha7Font.family, size: 16.8))
+            FaIcon("mic", size: 16.8)
                 .foregroundStyle(Cha7Palette.text)
         }
         .buttonStyle(.plain)
@@ -370,8 +368,7 @@ struct ComposerView: View {
             Button {
                 voice.finish(peer: peer)
             } label: {
-                Image(systemName: "stop.fill")
-                    .font(.custom(Cha7Font.family, size: 15))
+                FaIcon("stop", size: 15)
                     .foregroundStyle(Cha7Palette.accentInk)
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(Cha7Palette.accent))
@@ -384,8 +381,7 @@ struct ComposerView: View {
             Button {
                 voice.cancel()
             } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.custom(Cha7Font.family, size: 18))
+                FaIcon("close", size: 18)
                     .foregroundStyle(Cha7Palette.muted)
             }
             .buttonStyle(.plain)
@@ -494,8 +490,7 @@ struct ComposerView: View {
             }
         } label: {
             ZStack(alignment: .bottomTrailing) {
-                Image(systemName: model.draft.onceArmed ? "eye.fill" : "eye")
-                    .font(.custom(Cha7Font.family, size: 18))
+                FaIcon("eye", size: 18)
                     .foregroundStyle(model.draft.onceArmed ? Cha7Palette.accentInk : Cha7Palette.muted)
                     .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
                     .background(Circle().fill(model.draft.onceArmed ? Cha7Palette.accent : .clear))
@@ -552,7 +547,11 @@ struct ComposerView: View {
                 captionField()
                 if attachment.media?.kind == .image {
                     Button { editPending() } label: {
-                        Label("Edit", systemImage: "crop")
+                        Label {
+                            Text("Edit")
+                        } icon: {
+                            FaIcon("crop", size: 13.6)
+                        }
                             .font(Cha7Type.smallMedium)
                             .foregroundStyle(Cha7Palette.accent)
                     }
@@ -560,8 +559,7 @@ struct ComposerView: View {
                     .help("Edit the photo")
                 }
                 Button(action: cancelPending) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.custom(Cha7Font.family, size: 18))
+                    FaIcon("close", size: 18)
                         .foregroundStyle(Cha7Palette.muted)
                 }
                 .buttonStyle(.plain)
@@ -569,8 +567,7 @@ struct ComposerView: View {
                 .contentShape(Circle())
                 .help("Cancel")
                 Button(action: sendPending) {
-                    Image(systemName: "paperplane.fill")
-                        .font(.custom(Cha7Font.family, size: 18))
+                    FaIcon("send", size: 18)
                         .foregroundStyle(Cha7Palette.accentInk)
                 }
                 .buttonStyle(.plain)
@@ -757,8 +754,7 @@ struct ComposerView: View {
             HStack(spacing: Cha7Metrics.gap) {
                 captionField()
                 Button(action: cancelPending) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.custom(Cha7Font.family, size: 18))
+                    FaIcon("close", size: 18)
                         .foregroundStyle(Cha7Palette.muted)
                 }
                 .buttonStyle(.plain)
@@ -766,8 +762,7 @@ struct ComposerView: View {
                 .contentShape(Circle())
                 .help("Cancel")
                 Button(action: sendPending) {
-                    Image(systemName: "paperplane.fill")
-                        .font(.custom(Cha7Font.family, size: 18))
+                    FaIcon("send", size: 18)
                         .foregroundStyle(Cha7Palette.accentInk)
                 }
                 .buttonStyle(.plain)
@@ -829,8 +824,7 @@ struct ComposerView: View {
                 .frame(width: 64, height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius))
         } else {
-            Image(systemName: pendingIcon)
-                .font(.custom(Cha7Font.family, size: 24))
+            FaIcon(pendingIcon, size: 24)
                 .foregroundStyle(Cha7Palette.muted)
                 .frame(width: 64, height: 64)
         }
@@ -855,11 +849,11 @@ struct ComposerView: View {
     /// The icon of the pending file, as the web's `Icon` would draw it.
     private var pendingIcon: String {
         switch attachment.media?.kind {
-        case .image: return "photo"
-        case .audio: return "music.note"
+        case .image: return "image"
+        case .audio: return "music"
         case .video: return "video"
-        case .file: return "doc"
-        case nil: return "doc"
+        case .file: return "file"
+        case nil: return "file"
         }
     }
 
@@ -901,8 +895,7 @@ struct ComposerView: View {
     /// client's button stays live through a slow send for the same reason).
     private var sendButton: some View {
         Button(action: sendNow) {
-            Image(systemName: words.icon)
-                .font(.custom(Cha7Font.family, size: 18))
+            FaIcon(words.icon, size: 18)
                 .foregroundStyle(Cha7Palette.accentInk)
         }
         .buttonStyle(.plain)
@@ -924,19 +917,30 @@ struct ComposerView: View {
         if waiting.isEmpty {
             EmptyView()
         } else if !model.online {
-            Label("Offline · \(waiting.count) waiting to send", systemImage: "exclamationmark.triangle")
+            Label {
+                Text("Offline · \(waiting.count) waiting to send")
+            } icon: {
+                FaIcon("warn", size: 12.8)
+            }
                 .font(Cha7Type.note)
                 .foregroundStyle(Cha7Palette.muted)
         } else if waiting.contains(where: { $0.status == .sending }) {
-            Label("Sending…", systemImage: "clock")
+            Label {
+                Text("Sending…")
+            } icon: {
+                FaIcon("clock", size: 12.8)
+            }
                 .font(Cha7Type.note)
                 .foregroundStyle(Cha7Palette.muted)
         } else {
             Button {
                 Task { await model.resendFailed(peer: peer) }
             } label: {
-                Label(waiting.count == 1 ? "Not sent · retry" : "\(waiting.count) not sent · retry",
-                      systemImage: "exclamationmark.triangle")
+                Label {
+                    Text(waiting.count == 1 ? "Not sent · retry" : "\(waiting.count) not sent · retry")
+                } icon: {
+                    FaIcon("warn", size: 13.6)
+                }
                     .font(Cha7Type.smallMedium)
                     .foregroundStyle(Cha7Palette.accent)
             }
@@ -984,7 +988,7 @@ struct ComposerView: View {
         // The web's edit button is a plain check; a Mac expects the same round
         // button it already has, so the check comes in the same circle.
         return Words(placeholder: said, send: editing ? "Save edit" : "Send",
-                     icon: editing ? "checkmark" : "paperplane.fill",
+                     icon: editing ? "check" : "send",
                      blocked: blocked, editing: editing)
     }
 
@@ -1155,7 +1159,11 @@ struct RetryButton: View {
             Button {
                 Task { await model.retry(message: message) }
             } label: {
-                Label("Not sent · retry", systemImage: "exclamationmark.triangle")
+                Label {
+                    Text("Not sent · retry")
+                } icon: {
+                    FaIcon("warn", size: 12.8)
+                }
                     .font(Cha7Type.note)
                     .foregroundStyle(Cha7Palette.danger)
             }

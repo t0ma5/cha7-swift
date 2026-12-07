@@ -117,7 +117,11 @@ struct MediaView: View {
                     // tapped (the web's `class:blur` and its "Tap to view").
                     .blur(radius: blurred ? 18 : 0)
                 if blurred {
-                    Label("Tap to view", systemImage: "photo")
+                    Label {
+                        Text("Tap to view")
+                    } icon: {
+                        FaIcon("image", size: 12.8)
+                    }
                         .font(Cha7Type.note)
                         .foregroundStyle(Cha7Palette.text)
                         .shadow(radius: 2)
@@ -197,7 +201,11 @@ struct MediaView: View {
                         .blur(radius: blurred ? 18 : 0)
                 }
                 if blurred {
-                    Label("Tap to view", systemImage: "photo")
+                    Label {
+                        Text("Tap to view")
+                    } icon: {
+                        FaIcon("image", size: 13.6)
+                    }
                         .font(Cha7Type.tileState)
                         .foregroundStyle(Cha7Palette.text)
                         .shadow(radius: 2)
@@ -275,8 +283,7 @@ struct MediaView: View {
                     Button {
                         toggleVideoPlay()
                     } label: {
-                        Image(systemName: videoPlaying ? "pause.fill" : "play.fill")
-                            .font(Cha7Type.button)
+                        FaIcon(videoPlaying ? "pause" : "play", size: 14.7)
                     }
                     .buttonStyle(.plain)
                     .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
@@ -313,8 +320,7 @@ struct MediaView: View {
                     Circle()
                         .fill(Cha7Palette.bg.opacity(0.6))
                         .frame(width: 48, height: 48)
-                        .overlay(Image(systemName: "play.fill")
-                            .font(.custom(Cha7Font.family, size: 20))
+                        .overlay(FaIcon("play", size: 20)
                             .foregroundStyle(Cha7Palette.text))
                 }
                 VStack {
@@ -369,8 +375,7 @@ struct MediaView: View {
             Button {
                 toggleAudio(media)
             } label: {
-                Image(systemName: playing ? "pause.fill" : "play.fill")
-                    .font(Cha7Type.button)
+                FaIcon(playing ? "pause" : "play", size: 14.7)
                     .frame(width: 34, height: 34)
                     .background(Cha7Palette.accent)
                     .foregroundStyle(Cha7Palette.accentInk)
@@ -434,8 +439,7 @@ struct MediaView: View {
 
     @ViewBuilder private func audioWaitingRow(_ media: MediaMeta) -> some View {
         HStack(alignment: .top, spacing: Cha7Metrics.gap) {
-            Image(systemName: "music.note")
-                .font(Cha7Type.body)
+            FaIcon("music", size: 16)
                 .foregroundStyle(Cha7Palette.muted)
                 .frame(width: 22, alignment: .center)
             VStack(alignment: .leading, spacing: 1) {
@@ -471,8 +475,7 @@ struct MediaView: View {
     @ViewBuilder private func file(_ media: MediaMeta) -> some View {
         HStack(alignment: .top, spacing: 10) {
             // The web's `.ficon`: 34 px, the raised grey, the brand green.
-            Image(systemName: "doc")
-                .font(Cha7Type.body)
+            FaIcon("file", size: 16)
                 .foregroundStyle(Cha7Palette.accent)
                 .frame(width: 34, height: 34)
                 .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
