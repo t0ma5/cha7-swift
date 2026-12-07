@@ -88,7 +88,7 @@ extension AppModel {
     /// A file the person picked, ready to be sent: what it is, the facts that
     /// travel with it, and the reference the wire needs.
     struct PreparedMedia: Sendable {
-        /// Image, audio or file — the web's three kinds.
+        /// Image, audio, video or file — the web's four kinds.
         var kind: MediaKind
         /// One of the protocol's mimes.
         var mime: String
@@ -160,15 +160,42 @@ enum MediaPrepare {
                                            bytes: ready.bytes)
         }
 
-        // An audio file: its length, and the mime the protocol carries.
+        // A video: re-encoded here, always (the web's `lib/transcode.ts`):
+        // smaller, and where and when it was filmed is gone. One that can't
+        // be is never sent as a video: it goes as a plain file below, as in
+        // the web.
+        if type?.conforms(to: .movie) == true
+            || VideoPlan.looksLikeVideo(type: type?.preferredMIMEType ?? "",
+                                        name: url.lastPathComponent) {
+            if case .success(let video) = await MediaConvert.video(from: url, maxBytes: maxBytes) {
+                return AppModel.PreparedMedia(kind: .video, mime: "video/mp4", name: nil,
+                                               w: Double(video.w), h: Double(video.h),
+                                               dur: video.dur, thumb: video.thumb,
+                                               blob: try MediaFile.newRef(size: video.bytes.count),
+                                               bytes: video.bytes)
+            }
+        }
+
+        // An audio file: re-encoded too, so that its tags (artist, album,
+        // cover art, comments) do not travel. When it can not be re-encoded,
+        // the original goes without its ID3 (the web's `stripId3`).
         if type?.conforms(to: .audio) == true {
             let mime = audioMime(for: type)
             guard Cha7Protocol.audioMimes.contains(mime) else { throw MediaSendError.notAudio }
-            return AppModel.PreparedMedia(kind: .audio, mime: mime, name: nil,
+            if let small = await MediaConvert.audio(from: url), small.bytes.count <= maxBytes {
+                return AppModel.PreparedMedia(kind: .audio, mime: small.mime, name: "Audio",
+                                               w: nil, h: nil, dur: small.dur,
+                                               thumb: nil,
+                                               blob: try MediaFile.newRef(size: small.bytes.count),
+                                               bytes: small.bytes)
+            }
+            // The original, without its tags.
+            let plain = Id3.strip(bytes, mime: mime)
+            return AppModel.PreparedMedia(kind: .audio, mime: mime, name: "Audio",
                                            w: nil, h: nil, dur: await audioDuration(url: url),
                                            thumb: nil,
-                                           blob: try MediaFile.newRef(size: bytes.count),
-                                           bytes: bytes)
+                                           blob: try MediaFile.newRef(size: plain.count),
+                                           bytes: plain)
         }
 
         // Anything else: only a cleaned name and the bytes, typed so that no

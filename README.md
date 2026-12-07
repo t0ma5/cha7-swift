@@ -89,6 +89,10 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7App/AddContactView.swift` | Adding a contact from a pasted link: the same field and the same words as the web client's `AddContact.svelte`. |
 | `Sources/Cha7App/AppModel+AutoBackup.swift` | The automatic backup of the app: the settings, the key in the system's Keychain, and the run that writes the file into the folder and prunes the old ones. |
 | `Sources/Cha7App/AutoBackupView.swift` | Its rows in the settings: the folder, how often, when the last one ran, "Back up now" and "Stop". |
+| `Sources/Cha7Core/VideoPlan.swift` | How a video is re-encoded so that it fits the size limit: the tiers of the picture, the bitrate, the frames a second and the words of the "too long" line. The port of the web's `lib/videoplan.ts`. |
+| `Sources/Cha7Core/Id3.swift` | The tags of an mp3 (the artist, the album, the cover art, the comments): the ID3v2 block at the start and the ID3v1 block at the end go. The port of the web's `stripId3`. |
+| `Sources/Cha7App/MediaConvert.swift` | The re-encoding of the files that go out, with AVFoundation: the reader reads the file and the writer writes a new one with only the picture and the sound, so the metadata of the original does not travel. |
+| `Sources/Cha7App/Solo.swift` | One sound at a time: the list of the players that are on screen, and the one that starts stops the others (the web's `lib/solo.ts`). |
 | `Sources/Cha7App/Pasteboard.swift` | The paste of the composer: it listens to the one method where every paste of the system ends (`NSTextView.paste:`), and only while the composer has the focus. The words of the web's `onPaste`: a file or a picture on the clipboard goes out as an attachment, and the text copied from a page goes in as Markdown. |
 | `Sources/Cha7App/AppModel+Media.swift` | The files, both ways: the download (the chunks come down, are opened and written) and the upload (the file is read, its facts are taken, it is sealed and put to the recipient's inbox, and the message that announces it goes out AFTER). The preparation of a file — what it is, its size, its preview — is off the main thread, because a forty-megapixel picture is a second of work. |
 | `Sources/Cha7App/AppModel+Clock.swift` | The app's half of the clock: the correction remembered from last time (the kv row "clockOffset"), the row saved again when it changes, and the notice that tells the person that their clock is off (the web's own words). |
@@ -145,6 +149,14 @@ cd macos && swiftc -o .build-c/autobackup-parity Sources/Cha7Core/AutoBackup.swi
 # the parity of the swipe: the web's own swipe.ts, in node, against this port
 cd macos && swiftc -o .build-c/swipe-parity Sources/Cha7Core/Swipe.swift \
   scripts/swipe-parity/main.swift && .build-c/swipe-parity
+
+# the parity of the plan of a video: the web's own videoplan.ts, in node
+cd macos && swiftc -o .build-c/videoplan-parity Sources/Cha7Core/VideoPlan.swift \
+  scripts/videoplan-parity/main.swift && .build-c/videoplan-parity
+
+# the parity of the tags of an mp3: the web's own stripId3, in node
+cd macos && swiftc -o .build-c/id3-parity Sources/Cha7Core/Id3.swift \
+  scripts/id3-parity/main.swift && .build-c/id3-parity
 
 # the paste of the app, with the app's own code, over real text views
 cd macos && swiftc -swift-version 6 -o .build-c/paste-field \
@@ -651,6 +663,8 @@ The full list, item by item, with the size of each one, is
 |---|---|---|
 | Profile photo | `components/Avatar.svelte`, `shared/src/avatar.ts` | done: the encoder, the sending to every accepted contact, the photo in Settings (`AvatarEncoder.swift`, `AppModel+Avatar.swift`) |
 | Voice notes | `lib/recorder.ts`, `lib/voicerec.svelte.ts` | done: the recorder, the wave of 48 bars (`Cha7Wave.swift`), the player and the draft (`VoiceRecorder.swift`, `VoicePlayerView.swift`) |
+| One sound at a time | `lib/solo.ts` | done: a voice note, an audio file, a video or the media of a view-once that starts playing stops every other one that is playing (`Solo.swift`) |
+| The tags of the attached files | `lib/transcode.ts`, `lib/transcode-video.ts` | done: a video goes as a video (H.264 + AAC in an MP4, at most 720p and 30 frames a second) and an audio as an audio (AAC in an m4a), both re-encoded, so the tags and the metadata of the original stay here (`VideoPlan.swift`, `MediaConvert.swift`, `Id3.swift`) |
 | Disappearing messages | `lib/expire.ts` | done: the four choices per chat, the default for new chats, the sweep (`Expire.swift`, `AppModel+Timer.swift`) |
 | Export a chat | `lib/export.ts` | done: `.txt` and `.json` (`ChatExport.swift`, `AppModel+Export.swift`) |
 | The account’s devices | `components/Devices.svelte` | done: the list, the “forget”, the link with its code and QR (`AppModel+Devices.swift`, `DevicesView.swift`) |

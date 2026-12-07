@@ -204,18 +204,36 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     frozen in `AutoBackupVectors.json`. And the file itself: the app's own
     test seals a file with the key and opens it again with the passphrase.
 
-- [ ] **One sound at a time.** — NOT DONE.
+- [x] **One sound at a time.** — DONE.
   - Web: `lib/solo.ts`: a voice note, an audio file or a video that starts
     playing pauses any other one that is playing.
-  - Native: every player is its own, so two notes can sound at once.
+  - Native: `Cha7App/Solo.swift` is the list of the players that are on
+    screen: a voice note, an audio file, a video and the media of a
+    view-once are in it, and the one that starts stops the others. The sound
+    of a call and the camera of the QR reader are not in it, as in the web
+    (only the elements marked `data-solo` take part there).
 
-- [ ] **The tags of the attached files.** — NOT DONE.
+- [x] **The tags of the attached files.** — DONE.
   - Web: `lib/transcode.ts` and `lib/transcode-video.ts`: every attached
     audio file and every clip is re-encoded before it is sealed, which drops
     the tags (artist, album, cover, comments) and the metadata (where and
     when it was filmed, the camera).
-  - Native: the photos are re-encoded (the GPS of a phone photo goes), but
-    an audio file or a video goes as it is, with its tags.
+  - Native: `Cha7Core/VideoPlan.swift` (the rules of the web's
+    `lib/videoplan.ts`: the size on screen, the bitrate and the frames a
+    second) and `Cha7App/MediaConvert.swift` (the re-encoding itself, with
+    AVFoundation: the reader reads the file and the writer writes a new one
+    with only the picture and the sound, so nothing else travels). A video
+    goes out as a video (H.264 + AAC in an MP4, at most 720p and 30 frames a
+    second) and an audio as an audio (AAC in an m4a, without its tags).
+  - The audio that can not be re-encoded goes without its ID3
+    (`Cha7Core/Id3.swift`, the port of the web's `stripId3`).
+  - Checked: `scripts/videoplan-parity` runs the web's own `videoplan.ts`
+    inside node and compares it with this port, case by case, over 4768
+    cases frozen in `VideoPlanVectors.json`; `scripts/id3-parity` does the
+    same with the web's `stripId3`, over 340 cases frozen in
+    `Id3Vectors.json`. And the files themselves: the app's own test makes a
+    video and an audio with a title and an artist in them, and checks that
+    the ones that go out have no metadata at all.
 
 - [ ] **The icons.** — NOT THE SAME, ON PURPOSE.
   - Web: `lib/fa.ts`, a generated subset of Font Awesome (the paths are
