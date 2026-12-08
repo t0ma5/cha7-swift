@@ -449,7 +449,6 @@ public enum Payload: Sendable, Equatable {
             }
         }
     }
-
     /// A device of mine that holds the account key but not the chain asks the
     /// others for it: `ask` carries a one-time X25519 key, `give` the chain.
     public enum KeysPayload: Sendable, Equatable {
@@ -849,5 +848,29 @@ public struct PayloadDecoding: Sendable, Equatable {
     init(unknownType: Bool) {
         self.payload = nil
         self.unknownType = unknownType
+    }
+}
+
+// MARK: - The pieces of a signalling payload
+
+extension Payload.P2pPayload {
+    /// The session this payload names: it tells which call (or which P2P
+    /// chat) it is about.
+    public var sid: String {
+        switch self {
+        case .offer(let s, _), .answer(let s, _), .call(let s, _), .callAnswer(let s, _),
+             .decline(let s), .end(let s), .taken(let s):
+            return s
+        }
+    }
+
+    /// The SDP it carries, when it carries one (the four kinds with media).
+    public var sdp: String? {
+        switch self {
+        case .offer(_, let d), .answer(_, let d), .call(_, let d), .callAnswer(_, let d):
+            return d
+        default:
+            return nil
+        }
     }
 }

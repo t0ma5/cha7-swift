@@ -469,6 +469,19 @@ struct ChatListView: View {
     /// exists, and a chat with nothing in it says so.
     private func preview(of chat: Contact) -> String {
         if chat.status == .blocked { return "Blocked" }
+        // A call that is on with this person (the web's row): "Is calling"
+        // while it rings, "Call" once it is going on.
+        if let call = model.calls.call, call.peer == chat.pub {
+            return call.state == .ringing ? "Is calling" : "Call"
+        }
+        // And the call of a group.
+        if let call = model.groupCalls.call, call.group == chat.pub {
+            return call.state == .ringing ? "Group call is ringing" : "Group call"
+        }
+        // The last call with this person was missed.
+        if model.calls.notes[chat.pub]?.kind == .missed {
+            return "Missed call"
+        }
         // A group that waits for my answer says who added me (the web's row).
         if let group = chat.group, let invite = group.invite {
             let who = model.memberName(invite.by, in: group)

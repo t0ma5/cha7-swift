@@ -21,6 +21,13 @@ let package = Package(
     products: [
         .library(name: "Cha7Core", targets: ["Cha7Core"])
     ],
+    // The calls need WebRTC, and macOS does not have it: the browser's own
+    // implementation is the one to use, and Google publishes it for macOS
+    // (the xcframework, 46 MB). This is the one dependency of this package,
+    // and it is in the app's target only: the core stays free of it.
+    dependencies: [
+        .package(url: "https://github.com/stasel/WebRTC.git", branch: "latest")
+    ],
     targets: [
         // The system SQLite (Apple's, from the SDK): the storage layer's only
         // dependency, and it costs nothing to ship. SwiftPM wants a
@@ -29,7 +36,13 @@ let package = Package(
         .target(name: "Cha7Core", dependencies: ["CSQLite"]),
         // The app itself: SwiftUI, and nothing else. The window is the only
         // part of the port that is not a library.
-        .executableTarget(name: "Cha7App", dependencies: ["Cha7Core"],
+        //
+        // The calls bring WebRTC in: the peer connections, the camera and the
+        // microphone (see Sources/Cha7App/RTC.swift). The framework travels
+        // inside the app (make-app.sh copies and signs it), so the app works
+        // the same as it does without it.
+        .executableTarget(name: "Cha7App", dependencies: ["Cha7Core",
+                                                          .product(name: "WebRTC", package: "WebRTC")],
                           exclude: ["WEB-UI-SPEC.md"],
                           // The web client's own font (Inter, SIL OFL 1.1 — the
                           // licence travels with it in Resources/).

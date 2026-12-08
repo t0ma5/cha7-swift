@@ -17,8 +17,23 @@ swift build -c release
 APP="build/cha7.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$(swift build -c release --show-bin-path)/Cha7App" "$APP/Contents/MacOS/cha7"
+BIN="$(swift build -c release --show-bin-path)"
+cp "$BIN/Cha7App" "$APP/Contents/MacOS/cha7"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+
+# The calls need WebRTC, and macOS has none of its own: the framework the
+# browser's is built from travels inside the app, in Contents/Frameworks,
+# and the binary looks for it there.
+mkdir -p "$APP/Contents/Frameworks"
+if [ -d "$BIN/WebRTC.framework" ]; then
+  rm -rf "$APP/Contents/Frameworks/WebRTC.framework"
+  cp -R "$BIN/WebRTC.framework" "$APP/Contents/Frameworks/"
+else
+  echo "warning: no WebRTC.framework in $BIN: the app will not start without it" >&2
+  exit 1
+fi
+# The path the framework is looked for in: next to the binary's folder.
+install_name_tool -add_rpath "@executable_path/Frameworks" "$APP/Contents/MacOS/cha7" 2>/dev/null || true
 
 # The resources SwiftPM builds for the app (the web client's own font and its
 # licence) travel in a bundle next to the binary: the app looks for it inside
@@ -89,6 +104,17 @@ if [ -f "$PROFILE" ] && [ -f "$ENTITLEMENTS" ]; then
 fi
 
 if command -v codesign >/dev/null 2>&1; then
+  # The framework is signed first: the app's signature covers it, and the
+  # system refuses a bundle whose framework is not signed.
+  if [ -n "$SIGN_IDENTITY" ]; then
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none \
+      "$APP/Contents/Frameworks/WebRTC.framework" >/dev/null 2>&1 \
+      || echo "warning: the WebRTC framework could not be signed" >&2
+  else
+    codesign --force --sign - --timestamp=none \
+      "$APP/Contents/Frameworks/WebRTC.framework" >/dev/null 2>&1 \
+      || echo "warning: the WebRTC framework could not be signed" >&2
+  fi
   if [ -n "$SIGN_IDENTITY" ]; then
     if [ "$USE_GROUP" = "1" ]; then
       codesign --force --sign "$SIGN_IDENTITY" --timestamp=none \

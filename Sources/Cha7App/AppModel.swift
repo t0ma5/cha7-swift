@@ -71,7 +71,14 @@ final class AppModel: ObservableObject {
     /// The message the log has to scroll to (a quote, a search hit).
     @Published var scrollToMessageId: String?
     /// This device's key: the inbox id, and what a contact link carries.
-    @Published var myPub: String = ""
+    @Published var myPub: String = "" {
+        didSet {
+            guard myPub != oldValue else { return }
+            // The calls need it: it decides who wins when both call at once.
+            calls.myPub = myPub
+            groupCalls.myPub = myPub
+        }
+    }
     /// Whether the window is in the background (the web's `document.hidden`).
     @Published var inBackground: Bool = false
     /// Whether the app has to ask for an account before it can do anything: a
@@ -212,6 +219,48 @@ final class AppModel: ObservableObject {
     @Published var searchScanning: Bool = false
     /// How many hits the whole stored history holds (the counter's total).
     @Published var searchTotal: Int = 0
+
+    // ---------- the calls (see AppModel+Calls.swift) ----------
+
+    /// The calls of this device: one at a time.
+    ///
+    /// It is made when it is first asked for: it needs the account's key and
+    /// the way to send a signal, and both are known later.
+    lazy var calls = Calls(myPub: myPub,
+                           signal: { [weak self] peer, payload in
+                               await self?.sendSignal(peer, payload)
+                           },
+                           relays: { [weak self] fresh in
+                               AppModel.iceServers(await self?.turnRelays(fresh: fresh) ?? [])
+                           },
+                           relayOnly: { [weak self] in self?.relayOnly ?? false },
+                           relayFull: { [weak self] in self?.relayAllowanceGone ?? false },
+                           busy: { false })
+
+    /// The calls of a group: one at a time, like the 1:1 ones.
+    lazy var groupCalls = GroupCalls(myPub: myPub,
+                                     signal: { [weak self] peer, payload, push in
+                                         await self?.sendGroupSignal(peer, payload, push: push)
+                                     },
+                                     relays: { [weak self] fresh in
+                                         AppModel.iceServers(await self?.turnRelays(fresh: fresh) ?? [])
+                                     },
+                                     relayOnly: { [weak self] in self?.relayOnly ?? false },
+                                     members: { [weak self] gid in
+                                         self?.groupMembers(gid) ?? []
+                                     })
+
+    /// "Relay only": every call goes through the relay, so the contact never
+    /// sees this machine's IP address (the web's `p2p.relayOnly`).
+    @Published var relayOnly: Bool = false {
+        didSet {
+            guard relayOnly != oldValue, !loadingSettings else { return }
+            Task { await saveSetting("relayOnly", .bool(relayOnly)) }
+        }
+    }
+    /// The server's free relay allowance for the month is used up: no video
+    /// over a relayed path.
+    @Published var relayAllowanceGone: Bool = false
 
     // ---------- what the app owns ----------
 
@@ -713,7 +762,15 @@ final class AppModel: ObservableObject {
                 Task { await tellMembers(pubs) }
             case .groupTimer(let gid, let who):
                 Task { await tellGroupTimer(gid: gid, who: who) }
-            case .frame, .share, .syncContact, .p2p:
+            case .p2p(let from, let payload, let age, let late):
+                // A call (or the end of one) came in: the calls' own rules
+                // decide what it means (the web's `calls.onSignal`).
+                calls.onSignal(from: from, payload: payload, age: age, late: late)
+            case .groupCall(let from, let group, let payload, let age, let late):
+                // The signalling of a call in a group (the web's
+                // `groupcall.onSignal`).
+                groupCalls.onSignal(from: from, group: group, payload: payload, age: age, late: late)
+            case .frame, .share, .syncContact:
                 break
             }
         }

@@ -436,6 +436,11 @@ struct SettingsView: View {
             row("Hide message previews in the chat list") {
                 Cha7Switch(isOn: $model.hidePreviews)
             }
+            row("Relay only (hide my IP address)") {
+                Cha7Switch(isOn: $model.relayOnly)
+            }
+            notes("On: every call goes through a relay (TURN), so contacts never see your IP address. A direct call is quicker and the relay is metered by the gigabyte. Kept on this device.",
+                  nil)
             row("Hide cha7 in the app switcher") {
                 Cha7Switch(isOn: Binding(
                     get: { SwitcherState.shared.hideInSwitcher },

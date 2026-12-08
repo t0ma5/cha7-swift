@@ -90,6 +90,11 @@ public enum BatchEffect: Sendable {
     /// took it, ms. `late`: too old to act on, passed on only so a call that
     /// rang while this device was away shows as missed.
     case p2p(from: String, payload: Payload.P2pPayload, age: Double, late: Bool)
+    /// A voice call in a group: the signalling of one of the connections of
+    /// its mesh. `age`: how long ago the server took it, ms. `late`: too old
+    /// to act on, passed on only so a call that rang while this device was
+    /// away shows as missed.
+    case groupCall(from: String, group: String, payload: Payload.GroupCallPayload, age: Double, late: Bool)
 }
 
 /// What became of a batch: the answer per message, and what is left to do.
@@ -301,10 +306,26 @@ public final class BatchPlanner {
             try chatState(peer: p.g ?? item.from, set: [("pinMsg", p.id.map { .string($0) } ?? .null),
                                                         ("pinMsgAt", .number(Double(p.at)))])
             return false
-        case .groupCall:
+        case .groupCall(let p):
             // A voice call in a group chat: signalling, not a message (no row,
-            // no receipt, no pop-up). The group port is not here yet, so it is
-            // acknowledged and dropped.
+            // no receipt, no pop-up).
+            //
+            // The ring has the same limit as a 1:1 call: it rings until it is
+            // CALL_RING_MS old, also on an app that was closed and is opened
+            // from the "Incoming call" push. The rest of the signalling (the
+            // join, the offers, the end) is only fresh: a late one is of no
+            // use to anybody.
+            let ttl = p.kind == .ring ? Cha7Protocol.callRingMs - Cha7Protocol.callMinRingMs : Cha7Protocol.p2pSignalTtlMs
+            let age = max(0, ctx.now - item.at)
+            let fresh = age <= ttl && ctx.now - item.ts <= ttl + Cha7Protocol.authSkewMs
+            let late = !fresh && p.kind == .ring
+            // Only the members of a group of mine: the payload says who it is
+            // for, and a group I am not in is none of my business.
+            let group = try contact(p.g)
+            let members = group?.group?.members ?? []
+            if (fresh || late), item.from != ctx.me, group?.group != nil, members.contains(item.from) {
+                effects.append(.groupCall(from: item.from, group: p.g, payload: p, age: age, late: late))
+            }
             return false
         case .avatar(let p):
             // A profile photo: never a message (no row, no receipt, no

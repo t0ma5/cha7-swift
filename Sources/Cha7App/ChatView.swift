@@ -120,7 +120,7 @@ struct ChatView: View {
         // the name with the tick of a contact whose safety number I compared,
         // and the sub-line under it (the web's header, ChatView.svelte:2650).
         .navigationTitle(title)
-        .toolbar { headerTitle; selectionTools; dateTools; timerTools; galleryTools; importTools }
+        .toolbar { headerTitle; selectionTools; dateTools; timerTools; galleryTools; callTools; importTools }
         .onAppear {
             // A quote picked in another chat belongs to that chat.
             model.draft.clear()
@@ -294,6 +294,36 @@ struct ChatView: View {
             .accessibilityLabel("Import a chat history")
         }
     }
+    /// The call button (the web's "P2P Call"): only for a contact of
+    /// mine, never for a group nor for my own devices.
+    @ToolbarContentBuilder
+    private var callTools: some ToolbarContent {
+        if let contact, contact.status == .accepted, contact.group == nil, peer != model.myPub {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await model.call(peer) }
+                } label: {
+                    FaIcon("phone", size: 16)
+                }
+                .help("Call")
+                .accessibilityLabel("Call")
+            }
+        } else if let contact, contact.group != nil, contact.group?.invite == nil, peer != model.myPub {
+            // A group: the call goes to the members of it (the web's group
+            // call, up to four people).
+            let live = model.groupCalls.isLive(peer)
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await model.groupCalls.start(group: peer, title: contact.displayName) }
+                } label: {
+                    FaIcon("phone", size: 16)
+                }
+                .help(live ? "Join the call" : "Call the group")
+                .accessibilityLabel(live ? "Join the call" : "Call the group")
+            }
+        }
+    }
+
     @ToolbarContentBuilder
     private var galleryTools: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {

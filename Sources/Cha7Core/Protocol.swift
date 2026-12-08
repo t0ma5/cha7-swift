@@ -197,6 +197,8 @@ public enum Cha7Protocol {
     /// Below this much ringing time left, an offer is not worth ringing for: a
     /// missed call.
     public static let callMinRingMs: Double = 3_000
+    /// How many people a group's call holds: the web's own limit.
+    public static let groupCallMax: Int = 4
     /// The caller waits this much longer than the ringing: an answer tapped at
     /// the last second still has to gather and arrive.
     public static let callAnswerGraceMs: Double = 15_000

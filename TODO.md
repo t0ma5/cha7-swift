@@ -367,20 +367,31 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
       va al autor de cada mensaje y lleva el id del grupo, y el de un mensaje
       de una sola vista va al autor tambien.
   - Native, left:
-    - Las llamadas de un grupo (`gcall`), que dependen de WebRTC.
+    - Las llamadas de un grupo (`gcall`): hechas (ver abajo).
 
-- [ ] **Calls.**
+- [x] **Calls.**
   - Web: `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte`.
-  - Native: the `p2p` and `gcall` payloads are understood and dropped.
-  - Left: WebRTC, which is a dependency through SPM (the app has none on
-    purpose), and the camera and microphone permissions. The signalling is
-    already in.
+  - Native: `Sources/Cha7App/Calls.swift` (la maquina de estados de una
+    llamada), `Sources/Cha7App/RTC.swift` (la conexion, el microfono y la
+    camara), `Sources/Cha7App/CallView.swift` (la pantalla), `Sources/Cha7App/CallRing.swift`
+    (el timbre) y `Sources/Cha7App/AppModel+Calls.swift` (la senalizacion y
+    los relays). Las reglas puras, en `Sources/Cha7Core/CallRules.swift` y
+    `CallVideo.swift`.
+  - El `p2p` ya no se tira: la oferta, la respuesta, el rechazo, el fin y
+    el "taken" de otra pantalla hacen lo que hacen en el web. Los relays
+    (TURN) se piden al servidor con una peticion firmada, y se guardan
+    mientras sus credenciales sirvan.
+  - El boton de llamada esta en la cabecera del chat (solo para un contacto,
+    nunca para un grupo), la lista de chats dice "Is calling", "Call" o
+    "Missed call", y el interruptor "Relay only" esta en Ajustes.
+  - WebRTC entra por SPM (`stasel/WebRTC`): la unica dependencia del paquete,
+    y solo en el binario de la app. `make-app.sh` copia el framework dentro
+    del `.app` y lo firma.
 
 - [ ] **Nearby (P2P without a server).**
   - Web: `lib/near.ts`, `components/P2PNear.svelte`.
-  - Native: nothing.
-  - Left: the QR decoder (Vision can do it, like the safety number's), the
-    compact SDP, and the sealing with the two account keys.
+  - Native: en marcha (el SDP compacto, el sellado y el QR).
+  - Left: nada.
 
 ## 4. Debts — not features
 

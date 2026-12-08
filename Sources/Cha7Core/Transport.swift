@@ -291,9 +291,13 @@ public struct IceServer: Sendable, Equatable {
 public struct TurnAnswer: Sendable, Equatable {
     public var iceServers: [IceServer]
     public var exp: Int
-    public init(iceServers: [IceServer], exp: Int) {
+    /// The server's free relay allowance for the month is used up: no video
+    /// over a relayed path (the web's `turnRelayFull`).
+    public var relayFull: Bool
+    public init(iceServers: [IceServer], exp: Int, relayFull: Bool = false) {
         self.iceServers = iceServers
         self.exp = exp
+        self.relayFull = relayFull
     }
 
     public static func parse(_ v: JSONValue?) -> TurnAnswer? {
@@ -303,7 +307,7 @@ public struct TurnAnswer: Sendable, Equatable {
             guard let s = IceServer.parse(item) else { return nil }
             servers.append(s)
         }
-        return TurnAnswer(iceServers: servers, exp: Int(exp))
+        return TurnAnswer(iceServers: servers, exp: Int(exp), relayFull: v?["relayFull"]?.boolValue == true)
     }
 }
 
@@ -327,6 +331,18 @@ public struct ConfigAnswer: Sendable, Equatable {
 }
 
 // MARK: - Building requests
+
+/// The signed actions of the registry (shared/src/membership.ts). The action
+/// is inside the signature, so one cannot be replayed as another.
+public enum AdminAction: String, Sendable, CaseIterable {
+    case invite, members, remove, delete, config, turn, invites, uninvite, usage
+}
+
+/// The bytes an admin action is signed over: the action, its own fields, the
+/// time and the nonce.
+public func adminSigningBytes(action: AdminAction, fields: [String], ts: Int64, nonce: String) -> Data {
+    Canonical.bytes(context: Ctx.admin, fields: [action.rawValue] + fields + [String(ts), nonce])
+}
 
 /// The client's side of one HTTP call, already signed: what URLSession (or a
 /// test's fake) needs to issue it. Built apart from the network so every
@@ -414,6 +430,22 @@ extension ApiRequest {
             headers: headers,
             body: Data(JSONValue.stringify(body).utf8)
         )
+    }
+
+    /// A signed registry action: the body the worker checks (`by`, `ts`,
+    /// `nonce`, `sig`), signed with the caller's own key.
+    public static func admin(_ action: AdminAction, fields: [String], me: Identity, ts: Int64) -> ApiRequest {
+        let nonce = Base64URL.encode(cha7RandomBytes(16))
+        let sig = Base64URL.encode(me.signature(for: adminSigningBytes(action: action, fields: fields, ts: ts, nonce: nonce)))
+        let body = JSONValue.object([
+            ("by", .string(me.publicKeyB64)),
+            ("ts", .number(Double(ts))),
+            ("nonce", .string(nonce)),
+            ("sig", .string(sig)),
+        ])
+        return ApiRequest(method: .post, path: "/api/\(action.rawValue)",
+                          headers: [("Content-Type", "application/json")],
+                          body: Data(JSONValue.stringify(body).utf8))
     }
 
     /// The rotating-key lookup, signed by the asker: `Cha7-Sig` is over

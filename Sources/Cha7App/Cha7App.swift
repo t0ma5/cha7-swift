@@ -111,14 +111,34 @@ struct RootView: View {
 
     var body: some View {
         GeometryReader { geo in
-            ZStack {
-                split
-                    .environment(\.cha7WindowWidth, geo.size.width)
-                // The cover of the app switcher: while cha7 is in the
-                // background, the system keeps no picture of its chats.
-                if SwitcherState.shared.covered {
-                    AppCover()
-                        .transition(.opacity)
+            VStack(spacing: 0) {
+                // The call folded to a bar sits above the app (the web's
+                // `--callbar`).
+                CallBar()
+                ZStack {
+                    split
+                        .environment(\.cha7WindowWidth, geo.size.width)
+                    // The cover of the app switcher: while cha7 is in the
+                    // background, the system keeps no picture of its chats.
+                    if SwitcherState.shared.covered {
+                        AppCover()
+                            .transition(.opacity)
+                    }
+                    // The call on screen: it lives at the top of the app, not
+                    // in a chat (a call rings, and goes on, whatever is open).
+                    if let call = model.calls.call, !model.calls.small {
+                        CallScreen()
+                            .transition(.opacity)
+                    }
+                    // And the call of a group, which is its own screen.
+                    if model.groupCalls.call != nil {
+                        GroupCallView(calls: model.groupCalls,
+                                      titleOf: { gid in
+                                          model.chats.first { $0.pub == gid }?.displayName ?? ""
+                                      },
+                                      nameOf: { pub in model.contactName(pub) })
+                            .transition(.opacity)
+                    }
                 }
             }
         }
