@@ -57,11 +57,12 @@ extension AppModel {
     /// One signalling payload of a group call, to one member of it.
     ///
     /// `push`: their closed apps show "Incoming call".
-    func sendGroupSignal(_ peer: String, _ payload: Payload.GroupCallPayload, push: Bool) async {
-        guard let driver, !myPub.isEmpty else { return }
+    func sendGroupSignal(_ peer: String, _ payload: Payload.GroupCallPayload, push: Bool) async -> Bool {
+        guard let driver, !myPub.isEmpty else { return false }
         let id = Base64URL.encode(cha7RandomBytes(16))
-        _ = await driver.send(to: peer, id: id, ts: DeviceClock.now(),
-                              payload: .groupCall(payload), push: push)
+        let error = await driver.send(to: peer, id: id, ts: DeviceClock.now(),
+                                      payload: .groupCall(payload), push: push)
+        return error == nil
     }
 
     /// The members of a group, without me: the ones a call goes to (the ones

@@ -671,8 +671,9 @@ The snapshot writes one picture of each screen of the app: `window.png` (the
 chat), `settings.png` (the account's own screen, which is a sheet — a sheet is a
 window of its own, so it needs its own capture), `call-ringing.png` and
 `call.png` (the call of two people: first the one that comes in, then the one
-that is running), `group-call.png` (the call of a group) and `nearby.png` (the
-nearby chat). `--appearance=light|dark` picks the one to look at, because every
+that is running), `call-light.png` (the same call with the light on:
+the frame of colour around the screen), `group-call.png` (the call of a
+group) and `nearby.png` (the nearby chat). `--appearance=light|dark` picks the one to look at, because every
 colour in the app is a named one that changes with it.
 
 `ImageRenderer` cannot draw a view that AppKit backs (a `List`, a
@@ -762,10 +763,11 @@ caption, the upload of the chunks and THEN the message that announces them.
 
 What it still cannot do is the P2P chat of the web (the one that goes through
 the server, with its files over the channel), sharing the screen in a call, the
-speaker button, the light of the call, the notes a group call still lacks, the
-files over a nearby chat, the screen of the starred messages, the attachments
-of an import and the share target of the web. The calls, the calls of a group
-and Nearby are in. The full list is in **[TODO.md](TODO.md)**.
+video of the calls (it travels, but nothing of it is drawn), the files over a
+nearby chat, the screen of the starred messages, the attachments of an import
+and the share target of the web. The calls, the calls of a group and Nearby
+are in, and so are the light of the call, the speaker and the notes that say
+how a call ended. The full list is in **[TODO.md](TODO.md)**.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
 receipts, the edits and deletes with their windows, the dedupe, and the `wait`

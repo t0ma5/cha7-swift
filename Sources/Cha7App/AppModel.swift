@@ -253,7 +253,7 @@ final class AppModel: ObservableObject {
     lazy var groupCalls: GroupCalls = {
         let calls = GroupCalls(myPub: myPub,
                                signal: { [weak self] peer, payload, push in
-                                   await self?.sendGroupSignal(peer, payload, push: push)
+                                   await self?.sendGroupSignal(peer, payload, push: push) ?? false
                                },
                                relays: { [weak self] fresh in
                                    AppModel.iceServers(await self?.turnRelays(fresh: fresh) ?? [])
@@ -1135,6 +1135,13 @@ final class AppModel: ObservableObject {
         calls.canVideo = true
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okCall = Snapshot.window(to: dir + "/call.png")
+        // And the same call with the light on: the frame of colour around it.
+        calls.camOn = true
+        calls.lightOn = true
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okCallLight = Snapshot.window(to: dir + "/call-light.png")
+        calls.lightOn = false
+        calls.camOn = false
         calls.call = nil
         calls.canVideo = false
         // The call of a group: its own screen, with the members of it.
@@ -1156,9 +1163,9 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okNearby = Snapshot.sheet(to: dir + "/nearby.png")
         AppModel.nearbyState.peer = nil
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okGroupCall && okNearby
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + group-call.png + nearby.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

@@ -70,6 +70,11 @@ struct GroupCallView: View {
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.danger)
             }
+            if !calls.micNote.isEmpty {
+                Text(calls.micNote)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
+            }
             HStack(spacing: 10) {
                 bigButton("Accept", "phone", Cha7Palette.accent, Cha7Palette.accentInk) {
                     Task { await calls.accept(group: call.group) }
@@ -130,7 +135,17 @@ struct GroupCallView: View {
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.danger)
             }
+            if !calls.micNote.isEmpty {
+                Text(calls.micNote)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
+            }
             controls(call)
+            if let outputLabel {
+                Text(outputLabel)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 22)
@@ -221,8 +236,54 @@ struct GroupCallView: View {
             roundButton("Leave", "phone-off", danger: true) {
                 calls.end(group: call.group)
             }
+            speakerButton
         }
         .padding(.top, 8)
+    }
+
+    /// The name of the device the sound goes out through (the web's own
+    /// line under the Speaker button).
+    private var outputLabel: String? {
+        let devices = AudioOutput.devices()
+        guard devices.count > 1 else { return nil }
+        return devices.first { $0.isDefault }?.name
+    }
+
+    /// Where the sound goes out (the web's Speaker). It is only there when
+    /// there is more than one output to choose from.
+    @ViewBuilder
+    private var speakerButton: some View {
+        let devices = AudioOutput.devices()
+        if devices.count > 1 {
+            Menu {
+                ForEach(devices) { device in
+                    Button {
+                        AudioOutput.setDefault(device.id)
+                    } label: {
+                        if device.isDefault {
+                            Label(device.name, systemImage: "checkmark")
+                        } else {
+                            Text(device.name)
+                        }
+                    }
+                }
+            } label: {
+                VStack(spacing: 6) {
+                    ZStack {
+                        Circle().fill(Cha7Palette.panel2)
+                        FaIcon("speaker", size: 20.8)
+                            .foregroundStyle(Cha7Palette.text)
+                    }
+                    .frame(width: 58, height: 58)
+                    .overlay(Circle().strokeBorder(Cha7Palette.border, lineWidth: 1))
+                    Text("Speaker")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.text)
+                }
+            }
+            .buttonStyle(.plain)
+            .help("Choose where the sound of this Mac goes out")
+        }
     }
 
     /// One of the round buttons of the call card.

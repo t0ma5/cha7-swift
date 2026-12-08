@@ -62,6 +62,22 @@ public struct CallNote: Sendable, Equatable {
     public init(kind: CallNoteKind, secs: Double) {
         self.kind = kind; self.secs = secs
     }
+
+    /// The line the chat shows about the last call with this person (the
+    /// web's callNote).
+    public var line: String {
+        switch kind {
+        case .missed: return "Missed call"
+        case .declined: return "Call declined"
+        case .noanswer: return "No answer"
+        case .ended: return "Call ended · \(callDuration(secs: secs))"
+        case .lost: return "Call lost · \(callDuration(secs: secs))"
+        case .failed: return "Couldn't connect the call. Try again."
+        case .nosend: return "Couldn't start the call. Check your connection."
+        case .norelay: return "Relay only is on, but the relay isn't available right now, so the call didn't start."
+        case .nomic: return "No microphone, or it is blocked. Allow it for cha7 in the system settings."
+        }
+    }
 }
 
 /// The call on screen.
@@ -97,6 +113,8 @@ public final class Calls: ObservableObject {
     /// The camera can be turned on: the call is connected and its channel is
     /// open.
     @Published public var canVideo = false
+    /// My camera is on: the light of the call has a face to light.
+    @Published public var camOn = false
     /// They said their camera is on.
     @Published public var peerCam = false
     /// What they send is their screen, not a camera.
@@ -105,6 +123,21 @@ public final class Calls: ObservableObject {
     @Published public var camNote = ""
     /// The path goes through a relay (nil: not known).
     @Published public var relayed: Bool?
+    /// What the system says about my microphone while the call is on.
+    @Published public var micNote = ""
+    /// The watcher of the microphone's permission.
+    private let mic = MicWatcher()
+    /// The light is on: a frame of one plain colour around the screen (the
+    /// web's light). It starts off in every call.
+    @Published public var lightOn = false
+    /// How wide the frame is, and how warm it is.
+    @Published public var lightPx = LightPrefs().px
+    @Published public var lightK = LightPrefs().k
+    /// The light's settings are open.
+    @Published public var lightPanel = false
+
+    /// Where the light's settings are kept (the web's LIGHT_KEY).
+    static let lightKey = "cha7-ring-light"
 
     /// The call being set up or running.
     private var cur: Live?
@@ -145,6 +178,19 @@ public final class Calls: ObservableObject {
         self.relayOnly = relayOnly
         self.relayFull = relayFull
         self.busy = busy
+        // The brightness and the warmth of the light are this device's own,
+        // like the web keeps them in localStorage.
+        let saved = LightPrefs.parse(UserDefaults.standard.string(forKey: Calls.lightKey))
+        self.lightPx = saved.px
+        self.lightK = saved.k
+    }
+
+    /// Keeps the light's settings on this device.
+    public func saveLight() {
+        let prefs = LightPrefs(px: lightPx, k: lightK)
+        lightPx = prefs.px
+        lightK = prefs.k
+        UserDefaults.standard.set(prefs.serialized(), forKey: Calls.lightKey)
     }
 
     /// Whether a call is on (or ringing) on this device.
@@ -254,6 +300,12 @@ public final class Calls: ObservableObject {
             Task { await tell(s.peer, .end(sid: s.sid)) }
         }
         finish(s, s.connectedAt > 0 ? .ended : nil)
+    }
+
+    /// Takes the note of the last call away: the chat's banner has a cross
+    /// that puts it away (the web's delete of the note).
+    public func clearNote(_ peer: String) {
+        notes.removeValue(forKey: peer)
     }
 
     /// Mutes or unmutes my microphone.
@@ -388,6 +440,7 @@ public final class Calls: ObservableObject {
         }
         conn.addLocalVideo()
         s.camOn = true
+        camOn = true
         do {
             // The connection changes: the camera adds a video line, and the
             // offer goes over the call's own channel.
@@ -408,6 +461,10 @@ public final class Calls: ObservableObject {
     private func camOff(_ s: Live) {
         guard s.camOn else { return }
         s.camOn = false
+        camOn = false
+        // The camera off: the light goes off and stays off.
+        lightOn = false
+        lightPanel = false
         s.conn?.removeLocalVideo()
         s.conn?.sendFrame(.cam(on: false, screen: false))
     }
@@ -493,6 +550,9 @@ public final class Calls: ObservableObject {
         notes.removeValue(forKey: peer)
         small = false
         call = CallInfo(peer: peer, sid: sid, out: out, state: state, since: 0, muted: false)
+        // The system can take the microphone away while the call is on.
+        mic.onChange = { [weak self] text in self?.micNote = text }
+        mic.start()
         return s
     }
 
@@ -535,11 +595,17 @@ public final class Calls: ObservableObject {
         peerCam = false
         peerScreen = false
         canVideo = false
+        camOn = false
         camNote = ""
         relayed = nil
         call = nil
         small = false
         error = ""
+        mic.stop()
+        micNote = ""
+        // The light starts off in every call.
+        lightOn = false
+        lightPanel = false
         if let note {
             let secs = s.connectedAt > 0 ? (Date().millisSinceEpoch - s.connectedAt) / 1000 : 0
             notes[s.peer] = CallNote(kind: note, secs: secs)

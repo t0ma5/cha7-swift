@@ -16,7 +16,7 @@ final class GroupCallsTests: XCTestCase {
     /// The calls of a device that signals nothing and reaches nobody.
     private func calls(members: @escaping (String) -> [String] = { _ in [] }) -> GroupCalls {
         GroupCalls(myPub: "me",
-                   signal: { _, _, _ in },
+                   signal: { _, _, _ in false },
                    relays: { _ in [] },
                    relayOnly: { false },
                    members: members)

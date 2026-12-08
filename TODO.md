@@ -439,27 +439,46 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
   - Privacidad: la pantalla va solo al otro lado de la llamada, por el
     mismo canal de video; el boton se apaga al terminar.
 
-- [ ] **El boton de altavoz** (elegir por donde sale el sonido).
+- [x] **El boton de altavoz** (elegir por donde sale el sonido).
   - Web: `components/CallScreen.svelte`.
-  - Native: no hay selector de la salida de audio.
+  - Native: `Sources/Cha7App/AudioOutput.swift` (los dispositivos de
+    salida del sistema, con CoreAudio) y el boton en las dos pantallas de
+    llamada (la de dos personas y la del grupo). En un Mac no hay salida
+    por llamada: se cambia la salida del sistema, asi que lo oyen tambien
+    las demas apps.
   - Privacidad: solo cambia por donde sale el sonido en este equipo; no se
     manda nada.
 
-- [ ] **La luz de la llamada.**
+- [x] **La luz de la llamada.**
   - Web: `lib/ringlight.ts` (un marco de color plano alrededor de la
     pantalla que ilumina la cara, con el aviso "Too dark?"). Nada sale
     del dispositivo.
-  - Native: no. Las cuentas son puras, asi que es trabajo de matematica.
+  - Native: `Sources/Cha7Core/RingLight.swift` (las cuentas, las mismas
+    del web, con sus vectores en el test) y `Sources/Cha7App/CallView.swift` (el
+    marco, el boton y los ajustes de brillo y calidez). El brillo y la
+    calidez se guardan en los ajustes del sistema, como el web en el
+    localStorage.
   - Privacidad: es un marco de color en esta pantalla; no sale nada del
     dispositivo.
+  - Left: la luz no se atenua alrededor del puntero (el web la desvanece),
+    y el aviso "Too dark?" no tiene la imagen propia que medir (falta el
+    video en pantalla).
 
-- [ ] **Las notas que faltan en la llamada de un grupo.**
+- [x] **Las notas que faltan en la llamada de un grupo.**
   - Web: `lib/groupcall.svelte.ts` (`nosend`, `norelay` y `nomic`: las
     lineas que dicen por que se cayo una llamada) y los eventos de
     microfono.
-  - Native: la malla y la pantalla estan; esas lineas, no.
+  - Native: `Sources/Cha7App/GroupCalls.swift` (las tres lineas y las
+    condiciones que las producen: sin microfono, sin relay, sin poder
+    avisar) y `Sources/Cha7App/ChatView.swift` (la linea en el chat del
+    grupo, con la cruz que la quita). La llamada de dos personas tiene
+    las suyas propias, con los textos del web.
   - Privacidad: la nota dice por que se cayo (sin microfono, sin relay) y
     no sale del dispositivo.
+  - Left: el aviso de microfono que el web da cuando el sistema se lleva
+    el microfono en mitad de la llamada: aqui se mira el permiso del
+    sistema, que es lo mas parecido que hay en macOS
+    (`Sources/Cha7App/MicWatcher.swift`).
 
 - [ ] **La pantalla de los mensajes con estrella.**
   - Web: `lib/db.ts` (la columna) y `lib/chats.svelte.ts` (la lista).
@@ -476,6 +495,15 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     al servidor por un mensaje que el servidor nunca vio.
   - Privacidad: los ficheros se subirian al buzon cifrado como cualquier
     adjunto; el servidor solo guarda el cifrado.
+
+- [ ] **El video de las llamadas no se dibuja.**
+  - Web: `components/CallScreen.svelte` (su camara grande, la mia
+    pequena en una esquina, y el boton de compartir la pantalla).
+  - Native: la camara se enciende y se manda, y la app sabe si el otro la
+    tiene encendida (`peerCam`), pero no hay ninguna vista de video:
+    ni la de ellos ni la mia. En el codigo no hay ni una vista de WebRTC.
+  - Privacidad: el video va por el canal de la llamada, que WebRTC cifra
+    punto a punto; en un Mac no sale nada de la pantalla.
 
 - [ ] **El destino de compartir.**
   - Web: `lib/sharein.ts` y el `share_target` del manifiesto: otra

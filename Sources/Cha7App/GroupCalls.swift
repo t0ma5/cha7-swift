@@ -111,6 +111,12 @@ public struct GroupCallNote: Sendable, Equatable {
         case lost
         /// I came to a call that had ended.
         case over
+        /// It could not be sent.
+        case nosend
+        /// Only a relay was allowed and there was none.
+        case norelay
+        /// There is no microphone.
+        case nomic
     }
     public var kind: Kind
     /// Seconds talked (0 if it never connected).
@@ -131,6 +137,9 @@ public struct GroupCallNote: Sendable, Equatable {
         case .over: return "The group call is over."
         case .failed: return "Couldn't connect to the group call. Try again."
         case .declined: return "Call declined"
+        case .nosend: return "Couldn't start the group call. Check your connection."
+        case .norelay: return "Relay only is on, but the relay isn't available right now, so the group call didn't start."
+        case .nomic: return "No microphone, or it is blocked. Allow it for cha7 in the system settings."
         }
     }
 }
@@ -152,12 +161,16 @@ public final class GroupCalls: ObservableObject {
     @Published public var away: [GroupCallMember] = []
     /// "Relay only" is on: my IP addresses never reach the others.
     @Published public var relayOnlyOn: Bool = false
+    /// What the system says about my microphone while the call is on.
+    @Published public var micNote = ""
+    /// The watcher of the microphone's permission.
+    private let mic = MicWatcher()
 
     /// My own public key: it decides who wins when both offer at once.
     /// It is known when the account is, and the model may be made before it.
     public var myPub: String
     /// Sends one signalling envelope now, to one member.
-    private let signal: (String, Payload.GroupCallPayload, Bool) async -> Void
+    private let signal: (String, Payload.GroupCallPayload, Bool) async -> Bool
     /// TURN relays (short-lived credentials from the server), or [] for STUN only.
     private let relays: (Bool) async -> [RTCIceServer]
     /// "Relay only": my IP addresses never reach the contact.
@@ -175,7 +188,7 @@ public final class GroupCalls: ObservableObject {
 
     public init(myPub: String,
                 /// Sends one signalling envelope now, to one member. No outbox: a late one is useless. `ring`: their closed apps show "Incoming call".
-                signal: @escaping (String, Payload.GroupCallPayload, Bool) async -> Void,
+                signal: @escaping (String, Payload.GroupCallPayload, Bool) async -> Bool,
                 /// TURN relays (short-lived credentials from the server), or [] for STUN only. `fresh`: do not trust a cached empty answer.
                 relays: @escaping (Bool) async -> [RTCIceServer],
                 /// "Relay only": my IP addresses never reach the contact.
@@ -191,6 +204,12 @@ public final class GroupCalls: ObservableObject {
 
     /// Whether a call in this group is on (or ringing) on this device.
     public var busy: Bool { call != nil }
+
+    /// Takes the note of the last call of this group away: the chat's
+    /// banner has a cross that puts it away.
+    public func clearNote(_ group: String) {
+        notes.removeValue(forKey: group)
+    }
 
     /// Is a call on in this group, as far as this device heard? (The call
     /// button then says "Join".)
@@ -298,7 +317,7 @@ public final class GroupCalls: ObservableObject {
         guard await RTCPeer.requestMicrophone() else {
             if gone(s) || call == nil { return }
             if !s.accepted {
-                finish(s, .failed)
+                finish(s, .nomic)
                 return
             }
             // Back to the ringing screen (silent now) with the reason:
@@ -315,7 +334,7 @@ public final class GroupCalls: ObservableObject {
         let ice = await relaysNow(only)
         if gone(s) { return }
         if only && ice.isEmpty {
-            finish(s, .failed)
+            finish(s, .norelay)
             return
         }
         let to = membersOf(s.g)
@@ -331,10 +350,16 @@ public final class GroupCalls: ObservableObject {
         let payload = s.ring
             ? Payload.GroupCallPayload(g: s.g, kind: .ring, sid: s.sid)
             : Payload.GroupCallPayload(g: s.g, kind: .join, sid: newSid())
+        var sent = 0
         for m in to {
-            await signal(m, payload, s.ring)
+            if await signal(m, payload, s.ring) { sent += 1 }
         }
         if gone(s) { return }
+        if sent == 0 {
+            // Nobody was told: the call could not be started.
+            finish(s, .nosend)
+            return
+        }
         live[s.g] = live[s.g] ?? Date().millisSinceEpoch
         if s.ring {
             // My call is out: the quiet tone that says it is ringing there.
@@ -659,7 +684,7 @@ public final class GroupCalls: ObservableObject {
     /// One signalling envelope, now, to one member.
     private func tell(_ to: String, _ s: GroupCallLive, _ kind: Payload.GroupCallPayload.Kind) {
         Task { @MainActor in
-            await signal(to, Payload.GroupCallPayload(g: s.g, kind: kind, sid: newSid()), false)
+            _ = await signal(to, Payload.GroupCallPayload(g: s.g, kind: kind, sid: newSid()), false)
         }
     }
 
@@ -686,6 +711,8 @@ public final class GroupCalls: ObservableObject {
         away = []
         ringingBy = nil
         error = ""
+        mic.stop()
+        micNote = ""
         if let note {
             let secs = s.connectedAt > 0 ? (Date().millisSinceEpoch - s.connectedAt) / 1000 : 0
             notes[s.g] = GroupCallNote(kind: note, secs: secs)
@@ -704,6 +731,9 @@ public final class GroupCalls: ObservableObject {
         ringingBy = by
         call = GroupCallInfo(group: group, title: title, out: out, state: state,
                              since: 0, muted: false, members: [])
+        // The system can take the microphone away while the call is on.
+        mic.onChange = { [weak self] text in self?.micNote = text }
+        mic.start()
         publish(s)
         return s
     }

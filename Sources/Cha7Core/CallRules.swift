@@ -144,6 +144,13 @@ public func callLength(secs: Double) -> String {
     return "\(Int((s / 60).rounded())) min"
 }
 
+/// "4:07", "0:42": how long a call was, the way the chat shows it after a
+/// call of two people (the web's fmtDur).
+public func callDuration(secs: Double) -> String {
+    let s = max(0, Int(secs))
+    return "\(s / 60):\(String(format: "%02d", s % 60))"
+}
+
 /// A call this device heard of is taken to be over after this long without
 /// news (it can still be started anew).
 public let liveMaxMs: Double = 6 * 3600_000

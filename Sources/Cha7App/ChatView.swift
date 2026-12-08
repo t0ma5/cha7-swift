@@ -901,6 +901,40 @@ struct ChatView: View {
                 }
                 .cha7Note()
             }
+            // The line about the last call with this person, and the one
+            // about the last call of the group (the web's callNote).
+            if let note = model.calls.notes[peer] {
+                HStack(spacing: Cha7Metrics.gap) {
+                    FaIcon("phone", size: 13.6)
+                        .foregroundStyle(Cha7Palette.accent)
+                    Text(note.line)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.text)
+                    Spacer()
+                    Button { model.calls.clearNote(peer) } label: {
+                        FaIcon("close", size: 13.6)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Put it away")
+                }
+                .cha7Note()
+            }
+            if let note = model.groupCalls.notes[peer] {
+                HStack(spacing: Cha7Metrics.gap) {
+                    FaIcon("phone", size: 13.6)
+                        .foregroundStyle(Cha7Palette.accent)
+                    Text(note.line)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.text)
+                    Spacer()
+                    Button { model.groupCalls.clearNote(peer) } label: {
+                        FaIcon("close", size: 13.6)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Put it away")
+                }
+                .cha7Note()
+            }
         }
         .padding(.horizontal, logInset)
         .padding(.vertical, Cha7Metrics.gap)

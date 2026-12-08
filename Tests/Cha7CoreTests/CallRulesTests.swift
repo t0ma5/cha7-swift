@@ -148,6 +148,15 @@ final class CallRulesTests: XCTestCase {
         XCTAssertEqual(callLength(secs: 240), "4 min")
     }
 
+    /// The line after a call of two people says the time the other way:
+    /// minutes and seconds.
+    func testHowLongTheCallWas() {
+        XCTAssertEqual(callDuration(secs: 0), "0:00")
+        XCTAssertEqual(callDuration(secs: 42), "0:42")
+        XCTAssertEqual(callDuration(secs: 247), "4:07")
+        XCTAssertEqual(callDuration(secs: -5), "0:00")
+    }
+
     /// A call this device heard of is over after six hours without news.
     func testWhenACallIsStillLive() {
         let now = 10_000_000.0
