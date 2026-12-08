@@ -220,7 +220,7 @@ bytes.
 | 0 | `Cha7Core`: crypto + protocol primitives, golden vectors, `swift test` | done |
 | 1 | payload codec (the 19 payload types), envelope JSON, `config`, `Chain.fresh` | done |
 | 2 | transport and storage: the 15 HTTP endpoints and 11 WebSocket frames, the socket's timing rules, SQLite (the system's) storage, media as files on disk | done — frames, rkey record, the transport contract, the socket (timing + execution), the timer-owning driver, the keyring, the decrypt/store/ack pipeline, the send, the database (binding + kv/seen/messages/contacts), the app's rows with the chat list, the message text (the preview's plain text), the batch planner, and the media files on disk. The codec follows the upstream's new payloads (the disappearing messages, the albums, the shared contacts and places, the pinned message) and the vectors prove them byte for byte. Out: the screens that draw them |
-| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. The safety number is in too: the sixty digits, the QR code, the camera that reads the other person's code and the mark with its tick next to the name. And the clock: a device whose clock is off signs with the server's time instead of its own. The group chats are in too (creating a group, its members, the invitation, the per-member ticks). Out: calls, Nearby, the calls of a group, starred |
+| 3 | UI: `NavigationSplitView`, `LazyVStack`, the web's own look (dark only, like the web) | done for the 1:1 text chat: the window, the chat list (search, requests, pin, mute, unread, the row's menu), the open chat (day and unread separators, bubbles with quotes, forwards, reactions, media, links, view once), the composer (quotes, edits, the retry ladder, the attach button and the pending panel, the view-once toggle, the drafts), the settings (with the panic PIN, the storage, the backup and the usage card), the first screen (the device link and the invitation), and the app's own lifecycle. The safety number is in too: the sixty digits, the QR code, the camera that reads the other person's code and the mark with its tick next to the name. And the clock: a device whose clock is off signs with the server's time instead of its own. The group chats are in too (creating a group, its members, the invitation, the per-member ticks), and so are the calls, the calls of a group and Nearby. Out: the starred screen |
 | 4 | notifications and badge (no push: App Nap off), Keychain, backup file (that is where `scrypt` is used) | done: the notifications, the badge and the backup file (with its scrypt) are in, and the seed of the account lives in the Keychain (the system's login keychain, unlocked with it, never on another Mac) instead of in a line of the app's own folder. The seed is behind the fingerprint: the system asks for the finger and the answer opens the item, so the password of the Mac is never typed for cha7 |
 | 5 | P2P chat and voice calls, WebRTC through SPM | the calls are in: the voice call of two people (the offer and the answer go as sealed envelopes, the audio is direct or through the relay), the calls of a group (the mesh of connections), the screen of the call, the ring, the camera that can be turned on in the middle of it, and the setting that hides the IP address. WebRTC comes through SPM (`stasel/WebRTC`): the one dependency of the package, and it travels inside the `.app` |
 
@@ -760,10 +760,12 @@ ladder), the settings, and the lifecycle that tells the planner whether anyone
 is looking. A file goes out too: the attach button, the pending panel with its
 caption, the upload of the chunks and THEN the message that announces them.
 
-What it still cannot do is the files over a nearby chat, and the P2P chat of
-the web (the one that goes through the server); the calls, the calls of a group
-and Nearby are in.
-`starred` has no screen, and `Store.starMessage` has no test.
+What it still cannot do is the P2P chat of the web (the one that goes through
+the server, with its files over the channel), sharing the screen in a call, the
+speaker button, the light of the call, the notes a group call still lacks, the
+files over a nearby chat, the screen of the starred messages, the attachments
+of an import and the share target of the web. The calls, the calls of a group
+and Nearby are in. The full list is in **[TODO.md](TODO.md)**.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
 receipts, the edits and deletes with their windows, the dedupe, and the `wait`

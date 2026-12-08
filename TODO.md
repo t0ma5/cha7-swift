@@ -314,7 +314,7 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
 
 ## 3. Large — a stage of its own
 
-- [ ] **Group chats.** — MOSTLY DONE.
+- [x] **Group chats.** — DONE.
   - Web: `lib/groups.ts`, `components/NewGroup.svelte`, the group half of
     `components/ChatView.svelte`.
   - Native, done:
@@ -366,8 +366,8 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
       segundo plano salen todos (el web hace lo mismo). En un grupo el recibo
       va al autor de cada mensaje y lleva el id del grupo, y el de un mensaje
       de una sola vista va al autor tambien.
-  - Native, left:
-    - Las llamadas de un grupo (`gcall`): hechas (ver abajo).
+  - Native, left: nada; las llamadas de un grupo (`gcall`) tambien estan
+    (ver abajo).
 
 - [x] **Calls.**
   - Web: `lib/call.svelte.ts`, `lib/rtc.ts`, `components/CallScreen.svelte`.
@@ -406,6 +406,83 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     QR).
   - Left: los archivos por ese canal (el web los manda en trozos de 16 KB) y
     el chat P2P que pasa por el servidor.
+
+
+- [ ] **El chat P2P que pasa por el servidor.**
+  - Web: `lib/p2p.svelte.ts` (el flujo), `components/P2PChat.svelte` (el
+    chat), `components/P2PInfo.svelte` (la pagina del contacto: empezar o
+    unirse a un P2P, como funciona, el relay-only y el camino a Nearby) y
+    `lib/p2pwire.ts` (los fotogramas, que ya estan portados).
+  - Native: solo Nearby, que no usa servidor. Los fotogramas del canal ya
+    son los del web (`P2PWire.swift`), de modo que lo que falta es el
+    transporte (el servidor avisa, la conexion es de dispositivo a
+    dispositivo), la pantalla del chat y la del contacto.
+  - Privacidad: el servidor solo avisa; los mensajes y los archivos no
+    pasan por el.
+
+- [ ] **Los archivos por el canal P2P (y por el de Nearby).**
+  - Web: `lib/p2pwire.ts` (el fotograma `file` y los trozos binarios de
+    16 KB), hasta 25 MB.
+  - Native: no. El cable ya esta (el fotograma y el limite), falta el
+    troceado, el conjunto del archivo, y la decision de donde se guarda
+    y cuanto vive.
+  - Privacidad: los trozos van por el canal de datos de la llamada, que
+    WebRTC cifra; el archivo se arma en este equipo y no pasa por el
+    servidor.
+
+- [ ] **Compartir la pantalla en una llamada.**
+  - Web: `components/CallScreen.svelte` (el boton, solo en computadora) y
+    `lib/callvideo.ts` (los limites de lo que se puede compartir).
+  - Native: los limites estan (`CallVideo.swift`: `screenCapDirect` y
+    `screenCapRelayed`) y el fotograma tambien (`.cam(on:screen:)`), pero
+    no hay boton ni captura de la pantalla.
+  - Privacidad: la pantalla va solo al otro lado de la llamada, por el
+    mismo canal de video; el boton se apaga al terminar.
+
+- [ ] **El boton de altavoz** (elegir por donde sale el sonido).
+  - Web: `components/CallScreen.svelte`.
+  - Native: no hay selector de la salida de audio.
+  - Privacidad: solo cambia por donde sale el sonido en este equipo; no se
+    manda nada.
+
+- [ ] **La luz de la llamada.**
+  - Web: `lib/ringlight.ts` (un marco de color plano alrededor de la
+    pantalla que ilumina la cara, con el aviso "Too dark?"). Nada sale
+    del dispositivo.
+  - Native: no. Las cuentas son puras, asi que es trabajo de matematica.
+  - Privacidad: es un marco de color en esta pantalla; no sale nada del
+    dispositivo.
+
+- [ ] **Las notas que faltan en la llamada de un grupo.**
+  - Web: `lib/groupcall.svelte.ts` (`nosend`, `norelay` y `nomic`: las
+    lineas que dicen por que se cayo una llamada) y los eventos de
+    microfono.
+  - Native: la malla y la pantalla estan; esas lineas, no.
+  - Privacidad: la nota dice por que se cayo (sin microfono, sin relay) y
+    no sale del dispositivo.
+
+- [ ] **La pantalla de los mensajes con estrella.**
+  - Web: `lib/db.ts` (la columna) y `lib/chats.svelte.ts` (la lista).
+  - Native: la columna y el payload estan, la pantalla no; y
+    `Store.starMessage` no tiene test.
+  - Privacidad: la estrella es de este equipo; el web tampoco la envia al
+    servidor (la lista esta solo en la base local).
+
+- [ ] **Los adjuntos de una importacion.**
+  - Web: `lib/importer.ts`.
+  - Native: se importan los mensajes, pero los ficheros del zip no se
+    adjuntan (no hay camino para subirlos), y un mensaje importado no
+    lleva el campo `imported`, asi que editar o borrar uno mio llegaria
+    al servidor por un mensaje que el servidor nunca vio.
+  - Privacidad: los ficheros se subirian al buzon cifrado como cualquier
+    adjunto; el servidor solo guarda el cifrado.
+
+- [ ] **El destino de compartir.**
+  - Web: `lib/sharein.ts` y el `share_target` del manifiesto: otra
+    aplicacion puede mandar una foto a cha7.
+  - Native: en un Mac eso es una extension de compartir, no una pagina.
+  - Privacidad: la extension le pasa el archivo a la app, que lo sube
+    cifrado; el servidor nunca ve el archivo en claro.
 
 ## 4. Debts — not features
 
