@@ -11,7 +11,7 @@ line points at a file that exists in `web/` or `shared/`.
 Mark a box when it is done, and delete the line when it is. The README's
 "Where the 1:1 stands" section is the summary of this file.
 
-**State: 2026-12-08.** The web client is the upstream commit `cbc3341`,
+**State: 2026-12-08.** The web client is the upstream commit `ba6e956`,
 merged into this branch: the list below is measured against it, and every
 line points at a file that is really there. Everything in sections 1 and 2 is
 done, except the items marked as such below. Sections 3 and 4 are what is
@@ -317,11 +317,43 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
 
 ## 3. Large — a stage of its own
 
-### The upstream moved (cbc3341)
+### The upstream moved (ba6e956)
 
 The upstream changed since this list was measured against 4ec0556: the chat
-was redrawn (5a06913) and the account can now be saved in a passkey
-(46ba224). What that adds:
+was redrawn (5a06913), the account can now be saved in a passkey
+(46ba224), the inbox keeps a waiting envelope in two rows instead of six
+(`shared/src/stored.ts`: `have` says who has it, the hold says who is waited
+for), and the usage card grew a breakdown of today's rows
+(ba6e956, 74da58d, bdb9cdc, d9a591b). What that adds:
+
+- [ ] **La tarjeta de uso (admin): el reparto de las filas escritas.**
+  - Web: `web/src/components/Usage.svelte` (las barras por hora, las tres
+    bandejas mas ocupadas con su nombre, la hora mas ocupada, la nota de
+    "other") y `shared/src/usage.ts` (`UsageRows`, `parseRowsBy`,
+    `MAX_USAGE_INBOXES`).
+  - Native: no. `Cha7Core/Usage.swift` sabe leer `rowsRead`/`rowsWritten`
+    como totales, pero no hay `rows` en la respuesta (el reparto
+    registro/buzones/otros), ni `busiest`, ni las barras por hora. La
+    consulta `rowsBy` la hace el registro, no el cliente: al nativo solo le
+    toca leer la respuesta nueva.
+
+- [ ] **La nota de lo que espera: los dias de olvido reales.**
+  - Web: `web/src/components/Usage.svelte` ("until the server forgets it
+    after N days", con `usage.own.deviceForgetDays`) y
+    `shared/src/usage.ts` (`UsageOwn.deviceForgetDays`).
+  - Native: la nota sigue con el texto viejo ("until its owner forgets it
+    in Settings > Devices or Server settings > Devices (below) does") y
+    `Cha7Core/Usage.swift` (`UsageOwn`) no lee `deviceForgetDays`.
+
+- [ ] **Los textos de Ajustes (d9a591b).**
+  - Web: `web/src/components/Home.svelte` (la tarjeta de respaldo abre con
+    por que importa un respaldo: "Save one, ideally both: a passkey in your
+    password manager, and a file"; la foto de perfil y las notificaciones
+    con su nota mas corta) y `web/src/components/Backup.svelte` (la tarjeta
+    del archivo se titula "File backup", con la linea de la passphrase
+    arriba y sin el boton "Later").
+  - Native: el texto de la tarjeta de respaldo es el viejo (habla solo del
+    archivo) y la del archivo no se titula "File backup".
 
 - [ ] **El chat de Notes (lo que era "Saved Messages").**
   - Web: `web/src/lib/chats.svelte.ts` (`NOTES_NAME`, `isNotes`, `ensureNotes`) y
