@@ -767,7 +767,11 @@ video of the calls (it travels, but nothing of it is drawn), the files over a
 nearby chat, the screen of the starred messages, the attachments of an import
 and the share target of the web. The calls, the calls of a group and Nearby
 are in, and so are the light of the call, the speaker and the notes that say
-how a call ended. The full list is in **[TODO.md](TODO.md)**.
+how a call ended. The backup of the account in a passkey is in too (the
+Keychain is the macOS stand-in for the browser's passkey, and the one-tap
+restore comes back with it), and what the upstream added last (the usage
+card's breakdown of today's rows and the shorter settings texts) is still
+missing. The full list is in **[TODO.md](TODO.md)**.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
 receipts, the edits and deletes with their windows, the dedupe, and the `wait`
@@ -798,10 +802,10 @@ signs everything — the timestamp in a signature, the epoch of the rotating
 keys, a message's time, the edit and delete windows — with the corrected
 clock. The correction is remembered, so a device whose clock was wrong starts
 right, and Ajustes says how far off it is ("This device's clock is 1 hour
-fast. cha7 corrects for it; setting the time automatically is better."). What
-is not wired yet is the refusal counter in the app: the web stops asking a
-server that keeps refusing this device for a quarter of an hour, and the
-native does not.
+fast. cha7 corrects for it; setting the time automatically is better."). The
+refusal counter is wired too (`Cha7Core/Refusals.swift`): after five 401s in
+a row the requests the app makes by itself wait a quarter of an hour, and a
+person coming back to the app makes it try at once.
 
 The safety number is in: the sixty digits (SHA-512 over the two account keys,
 twelve groups of five, the same on both sides), the QR code that carries them
