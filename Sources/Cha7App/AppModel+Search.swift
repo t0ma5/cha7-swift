@@ -14,13 +14,14 @@ import SwiftUI
 import Cha7Core
 
 extension AppModel {
-    /// The counter the web shows: `{n} / {total}`, "…" while the whole
-    /// history is being scanned, or nothing while the box is empty.
+    /// The counter the web shows: `{n}/{total}`, "…" while the whole
+    /// history is being scanned, or nothing while the box is empty. The web
+    /// writes it without spaces around the slash.
     var searchCounter: String? {
         guard !chatSearchText.isEmpty else { return nil }
         if searchScanning { return "…" }
         guard !chatSearchHits.isEmpty else { return "None" }
-        return "\(chatSearchIndex + 1) / \(searchTotal)"
+        return "\(chatSearchIndex + 1)/\(searchTotal)"
     }
 
     /// The search bar opens.

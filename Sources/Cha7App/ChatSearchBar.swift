@@ -2,9 +2,10 @@
 //
 // The web client puts a bar over the log: a field, a counter that says which
 // hit you are on, and two buttons that walk through the hits. Same here, with
-// the web's names: `Search this chat`, `Previous match`, `Next match`,
-// `Close search`, and the counter `{n} / {total}` (or `None` when the words
-// are not in the chat).
+// the web's names: `Search this chat`, `Clear search`, `Previous match`,
+// `Next match`, `Close search`, and the counter `{n}/{total}` (or `None` when
+// the words are not in the chat). The web has no magnifier in this bar: the
+// field, the clear button and the counter are all there is.
 
 import SwiftUI
 
@@ -16,15 +17,24 @@ struct ChatSearchBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            FaIcon("search", size: 13.6)
-                .foregroundStyle(Cha7Palette.muted)
-
             TextField("Search this chat", text: Binding(
                 get: { model.chatSearchText },
                 set: { model.searchFor($0) }))
                 .textFieldStyle(.plain)
                 .font(Cha7Type.body)
                 .focused($focused)
+
+            // Our own clear button, next to the field (the web's `sclear`):
+            // the text never runs under it.
+            if !model.chatSearchText.isEmpty {
+                Button { model.searchFor("") } label: {
+                    FaIcon("close", size: 13.6)
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+                .accessibilityLabel("Clear search")
+            }
 
             if let counter = model.searchCounter {
                 Text(counter)
@@ -54,7 +64,9 @@ struct ChatSearchBar: View {
         .padding(.vertical, 6)
         .background(Cha7Palette.panel)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Cha7Palette.border).frame(height: 1)
+            // The whole bar shows that it has the focus (the web's
+            // focus-within).
+            Rectangle().fill(focused ? Cha7Palette.accent : Cha7Palette.border).frame(height: 1)
         }
         .onAppear { focused = true }
         // Esc closes the search (the web's rule: one layer at a time).

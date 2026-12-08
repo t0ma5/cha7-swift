@@ -11,9 +11,12 @@ line points at a file that exists in `web/` or `shared/`.
 Mark a box when it is done, and delete the line when it is. The README's
 "Where the 1:1 stands" section is the summary of this file.
 
-**State: 2026-12-07.** Everything in sections 1 and 2 is done, except the
-items marked as such below. Sections 3 and 4 are what is left, and they are a
-stage of their own. The handover note is **[HANDOVER.md](HANDOVER.md)**.
+**State: 2026-12-08.** The web client is the upstream commit `cbc3341`,
+merged into this branch: the list below is measured against it, and every
+line points at a file that is really there. Everything in sections 1 and 2 is
+done, except the items marked as such below. Sections 3 and 4 are what is
+left, and they are a stage of their own. The handover note is
+**[HANDOVER.md](HANDOVER.md)**.
 
 **The one difference with the web, on purpose: the emoji are old school.** The
 app never draws a colour emoji in a reaction: a reaction is drawn as its text
@@ -314,6 +317,90 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
 
 ## 3. Large — a stage of its own
 
+### The upstream moved (cbc3341)
+
+The upstream changed since this list was measured against 4ec0556: the chat
+was redrawn (5a06913) and the account can now be saved in a passkey
+(46ba224). What that adds:
+
+- [ ] **El chat de Notes (lo que era "Saved Messages").**
+  - Web: `web/src/lib/chats.svelte.ts` (`NOTES_NAME`, `isNotes`, `ensureNotes`) y
+    `web/src/components/ChatView.svelte` (las reglas de editar y de borrar).
+  - Native: no hay nada: ni el chat consigo mismo, ni su nombre, ni que
+    vaya primero entre los fijados, ni que se pueda editar para siempre,
+    ni que el borrado viaje a los otros dispositivos.
+
+- [ ] **Las listas de tareas (el interruptor "Todo list").**
+  - Web: `web/src/lib/markdown.ts` (`todoText`, `toggleTask`, `taskSummary`), `web/src/components/ChatView.svelte` (el
+    interruptor y el "Todo list: one item per line") y
+    `web/src/components/FormattedText.svelte` (las casillas que se tocan).
+  - Native: el texto ya se entiende (`Cha7Core/Markdown.swift` sabe leer
+    `- [ ]`), pero las casillas no se pueden tocar, el compositor no tiene
+    el interruptor, y la lista de chats no lleva el "✓ 3/5 · ...".
+
+- [ ] **El chat dibujado de otra manera (5a06913, 9d03312 y ad3ac04).**
+  - Web: `web/src/components/ChatView.svelte` (la burbuja y el menu),
+    `web/src/components/MsgMenu.svelte` (el menu de dos columnas), `web/src/components/Reacts.svelte` (las
+    reacciones) y `web/src/lib/chats.svelte.ts` (los recibos).
+  - Native: hay que rehacerlo. Lo que ya esta bien: la regla de la
+    corrida (la hora y los ticks solo en la ultima burbuja de una tanda) y
+    el contador de "esperando para enviar" (solo el del chat abierto).
+  - Lo que falta:
+    - La hora y los ticks **dentro** de la burbuja, y un lapiz para lo
+      editado (el nativo los tiene fuera de la burbuja).
+    - Las fotos y los videos **sin burbuja ni hora** (solo el reloj mientras
+      se mandan, un "!" rojo si fallan, y la hora en el visor de fotos: el
+      nativo no tiene visor a pantalla completa).
+    - El menu de dos columnas, ajustado a lo que mide, con "42 min" en
+      Edit (el nativo es una columna de ancho fijo).
+    - Las reacciones abajo a la izquierda en los dos lados.
+    - "Copy" en vez de "Copy text", y fuera la nota de "Su app lo
+      oculta" y los tiempos de su mensaje.
+    - Los recibos de lectura **apagados de fabrica** (ahora estan
+      encendidos).
+    - Los enlaces cortos en las citas y en la lista de chats
+      (`shortLinks`).
+- [ ] **El respaldo de la cuenta en una passkey.**
+  - Web: `web/src/lib/passkey.ts` (el flujo), `web/src/lib/passkeycrypto.ts` (la
+    criptografia), `web/src/lib/webauthn.ts` (las partes de PRF),
+    `web/src/lib/restore.ts` (`applyRestored`), `shared/src/passkey.ts` (los limites y
+    lo que se firma), `web/src/components/PasskeyBackup.svelte` (la tarjeta) y
+    `worker/src/registry.ts` (los `pk*` del servidor).
+  - Como funciona: la semilla de la cuenta (32 bytes) se sella con
+    XChaCha20-Poly1305 bajo una clave que sale del secreto PRF de la
+    passkey (`HKDF(PRF, "wrap")`), y ese `wrap` (73 bytes) va al servidor con
+    un id que tambien sale del PRF (`HKDF(PRF, "id")`, 16 bytes). Los datos de la
+    cuenta (contactos, grupos, cadena de claves, invitaciones; **no**
+    mensajes ni fotos) se sellan bajo `HKDF(seed, "data")` y van al servidor
+    como una blob de 256 KB. En un dispositivo nuevo el dedo (la
+    verificacion de usuario) da el secreto PRF, y con el id se pide
+    `/api/pkget` sin firma: vuelven el `wrap` y la blob, y la cuenta
+    vuelve.
+  - Native: no hay nada de esto (ni `passkey`, ni `PRF`, ni `WebAuthn`).
+    La app protege la semilla con el fingerprint y la guarda en el
+    llavero, y el archivo de respaldo (scrypt) es lo que se lleva a otro
+    dispositivo: el mismo terreno con otra forma, pero sin la copia en el
+    servidor ni el restaurado de un toque.
+  - En un Mac la extension PRF de WebAuthn no existe en las APIs del
+    sistema: el equivalente propio es el llavero de iCloud (un item que
+    viaja entre Mac y se abre con el dedo).
+  - Privacidad: el servidor solo guarda cifrado (el `wrap` y la blob), y la
+    passkey es de un solo gestor de contrasenas: quien entre en el
+    gestor puede restaurar la cuenta. Por eso es opt-in.
+
+- [ ] **Restaurar la cuenta con una passkey en un dispositivo nuevo.**
+  - Web: `web/src/components/Welcome.svelte` (el boton "Restore with
+    passkey") y `web/src/lib/restore.ts` (`applyRestored`: lo que se escribe
+    al restaurar).
+  - Native: no. La app no tiene pantalla de restauracion: el archivo de
+    respaldo se restaura desde Ajustes > Respaldo, y no hay forma de
+    devolver los contactos y los grupos de otro dispositivo.
+
+- [ ] **El aviso "No backup yet"** (`web/src/components/Home.svelte`: la
+    barra amarilla que ofrece guardar un respaldo y desaparece al
+    confirmarlo).
+  - Native: no. Solo hay una fila con la fecha del ultimo respaldo.
+
 - [x] **Group chats.** — DONE.
   - Web: `lib/groups.ts`, `components/NewGroup.svelte`, the group half of
     `components/ChatView.svelte`.
@@ -421,11 +508,14 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     pasan por el.
 
 - [ ] **Los archivos por el canal P2P (y por el de Nearby).**
-  - Web: `lib/p2pwire.ts` (el fotograma `file` y los trozos binarios de
-    16 KB), hasta 25 MB.
-  - Native: no. El cable ya esta (el fotograma y el limite), falta el
-    troceado, el conjunto del archivo, y la decision de donde se guarda
-    y cuanto vive.
+  - Web: `lib/p2pwire.ts` (el fotograma `file`, los trozos binarios de
+    16 KB y el conjunto del archivo), hasta 25 MB.
+  - Native: no. `P2PWire.swift` lleva los fotogramas de texto, el recibido, la
+    reaccion y el fin, pero no el fotograma `file` ni los trozos: el cable de los
+    archivos falta entero. Las reglas de nombre y de tipo ya estan
+    (`Names.cleanFileName` y los mimes del protocolo), asi que lo que falta es el
+    fotograma, el troceado, el conjunto del archivo, y la decision de
+    donde se guarda y cuanto vive.
   - Privacidad: los trozos van por el canal de datos de la llamada, que
     WebRTC cifra; el archivo se arma en este equipo y no pasa por el
     servidor.

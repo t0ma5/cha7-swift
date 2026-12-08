@@ -25,7 +25,7 @@ struct BackupSection: View {
     /// the notes. The card and its name are the settings screen's job.
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Your account exists only on this device. If cha7 data is cleared — or the Mac is lost — the backup file is the only way back. Nobody, including the admin, can read it.")
+            Text("Your account exists only on this device. If cha7 data is cleared — or the Mac is lost — the backup file is the only way back. Nobody can recover it.")
                 .font(Cha7Type.small)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
@@ -71,7 +71,7 @@ struct BackupSection: View {
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
                 .multilineTextAlignment(.leading)
-            Text("Store the file elsewhere — a cloud drive, a USB stick, email to yourself — and the passphrase in a password manager. Forgetting it makes the file useless.")
+            Text("Forgetting the passphrase makes the file useless.")
                 .font(Cha7Type.note)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
