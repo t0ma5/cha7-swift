@@ -91,6 +91,9 @@ public final class RTCPeer: NSObject, @unchecked Sendable {
     private let relays: [RTCIceServer]
     /// What the connection carries.
     private let media: RTCMedia
+    /// Whether a STUN server may be asked. A nearby chat asks none: it
+    /// works with no server at all, only over the network the two share.
+    private let stun: Bool
 
     /// The microphone's track, when it is on.
     private var audioTrack: RTCAudioTrack?
@@ -103,11 +106,13 @@ public final class RTCPeer: NSObject, @unchecked Sendable {
     /// The camera behind it.
     private var capture: RTCCameraVideoCapturer?
 
-    public init(label: String = "cha7", relay: CallRelay = .direct, relays: [RTCIceServer] = [], media: RTCMedia = .data) {
+    public init(label: String = "cha7", relay: CallRelay = .direct, relays: [RTCIceServer] = [], media: RTCMedia = .data,
+                stun: Bool = true) {
         self.label = label
         self.relay = relay
         self.relays = relays
         self.media = media
+        self.stun = stun
         super.init()
     }
 
@@ -343,7 +348,9 @@ public final class RTCPeer: NSObject, @unchecked Sendable {
         let configuration = RTCConfiguration()
         configuration.sdpSemantics = .unifiedPlan
         configuration.iceTransportPolicy = .all
-        var servers: [RTCIceServer] = [RTCIceServer(urlStrings: ["stun:stun.cloudflare.com:3478"])]
+        // A nearby chat asks no server: not even a STUN one, so the only
+        // addresses that go into the code are the ones of this network.
+        var servers: [RTCIceServer] = stun ? [RTCIceServer(urlStrings: ["stun:stun.cloudflare.com:3478"])] : []
         servers.append(contentsOf: relays)
         if relay == .only {
             // Only the relay: no address of this machine leaves.

@@ -388,10 +388,24 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     y solo en el binario de la app. `make-app.sh` copia el framework dentro
     del `.app` y lo firma.
 
-- [ ] **Nearby (P2P without a server).**
+- [x] **Nearby (P2P without a server).**
   - Web: `lib/near.ts`, `components/P2PNear.svelte`.
-  - Native: en marcha (el SDP compacto, el sellado y el QR).
-  - Left: nada.
+  - Native: `Sources/Cha7Core/Nearwire.swift` (los codigos, el nucleo puro),
+    `Sources/Cha7Core/P2PWire.swift` (los fotogramas del canal),
+    `Sources/Cha7App/Nearwire.swift` (la conexion y el chat),
+    `Sources/Cha7App/NearbyView.swift` (la pantalla) y
+    `Sources/Cha7App/AppModel+Nearby.swift` (la clave que comparten).
+  - Los codigos son los del web, byte a byte: la misma descripcion compacta,
+    la misma etiqueta (el HMAC de la clave que comparten las dos cuentas) y el
+    mismo base45, de modo que un codigo hecho aqui se abre en el navegador. El
+    test con los vectores del web lo comprueba.
+  - La conexion no pide ningun servidor (ni un STUN): solo las direcciones de
+    esta red. El chat va por el canal de datos con los fotogramas del web
+    (mensaje, recibido, reaccion y fin).
+  - La pantalla se abre desde la cabecera del chat (el boton con el icono del
+    QR).
+  - Left: los archivos por ese canal (el web los manda en trozos de 16 KB) y
+    el chat P2P que pasa por el servidor.
 
 ## 4. Debts — not features
 

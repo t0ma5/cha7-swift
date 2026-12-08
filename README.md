@@ -126,6 +126,13 @@ Two contracts, and they are not the same one:
 | `Tests/Cha7CoreTests/CallRulesTests.swift` | The rules of the calls, against the web client's own tests (`scripts/groupcall-test.ts` and the test of `rtc.ts`): the same inputs, the same answers. |
 | `Tests/Cha7CoreTests/CallVideoTests.swift` | The video of a call: the frames go and come back, what is not a frame is nothing, the SDP of a change carries no address, and the caps follow the path. |
 | `Tests/Cha7AppTests/RTCTests.swift` | The connection, with two connections of this Mac: the channel opens on both sides, a frame arrives whole, the offer of a voice call opens the audio line, and the statistics count the bytes of the audio that arrived. |
+| `Sources/Cha7Core/Nearwire.swift` | The codes of Nearby, the pure part: the compact description of a session, the bytes it travels in, the tag that says who made it for whom, and the alphabet it is written in (base45). The port of the web's `lib/nearwire.ts`, byte for byte: a code made in the app opens in the browser. |
+| `Sources/Cha7Core/P2PWire.swift` | The frames on the data channel of a P2P chat: a message, the arrival of one, a reaction and the end. The port of the web's `lib/p2pwire.ts`. |
+| `Sources/Cha7App/Nearwire.swift` | The app's half of Nearby: the codes as they are made and taken, and the chat over the channel. No server is asked for, not even a STUN one. |
+| `Sources/Cha7App/NearbyView.swift` | The screen of Nearby: the code on the screen, the camera that reads the other one's, and the chat that opens when the two find each other. |
+| `Sources/Cha7App/AppModel+Nearby.swift` | The key a nearby chat with a contact uses: the key the two accounts share. |
+| `Tests/Cha7CoreTests/NearwireTests.swift` | The codes of Nearby, against the vectors of the web's own format: the same description makes the same code and the same SDP there and here, and a code is read only by the contact it was made for. |
+| `Tests/Cha7AppTests/NearwireTests.swift` | Nearby, with two chats of this Mac: the codes go back and forth, the two find each other over the local network with no server at all, and a message arrives on the other side. |
 | `Tests/Cha7CoreTests/GroupCallTests.swift` | The signalling of a group call: the payload, its rules and what the planner does with it (it is not a message). `
 | `Tests/Cha7CoreTests/ModelGapsTests.swift` | The model: the drafts, the selection, the pinned message, the deleted-for-you bar, the panic PIN and the rest of the gaps the web client closes. `
 | `Tests/Cha7CoreTests/Stage2BatchTests.swift` | The planner's rules, read back from the database: the dedupe (one message, one receipt), the preview and the unread count, the chat on screen (read) against the app in the background (unread, and a pop-up), a stranger (a request, no receipt, nothing said), a blocked contact (nothing at all), a receipt that only moves forward, an edit and a delete inside and outside their windows, a reaction stored and taken back, a message of a newer app (waiting only for someone trusted, for a few days, twenty per sender), a replay older than the retention, a hello with one of my own invites, and what another device of mine did (a read, a message, a sync). |
@@ -711,7 +718,7 @@ The full list, item by item, with the size of each one, is
 | Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |
 | Groups | `lib/groups.ts`, `components/NewGroup.svelte` | done: the signed state, the planner (the state, the messages, the reactions, the receipts per member), the screens (creating a group, the panel of its members, the invitation with Join / Ignore) and the per-member ticks. The group calls (`gcall`) are in too: the mesh of WebRTC connections between the members of the call |
 | Calls | `lib/call.svelte.ts`, `lib/rtc.ts` | done: the rules are in the core (`CallRules.swift`, `CallVideo.swift`, checked against the web's own tests), the connection and the media are in `RTC.swift`, the state machine is in `Calls.swift` and the screen in `CallView.swift`. The `p2p` payload is answered, the relays are asked of the server with a signed request, and the camera can be turned on in the middle of the call |
-| Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | in progress: the compact SDP, the sealing with the two account keys and the QR |
+| Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | done: the codes are the web's own (the same bytes, the same tag and the same base45, so a code made here opens in the browser), the connection asks no server at all (not even a STUN one), the chat goes over the data channel in the web's own frames, and the screen opens from the header of the chat. Left: the files over that channel |
 
 **The one deliberate difference: the emoji are old school.** A reaction is
 drawn as its text emoticon (`:)` `<3` `:D` `:P` `o_O` `:'(`), and that is all
@@ -741,7 +748,8 @@ The handover note for the next team is **[HANDOVER.md](HANDOVER.md)**.
 
 ## Not here yet
 
-The calls, Nearby, and the pieces of a chat that are not 1:1 text.
+The pieces of a chat that are not 1:1 text, and the files over a nearby
+chat.
 
 The UI is in: the chat list, the open chat, the bubbles (quotes, forwards,
 reactions, media, links, view-once), the composer (with its queue and retry
@@ -749,8 +757,9 @@ ladder), the settings, and the lifecycle that tells the planner whether anyone
 is looking. A file goes out too: the attach button, the pending panel with its
 caption, the upload of the chunks and THEN the message that announces them.
 
-What it still cannot do is the calls, Nearby and the calls of a group (the
-three large ones of `TODO.md`); the group chats are in, except their calls.
+What it still cannot do is the files over a nearby chat, and the P2P chat of
+the web (the one that goes through the server); the calls, the calls of a group
+and Nearby are in.
 `starred` has no screen, and `Store.starMessage` has no test.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
@@ -827,7 +836,9 @@ have yet:
   here (the web shows it as a missed call).
 - **Nearby.** The web's newest: a P2P chat with no server at all, set up by
   two QR codes on the same network (the QR decoder, the compact SDP and the
-  sealing with the two account keys).
+  sealing with the two account keys). It is in: the codes are the web's own, so
+  a code made here opens in the browser, and the connection asks no server at
+  all. What is not in is the files over that channel.
 - **The voice note’s waveform.** It is in: the web’s media payload carries `wave`
   (48 bars, one character each), the native records a note and sends it with its
   own wave (`Cha7Wave.swift`).

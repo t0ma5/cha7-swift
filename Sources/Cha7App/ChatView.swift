@@ -72,6 +72,8 @@ struct ChatView: View {
     @State private var pickingDay = false
     /// The gallery of this chat, open.
     @State private var galleryOpen = false
+    /// Whether the nearby chat (a P2P chat with no server) is open.
+    @State private var nearbyOpen = false
     /// The importer, open.
     @State private var importOpen = false
     /// The day in the picker.
@@ -120,7 +122,7 @@ struct ChatView: View {
         // the name with the tick of a contact whose safety number I compared,
         // and the sub-line under it (the web's header, ChatView.svelte:2650).
         .navigationTitle(title)
-        .toolbar { headerTitle; selectionTools; dateTools; timerTools; galleryTools; callTools; importTools }
+        .toolbar { headerTitle; selectionTools; dateTools; timerTools; galleryTools; callTools; nearbyTools; importTools }
         .onAppear {
             // A quote picked in another chat belongs to that chat.
             model.draft.clear()
@@ -141,6 +143,20 @@ struct ChatView: View {
         .sheet(isPresented: $importOpen) {
             ImportChatSheet(peer: peer)
                 .environmentObject(model)
+        }
+        // The nearby chat: a P2P chat with no server at all, set up by QR
+        // codes (the web opens it from the P2P page of the contact).
+        .sheet(isPresented: $nearbyOpen) {
+            if let key = model.nearbyKey(with: peer) {
+                NearbyView(peer: peer, peerName: contact?.displayName ?? peer,
+                           key: key, myPub: model.myPub)
+                    .environmentObject(model)
+            } else {
+                // The web says the same when the two accounts have no key to
+                // talk with.
+                Text("Nearby isn't possible with this contact.")
+                    .padding()
+            }
         }
         // The gallery of the chat (the web's "Media" button).
         .sheet(isPresented: $galleryOpen) {
@@ -294,6 +310,22 @@ struct ChatView: View {
             .accessibilityLabel("Import a chat history")
         }
     }
+    /// The button that opens a nearby chat: a P2P chat with no server, set
+    /// up by QR codes (the web opens it from the P2P page of the contact).
+    private var nearbyTools: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if let contact, contact.status == .accepted, contact.group == nil, peer != model.myPub {
+                Button {
+                    nearbyOpen = true
+                } label: {
+                    FaIcon("qr", size: 16)
+                }
+                .help("Nearby (no internet)")
+                .accessibilityLabel("Nearby (no internet)")
+            }
+        }
+    }
+
     /// The call button (the web's "P2P Call"): only for a contact of
     /// mine, never for a group nor for my own devices.
     @ToolbarContentBuilder
