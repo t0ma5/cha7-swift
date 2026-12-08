@@ -629,9 +629,12 @@ final class AppModel: ObservableObject {
         // backup file made before cannot bring them back, so the row
         // forgets that a backup was made (the web's `keys.onNew`). An
         // automatic backup is then due.
-        await ring.setOnNew { [weak store] in
-            guard let store else { return }
+        await ring.setOnNew { [weak self, weak store] in
             Task {
+                // A passkey backup's data holds the old chain: it is uploaded
+                // again at the next chance (the web's `passkeyStale`).
+                await self?.passkeyStale()
+                guard let store else { return }
                 guard let row = await store.get("identity"), var pairs = row.object else { return }
                 guard pairs.contains(where: { $0.key == "backedUpAt" }) else { return }
                 pairs.removeAll { $0.key == "backedUpAt" }
@@ -698,6 +701,10 @@ final class AppModel: ObservableObject {
         // The lock's deferred deletes: a `del` that failed offline is
         // retried on the next start (the web's dropOldLocks).
         Task { await self.retryLockDrops() }
+        // The passkey backup's data, if there is one, goes up when it is due
+        // (the web's `pkTick`: at most one upload a day, and only when
+        // something in it changed).
+        Task { await self.refreshPasskeyBackup() }
     }
 
     /// What the connection is doing.

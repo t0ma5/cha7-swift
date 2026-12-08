@@ -32,6 +32,9 @@ public enum Cha7Header {
     public static let readers = "Cha7-Readers"
     /// A link-drop GET answers with the part count here.
     public static let total = "Cha7-Total"
+    /// The passkey backup's `/api/pkget` answers with the wrap here (the body
+    /// is the account's sealed data blob).
+    public static let wrap = "Cha7-Wrap"
 }
 
 /// The server said no. `retry`: asking again may help (the outbox keeps the
@@ -336,6 +339,9 @@ public struct ConfigAnswer: Sendable, Equatable {
 /// is inside the signature, so one cannot be replayed as another.
 public enum AdminAction: String, Sendable, CaseIterable {
     case invite, members, remove, delete, config, turn, invites, uninvite, usage
+    /// The passkey backup's calls (shared/src/passkey.ts): the same signed
+    /// shape as the rest, with the action name inside the signature.
+    case pkput, pkdel, pklist
 }
 
 /// The bytes an admin action is signed over: the action, its own fields, the
@@ -583,5 +589,130 @@ extension ApiRequest {
         let scheme = server.hasPrefix("https") ? "wss" : "ws"
         let host = server.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
         return "\(scheme)://\(host)/inbox/\(pathSegment(pub))/ws?ts=\(ts)&n=\(queryValue(nonce))&s=\(queryValue(sig))&d=\(queryValue(device))"
+    }
+}
+
+// MARK: - The passkey backup (shared/src/passkey.ts)
+
+/// A saved passkey at the server: its id, its sealed label and when it was
+/// stored.
+public struct PkListRow: Sendable, Equatable {
+    public var id: String
+    public var meta: String
+    public var at: Double
+    public init(id: String, meta: String, at: Double) {
+        self.id = id; self.meta = meta; self.at = at
+    }
+}
+
+/// The answer to `/api/pklist`: my saved passkeys and when the account's data
+/// blob was last replaced.
+public struct PkListAnswer: Sendable, Equatable {
+    public var keys: [PkListRow]
+    public var dataAt: Double?
+    public init(keys: [PkListRow], dataAt: Double?) {
+        self.keys = keys; self.dataAt = dataAt
+    }
+
+    /// Only the rows that are well formed come back (the web's `pkList`): an
+    /// id of 22 base64url characters, a sealed label and a time.
+    public static func parse(_ v: JSONValue?) -> PkListAnswer? {
+        guard case .object = v else { return nil }
+        var keys: [PkListRow] = []
+        if case .array(let items)? = v?["keys"] {
+            for item in items {
+                guard case .object = item,
+                      let id = item["id"]?.stringValue, PasskeyBackup.isId(id),
+                      let meta = item["meta"]?.stringValue, PasskeyBackup.isMeta(meta),
+                      let at = item["at"]?.numberValue else { continue }
+                keys.append(PkListRow(id: id, meta: meta, at: at))
+            }
+        }
+        var dataAt: Double?
+        if let x = v?["dataAt"], x != .null { dataAt = x.numberValue }
+        return PkListAnswer(keys: keys, dataAt: dataAt)
+    }
+}
+
+/// The answer to `/api/pkdata`: how many passkeys this account has saved.
+public struct PkDataAnswer: Sendable, Equatable {
+    public var keys: Int
+    public init(keys: Int) { self.keys = keys }
+
+    public static func parse(_ v: JSONValue?) -> PkDataAnswer? {
+        guard let n = v?["keys"]?.numberValue else { return nil }
+        return PkDataAnswer(keys: Int(n))
+    }
+}
+
+/// What `/api/pkget` answers: the wrap (in the header) and the account's
+/// sealed data blob (the body).
+public struct PkGetAnswer: Sendable, Equatable {
+    public var wrap: String
+    public var data: Data
+    public init(wrap: String, data: Data) {
+        self.wrap = wrap; self.data = data
+    }
+}
+
+extension ApiRequest {
+    /// The passkey backup's calls: the web's api.ts, one for one.
+    ///
+    /// pkput, pkdel and pklist are signed registry actions (the same shape as
+    /// every other one, with the action name inside the signature); pkdata is
+    /// a binary upload signed in the headers, like a link part; pkget has no
+    /// login at all, because a device that restores has no account yet.
+
+    /// The signed part of a passkey call: a new nonce each time, and the
+    /// signature over the action, its fields, the time and the nonce.
+    private static func pkSigned(_ action: AdminAction, fields: [String], me: Identity, ts: Int64) -> (nonce: String, sig: String) {
+        let nonce = Base64URL.encode(cha7RandomBytes(16))
+        let sig = Base64URL.encode(me.signature(for: adminSigningBytes(action: action, fields: fields, ts: ts, nonce: nonce)))
+        return (nonce, sig)
+    }
+
+    /// Saves a passkey's wrap and its sealed label.
+    public static func pkPut(id: String, wrap: String, meta: String, me: Identity, ts: Int64) -> ApiRequest {
+        let s = pkSigned(.pkput, fields: [id, wrap, meta], me: me, ts: ts)
+        return registryAction("/api/pkput", by: me.publicKeyB64, ts: ts, nonce: s.nonce, sig: s.sig,
+                              extra: [("id", .string(id)), ("wrap", .string(wrap)), ("meta", .string(meta))])
+    }
+
+    /// Removes one of my wraps (with the last one, the data blob goes too).
+    public static func pkDel(id: String, me: Identity, ts: Int64) -> ApiRequest {
+        let s = pkSigned(.pkdel, fields: [id], me: me, ts: ts)
+        return registryAction("/api/pkdel", by: me.publicKeyB64, ts: ts, nonce: s.nonce, sig: s.sig,
+                              extra: [("id", .string(id))])
+    }
+
+    /// My saved passkeys (their sealed labels) and when the data blob was last
+    /// replaced.
+    public static func pkList(me: Identity, ts: Int64) -> ApiRequest {
+        let s = pkSigned(.pklist, fields: [], me: me, ts: ts)
+        return registryAction("/api/pklist", by: me.publicKeyB64, ts: ts, nonce: s.nonce, sig: s.sig)
+    }
+
+    /// Replaces my account's sealed data blob. `first`: my first passkey is
+    /// being saved (no wrap is stored yet). The signature covers the hash of
+    /// the body, like a link part's.
+    public static func pkData(data: Data, first: Bool, me: Identity, ts: Int64) -> ApiRequest {
+        let hash = Base64URL.encode(Kdf.sha256(data))
+        let f = first ? "1" : ""
+        let sig = Base64URL.encode(me.signature(for: Signing.pkDataBytes(by: me.publicKeyB64, first: f, ts: ts, bodyHash: hash)))
+        return ApiRequest(
+            method: .post,
+            path: "/api/pkdata\(first ? "?first=1" : "")",
+            headers: [
+                ("Content-Type", "application/octet-stream"),
+                (Cha7Header.from, me.publicKeyB64), (Cha7Header.ts, String(ts)), (Cha7Header.sig, sig),
+            ],
+            body: data
+        )
+    }
+
+    /// Fetches a wrap and its account's data blob by the wrap's id. No
+    /// signature: a device that restores has no account yet.
+    public static func pkGet(id: String) -> ApiRequest {
+        ApiRequest(method: .get, path: "/api/pkget?id=\(queryValue(id))")
     }
 }

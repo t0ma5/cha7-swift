@@ -42,6 +42,15 @@ public enum Signing {
         Canonical.bytes(context: Ctx.group, fields: [id, String(version), owner, name, String(members.count)] + members)
     }
 
+    /// What the account key signs to upload its data blob for the passkey
+    /// backup (the web's pkDataSigningBytes).
+    ///
+    /// `first` is "1" while the account's first passkey is being saved (no
+    /// wrap is stored yet), else "".
+    public static func pkDataBytes(by: String, first: String, ts: Int64, bodyHash: String) -> Data {
+        Canonical.bytes(context: Ctx.pkDataSig, fields: [by, first, String(ts), bodyHash])
+    }
+
     /// Associated data of an uploaded file chunk.
     public static func linkAD(code: String) -> Data {
         Canonical.bytes(context: Ctx.linkAead, fields: [code])

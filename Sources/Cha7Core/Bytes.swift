@@ -156,6 +156,14 @@ public enum Ctx {
     /// The seed of the epoch's ML-KEM-768 key pair: a different label from the
     /// X25519 secret, so knowing one gives neither the other nor the chain key.
     public static let chainKem = "cha7-fs-mlkem-v1"
+    /// The passkey backup: the seed of an account wrapped under a passkey's
+    /// secret, the account's data under its seed, and a passkey's label
+    /// (the web's passkeycrypto.ts).
+    public static let pkWrap = "cha7-pk-wrap-v1"
+    public static let pkData = "cha7-pk-data-v1"
+    public static let pkMeta = "cha7-pk-meta-v1"
+    /// What an account signs to upload its data blob (shared/src/passkey.ts).
+    public static let pkDataSig = "cha7-pkdata-v1"
 }
 
 /// The numbers a client must not invent its own version of.

@@ -1035,9 +1035,14 @@ private struct Cha7LifecycleModifier: ViewModifier {
                 let hidden = now == .background || !NSApp.isActive
                 model.setBackground(hidden)
                 // The automatic backup runs when the app comes back to the
-                // front (the web's `Home.svelte`: `runAutoBackup()`).
+                // front (the web's `Home.svelte`: `runAutoBackup()`), and the
+                // passkey backup's data goes with it (the web's `pkTick`:
+                // at most one upload a day).
                 if now == .active {
-                    Task { await model.runAutoBackup() }
+                    Task {
+                        await model.runAutoBackup()
+                        await model.refreshPasskeyBackup()
+                    }
                 }
                 // Auto-lock: the web's onHidden/onShown, after the flag that
                 // sets the driver's picture.

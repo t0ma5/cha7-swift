@@ -502,3 +502,94 @@ public func batched(_ envs: [Envelope]) -> [[Envelope]] {
     if !chunk.isEmpty { out.append(chunk) }
     return out
 }
+
+// MARK: - The passkey backup (shared/src/passkey.ts)
+
+/// A refused passkey call: the HTTP status the server gave and the line for
+/// the screen (the web's PkApiError).
+public struct PasskeyFailure: Error, Sendable, Equatable {
+    public var status: Int
+    public var message: String
+    public init(status: Int, message: String) {
+        self.status = status; self.message = message
+    }
+
+    /// The line for a refused call: the server's own words where it gives
+    /// some (409, 410, 429 and 503), and the web's own sentences for the rest.
+    public static func words(status: Int, serverText: String) -> String {
+        let said = [409, 410, 429, 503].contains(status) ? serverText : ""
+        if !said.isEmpty { return said }
+        switch status {
+        case 0: return "No connection. Check your internet and try again."
+        case 401: return "The server refused this device's signature. Check its date and time and try again."
+        case 403: return "This account is no longer a member here."
+        case 413: return "Too many contacts and groups for a passkey backup. Use a backup file."
+        case 429: return "Too many tries. Wait a minute."
+        default: return "Server error (\(status)). Try again."
+        }
+    }
+}
+
+extension Net {
+    /// Saves a passkey's wrap and its sealed label. The answer is 204: no
+    /// body to read.
+    public func pkPut(_ request: ApiRequest) async -> Result<Void, PasskeyFailure> {
+        let (_, status, text) = await registryCall(request)
+        if (200...299).contains(status) { return .success(()) }
+        return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
+    }
+
+    /// Removes one of my wraps (with the last one, the data blob goes too).
+    public func pkDel(_ request: ApiRequest) async -> Result<Void, PasskeyFailure> {
+        let (_, status, text) = await registryCall(request)
+        if (200...299).contains(status) { return .success(()) }
+        return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
+    }
+
+    /// My saved passkeys (their sealed labels) and when the data blob was
+    /// last replaced.
+    public func pkList(_ request: ApiRequest) async -> Result<PkListAnswer, PasskeyFailure> {
+        let (json, status, text) = await registryCall(request)
+        if status == 200, let json, let answer = PkListAnswer.parse(json) { return .success(answer) }
+        return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
+    }
+
+    /// Replaces the account's sealed data blob. The answer says how many
+    /// passkeys the account has saved.
+    public func pkData(_ request: ApiRequest) async -> Result<Int, PasskeyFailure> {
+        let (json, status, text) = await registryCall(request)
+        if status == 200, let json, let answer = PkDataAnswer.parse(json) { return .success(answer.keys) }
+        return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
+    }
+
+    /// Fetches a wrap and its account's data blob. nil: the server holds
+    /// nothing under this id.
+    ///
+    /// No signature, and no clock either: a device that restores has no
+    /// account yet. The wrap travels in a header, so this call does not go
+    /// through the usual perform (which reads bodies and statuses only).
+    public func pkGet(id: String) async -> Result<PkGetAnswer?, PasskeyFailure> {
+        guard let url = URL(string: origin.absoluteString + "/api/pkget?id=" + ApiRequest.queryValue(id)) else {
+            return .failure(PasskeyFailure(status: 0, message: PasskeyFailure.words(status: 0, serverText: "")))
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (data, response) = await withCheckedContinuation { (k: CheckedContinuation<(Data, URLResponse), Never>) in
+            session.dataTask(with: request) { data, response, _ in
+                k.resume(returning: (data ?? Data(), response ?? URLResponse()))
+            }.resume()
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 { return .success(nil) }
+        guard (200...299).contains(status) else {
+            let text = String(decoding: data, as: UTF8.self)
+            return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
+        }
+        let wrap = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: Cha7Header.wrap) ?? ""
+        guard PasskeyBackup.isWrap(wrap), data.count <= PasskeyBackup.maxDataBytes else {
+            return .failure(PasskeyFailure(status: 502, message: "The server answered with something unexpected. Try again."))
+        }
+        return .success(PkGetAnswer(wrap: wrap, data: data))
+    }
+}

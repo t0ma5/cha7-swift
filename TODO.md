@@ -360,7 +360,7 @@ was redrawn (5a06913) and the account can now be saved in a passkey
       encendidos).
     - Los enlaces cortos en las citas y en la lista de chats
       (`shortLinks`).
-- [ ] **El respaldo de la cuenta en una passkey.**
+- [x] **El respaldo de la cuenta en una passkey.**
   - Web: `web/src/lib/passkey.ts` (el flujo), `web/src/lib/passkeycrypto.ts` (la
     criptografia), `web/src/lib/webauthn.ts` (las partes de PRF),
     `web/src/lib/restore.ts` (`applyRestored`), `shared/src/passkey.ts` (los limites y
@@ -376,25 +376,55 @@ was redrawn (5a06913) and the account can now be saved in a passkey
     verificacion de usuario) da el secreto PRF, y con el id se pide
     `/api/pkget` sin firma: vuelven el `wrap` y la blob, y la cuenta
     vuelve.
-  - Native: no hay nada de esto (ni `passkey`, ni `PRF`, ni `WebAuthn`).
-    La app protege la semilla con el fingerprint y la guarda en el
-    llavero, y el archivo de respaldo (scrypt) es lo que se lleva a otro
-    dispositivo: el mismo terreno con otra forma, pero sin la copia en el
-    servidor ni el restaurado de un toque.
-  - En un Mac la extension PRF de WebAuthn no existe en las APIs del
-    sistema: el equivalente propio es el llavero de iCloud (un item que
-    viaja entre Mac y se abre con el dedo).
+  - Native: portado. `Cha7Core/PasskeyBackup.swift` (la criptografia;
+    la paridad probada en las dos direcciones con vectores fijos: el nativo
+    abre lo que escribe el web y el web abre lo que escribe el nativo),
+    `Cha7Core/PasskeyPayload.swift` (el payload y las reglas de limpieza del
+    web), `Cha7Core/PasskeyState.swift` (el estado que recuerda el
+    dispositivo), `Cha7Core/PasskeyStore.swift` (el vault y las lineas de la
+    pantalla), `Cha7App/KeychainPasskeyVault.swift` (el llavero),
+    `Cha7Core/Transport.swift` y `Cha7Core/Net.swift` (los cinco `pk*` del
+    servidor) y `Cha7App/AppModel+Passkey.swift` (los seis flujos: guardar,
+    listar, comprobar, borrar, restaurar y refrescar).
+  - Los datos se mantienen frescos: al arrancar y al volver al frente se
+    sube lo que haya cambiado, como mucho una vez al dia (el web's `pkTick`),
+    y cuando la cadena de claves rota el respaldo queda marcado como viejo
+    para que suba en la siguiente vuelta (el web's `passkeyStale`).
+  - La passkey nativa: en un Mac la extension PRF de WebAuthn no existe en
+    las APIs del sistema, asi que el equivalente propio es el llavero del
+    sistema: el secreto (32 bytes) se guarda ahi, detras de la huella, y la
+    credencial es un item del llavero.
+  - MEDIDO en esta Mac, con la firma que la app tiene hoy: un item
+    sincronizable del llavero (iCloud Keychain) falla con -34018
+    (`errSecMissingEntitlement`), y lo mismo un item con ACL de biometria
+    (el data protection keychain). Sin `Resources/cha7.provisionprofile` la
+    app no tiene ni el grupo del llavero ni el entitlement de iCloud. Por eso
+    hoy la passkey nativa se queda en este equipo, que segun la propia regla
+    del upstream no es un respaldo: la app lo dice con la misma linea del
+    web ("This passkey stays on this device only, so it is no backup.") y
+    ofrece el archivo de respaldo. Con el perfil (keychain-access-groups +
+    iCloud Keychain) el codigo ya esta preparado y se enciende solo.
+  - Lo que el payload nativo no puede llevar (tambien falta en el archivo de
+    respaldo): la fila de contacto del web lleva `ttl`, `ttlAt`, `pinMsg`,
+    `pinMsgAt`, `avSent`, `avWait`, `marked` y `ttlTell`, y el tipo `Contact`
+    del nativo no tiene esos campos: el temporizador de mensajes que se
+    borran, el mensaje fijado y el estado de la foto no sobreviven al
+    respaldo con passkey.
   - Privacidad: el servidor solo guarda cifrado (el `wrap` y la blob), y la
     passkey es de un solo gestor de contrasenas: quien entre en el
     gestor puede restaurar la cuenta. Por eso es opt-in.
 
-- [ ] **Restaurar la cuenta con una passkey en un dispositivo nuevo.**
+- [x] **Restaurar la cuenta con una passkey en un dispositivo nuevo.**
   - Web: `web/src/components/Welcome.svelte` (el boton "Restore with
     passkey") y `web/src/lib/restore.ts` (`applyRestored`: lo que se escribe
     al restaurar).
-  - Native: no. La app no tiene pantalla de restauracion: el archivo de
-    respaldo se restaura desde Ajustes > Respaldo, y no hay forma de
-    devolver los contactos y los grupos de otro dispositivo.
+  - Native: portado. `Cha7App/PasskeyRestoreButton.swift` pone el boton
+    "Restore with passkey" en la primera pantalla de la app (la que se ve
+    cuando este equipo todavia no tiene cuenta) y `AppModel+Passkey.swift`
+    trae `restoreWithPasskey` (las passkeys de este equipo se prueban una a
+    una contra el servidor) y `applyRestoredPasskey` (lo que se escribe al
+    restaurar: la cuenta, la cadena de claves, los contactos y los grupos;
+    los mensajes y las fotos no vienen, como en el web).
 
 - [ ] **El aviso "No backup yet"** (`web/src/components/Home.svelte`: la
     barra amarilla que ofrece guardar un respaldo y desaparece al

@@ -81,6 +81,10 @@ struct BackupSection: View {
             // without being asked (the web's `AutoBackup.svelte`).
             Divider()
             AutoBackupSection()
+            // The passkey backup: the account without a passphrase and
+            // without a file (the web's `PasskeyBackup.svelte`).
+            Divider()
+            PasskeyBackupSection()
         }
     }
 

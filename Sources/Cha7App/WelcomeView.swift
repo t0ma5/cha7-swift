@@ -65,6 +65,10 @@ struct WelcomeView: View {
                     .frame(maxWidth: 460)
             }
 
+            // The passkey backup: one tap and the account is back, with no
+            // file and no passphrase (the web's "Restore with passkey").
+            PasskeyRestoreButton()
+
             // The link, the invitation or the bootstrap secret.
             TextField("Paste the link from your other device", text: $pasted)
                 .cha7Field()
