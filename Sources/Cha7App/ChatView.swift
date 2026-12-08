@@ -72,8 +72,9 @@ struct ChatView: View {
     @State private var pickingDay = false
     /// The gallery of this chat, open.
     @State private var galleryOpen = false
-    /// Whether the nearby chat (a P2P chat with no server) is open.
-    @State private var nearbyOpen = false
+    /// The nearby chat that is open: the app's own state, and this view has
+    /// to watch it, or the sheet would only open when something else moved.
+    @ObservedObject private var nearby = AppModel.nearbyState
     /// The importer, open.
     @State private var importOpen = false
     /// The day in the picker.
@@ -146,9 +147,9 @@ struct ChatView: View {
         }
         // The nearby chat: a P2P chat with no server at all, set up by QR
         // codes (the web opens it from the P2P page of the contact).
-        .sheet(isPresented: $nearbyOpen) {
-            if let key = model.nearbyKey(with: peer) {
-                NearbyView(peer: peer, peerName: contact?.displayName ?? peer,
+        .sheet(item: nearbyPeer) { peer in
+            if let key = model.nearbyKey(with: peer.id) {
+                NearbyView(peer: peer.id, peerName: contact?.displayName ?? peer.id,
                            key: key, myPub: model.myPub)
                     .environmentObject(model)
             } else {
@@ -310,13 +311,22 @@ struct ChatView: View {
             .accessibilityLabel("Import a chat history")
         }
     }
+    /// The nearby chat of this contact: the sheet is the app's own, so the
+    /// picture that shows it is the same door the chat opens.
+    private var nearbyPeer: Binding<NearbyPeer?> {
+        Binding(get: {
+            guard nearby.peer?.id == peer else { return nil }
+            return nearby.peer
+        }, set: { nearby.peer = $0 })
+    }
+
     /// The button that opens a nearby chat: a P2P chat with no server, set
     /// up by QR codes (the web opens it from the P2P page of the contact).
     private var nearbyTools: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if let contact, contact.status == .accepted, contact.group == nil, peer != model.myPub {
                 Button {
-                    nearbyOpen = true
+                    nearby.peer = NearbyPeer(id: peer)
                 } label: {
                     FaIcon("qr", size: 16)
                 }

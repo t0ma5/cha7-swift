@@ -12,6 +12,7 @@
 import Foundation
 import AppKit
 import SwiftUI
+import Combine
 import UserNotifications
 import Cha7Core
 
@@ -222,33 +223,52 @@ final class AppModel: ObservableObject {
 
     // ---------- the calls (see AppModel+Calls.swift) ----------
 
+    /// The subscriptions that keep the calls' changes reaching the views.
+    private var callCancellables: Set<AnyCancellable> = []
+
     /// The calls of this device: one at a time.
     ///
     /// It is made when it is first asked for: it needs the account's key and
     /// the way to send a signal, and both are known later.
-    lazy var calls = Calls(myPub: myPub,
-                           signal: { [weak self] peer, payload in
-                               await self?.sendSignal(peer, payload)
-                           },
-                           relays: { [weak self] fresh in
-                               AppModel.iceServers(await self?.turnRelays(fresh: fresh) ?? [])
-                           },
-                           relayOnly: { [weak self] in self?.relayOnly ?? false },
-                           relayFull: { [weak self] in self?.relayAllowanceGone ?? false },
-                           busy: { false })
+    lazy var calls: Calls = {
+        let calls = Calls(myPub: myPub,
+                          signal: { [weak self] peer, payload in
+                              await self?.sendSignal(peer, payload)
+                          },
+                          relays: { [weak self] fresh in
+                              AppModel.iceServers(await self?.turnRelays(fresh: fresh) ?? [])
+                          },
+                          relayOnly: { [weak self] in self?.relayOnly ?? false },
+                          relayFull: { [weak self] in self?.relayAllowanceGone ?? false },
+                          busy: { false })
+        // The screens of a call read the call's own object through the model,
+        // so the model has to say that something changed: without this, a call
+        // that rings would only show up when something else in the app moved.
+        calls.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &callCancellables)
+        return calls
+    }()
 
     /// The calls of a group: one at a time, like the 1:1 ones.
-    lazy var groupCalls = GroupCalls(myPub: myPub,
-                                     signal: { [weak self] peer, payload, push in
-                                         await self?.sendGroupSignal(peer, payload, push: push)
-                                     },
-                                     relays: { [weak self] fresh in
-                                         AppModel.iceServers(await self?.turnRelays(fresh: fresh) ?? [])
-                                     },
-                                     relayOnly: { [weak self] in self?.relayOnly ?? false },
-                                     members: { [weak self] gid in
-                                         self?.groupMembers(gid) ?? []
-                                     })
+    lazy var groupCalls: GroupCalls = {
+        let calls = GroupCalls(myPub: myPub,
+                               signal: { [weak self] peer, payload, push in
+                                   await self?.sendGroupSignal(peer, payload, push: push)
+                               },
+                               relays: { [weak self] fresh in
+                                   AppModel.iceServers(await self?.turnRelays(fresh: fresh) ?? [])
+                               },
+                               relayOnly: { [weak self] in self?.relayOnly ?? false },
+                               members: { [weak self] gid in
+                                   self?.groupMembers(gid) ?? []
+                               })
+        // The same as the call of two people: the screen of a group call is
+        // drawn from the model's window, and the model has to say that the
+        // call changed.
+        calls.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &callCancellables)
+        return calls
+    }()
 
     /// "Relay only": every call goes through the relay, so the contact never
     /// sees this machine's IP address (the web's `p2p.relayOnly`).
@@ -1104,9 +1124,41 @@ final class AppModel: ObservableObject {
         // tick next to the name.
         try? await Task.sleep(nanoseconds: 500_000_000)
         let okHeader = Snapshot.wholeWindow(to: dir + "/header.png")
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup
+        // The call of two people: first the one that comes in (with Accept and
+        // Decline), then the call itself, with its timer.
+        calls.call = CallInfo(peer: Sample.peerAKey, sid: "snapshot", out: false,
+                              state: .ringing, since: 0, muted: false)
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okCallRinging = Snapshot.window(to: dir + "/call-ringing.png")
+        calls.call = CallInfo(peer: Sample.peerAKey, sid: "snapshot", out: true,
+                              state: .connected, since: Date().millisSinceEpoch - 65_000, muted: false)
+        calls.canVideo = true
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okCall = Snapshot.window(to: dir + "/call.png")
+        calls.call = nil
+        calls.canVideo = false
+        // The call of a group: its own screen, with the members of it.
+        groupCalls.call = GroupCallInfo(group: Sample.groupId, title: "Viaje", out: true,
+                                        state: .connected, since: Date().millisSinceEpoch - 42_000,
+                                        muted: false,
+                                        members: [GroupCallMember(pub: myPub, name: "Sam", connected: true,
+                                                                  muted: false, speaking: true),
+                                                  GroupCallMember(pub: Sample.peerAKey, name: "Ana", connected: true,
+                                                                  muted: false, speaking: false),
+                                                  GroupCallMember(pub: Sample.peerBKey, name: "Beto", connected: true,
+                                                                  muted: true, speaking: false)])
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okGroupCall = Snapshot.window(to: dir + "/group-call.png")
+        groupCalls.call = nil
+        // The nearby chat: the code on the screen and the words of how it
+        // works. It is a sheet of its own.
+        AppModel.nearbyState.peer = NearbyPeer(id: Sample.peerAKey)
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okNearby = Snapshot.sheet(to: dir + "/nearby.png")
+        AppModel.nearbyState.peer = nil
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okGroupCall && okNearby
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + group-call.png + nearby.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

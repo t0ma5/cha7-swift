@@ -667,10 +667,13 @@ swift run Cha7App --snapshot=/tmp/cha7 --appearance=light   # ...and the light o
 ./make-app.sh && open build/cha7.app                   # the app itself, as a .app
 ```
 
-The snapshot writes two pictures: `window.png` (the chat) and `settings.png` (the
-account's own screen, which is a sheet — a sheet is a window of its own, so it
-needs its own capture). `--appearance=light|dark` picks the one to look at,
-because every colour in the app is a named one that changes with it.
+The snapshot writes one picture of each screen of the app: `window.png` (the
+chat), `settings.png` (the account's own screen, which is a sheet — a sheet is a
+window of its own, so it needs its own capture), `call-ringing.png` and
+`call.png` (the call of two people: first the one that comes in, then the one
+that is running), `group-call.png` (the call of a group) and `nearby.png` (the
+nearby chat). `--appearance=light|dark` picks the one to look at, because every
+colour in the app is a named one that changes with it.
 
 `ImageRenderer` cannot draw a view that AppKit backs (a `List`, a
 `TextField`): it draws the 🚫 placeholder, so an offscreen render of the two

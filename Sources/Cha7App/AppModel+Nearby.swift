@@ -5,7 +5,29 @@
 import Foundation
 import Cha7Core
 
+/// The contact of a nearby chat.
+public struct NearbyPeer: Identifiable {
+    /// The contact's public key.
+    public let id: String
+
+    public init(id: String) { self.id = id }
+}
+
+/// The nearby chat that is open: which contact it is.
+///
+/// It is the app's own state, like the settings screen and the safety
+/// number, so the chat that opens it and the picture that shows it are the
+/// same door.
+final class NearbyState: ObservableObject {
+    /// The contact whose nearby chat is open (nil: none).
+    @Published var peer: NearbyPeer?
+}
+
 extension AppModel {
+    /// Which nearby chat is open.
+    static let nearbyState = NearbyState()
+
+
     /// The key a nearby chat with this contact uses: the key the two
     /// accounts share (X25519 of mine and theirs, then HKDF).
     ///
