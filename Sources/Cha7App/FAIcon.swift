@@ -79,20 +79,40 @@ struct FaIcon: View {
     let name: String
     /// The height of the icon, in points: the size of the text.
     let size: CGFloat
+    /// Always the web's own drawing, never the system's icon.
+    ///
+    /// The check of the icons (`scripts/fa-parity`) compares the app's
+    /// drawing of the web's paths with the browser's, so it needs the path
+    /// and not the symbol: with this on, the icon is drawn as the web draws
+    /// it, whatever the system has for that job.
+    var webOnly: Bool = false
 
-    init(_ name: String, size: CGFloat) {
+    init(_ name: String, size: CGFloat, webOnly: Bool = false) {
         self.name = name
         self.size = size
+        self.webOnly = webOnly
     }
 
     /// The height it is drawn at: the size of the text, which the app can
     /// make bigger, exactly as the web's rem does.
     private var height: CGFloat {
-        size * cha7TextScale.current
+        #if FA_PARITY
+        // The check of the icons draws them alone, without the app's text
+        // size (it does not compile the whole app).
+        return size
+        #else
+        return size * cha7TextScale.current
+        #endif
     }
 
     var body: some View {
-        if let icon = FAStore.icon(name) {
+        // The icons of the interface are the system's (macos/UI-UX.md, step 7:
+        // the glass refactor). The marks of the brand — the logo, Nearby, P2P —
+        // are the web's own drawing, and so is every icon the system has no
+        // name for.
+        if !webOnly, let symbol = SFSymbols.symbol(for: name) {
+            SfIcon(symbol, height: height)
+        } else if let icon = FAStore.icon(name) {
             FaShape(icon: icon)
                 .fill(style: FillStyle(eoFill: false))
                 .frame(width: icon.width(for: height), height: height)

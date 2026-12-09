@@ -7,19 +7,20 @@
 // unread badge.
 //
 // What a row says is ChatList.svelte's, in its order of precedence: an avatar
-// that is the same person's colour on both clients, the name, then the preview
-// (a block first, because it outranks the last message; then "You: "; then
-// "No messages yet"), and on the right when it was, the pin and mute marks and
-// the unread count. A request is the same row, quieter: a "?" avatar instead of
-// a letter, its last line with no "You:", and no pin or mute mark. What a row
-// does NOT say yet is what a call, a P2P chat or a group's mention would say
-// ("Is calling", the "@"), because none of those exist in this port yet.
+// that is the same person's colour on both clients (or the photo the contact
+// has, in the circle), the name, then the preview (a block first, because it
+// outranks the last message; then "You: "; then "No messages yet"), and on the
+// right when it was, the timer, the pin and mute marks, and the unread count
+// with the "@" of a mention. A request is the same row, quieter: a "?" avatar
+// instead of a letter, its last line with no "You:", and no pin, mute or timer
+// mark.
 //
 // The actions live in a context menu on the row, and in that same menu in the
 // sidebar's toolbar for whichever chat is selected: on the web they are in the
 // chat's own info panel, a screen this port does not have, and a menu that only
 // a right-click opens is otherwise invisible to a keyboard.
 
+import AppKit
 import SwiftUI
 import Cha7Core
 
@@ -63,8 +64,6 @@ struct ChatListView: View {
     @State private var clearing: Contact?
 
 
-    /// The row the pointer is on, so it can be drawn the way the web draws it.
-    @State private var hovering: String?
     /// The search field has the focus: the web's field grows a green edge.
     @FocusState private var filtering: Bool
 
@@ -85,7 +84,11 @@ struct ChatListView: View {
             if tabsShown { tabPills }
             rows
         }
-        .background(Cha7Palette.bg)
+        // The list vibrates: the material of macOS, with the veil over it
+        // that keeps the words on top readable. The open chat does not (the
+        // chat log paints its own opaque background): the list vibrates, the
+        // document does not.
+        .background(Cha7Glass())
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Menu {
@@ -351,42 +354,89 @@ struct ChatListView: View {
 
     /// The list itself: the requests first, the chats under them, and only the
     /// chats scroll.
+    ///
+    /// It is a real `List` now (UI-UX.md, 2.8): the selection, the focus with
+    /// the keyboard, the hover and the separators are the system's, and the
+    /// rows keep the marks the web draws on them.
     private var rows: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if !requestsShown.isEmpty {
-                    sectionTitle("Requests")
-                    ForEach(requestsShown) { chat in
+        List(selection: listSelection) {
+            listContent
+        }
+        // The list of macOS: its own separators and its own selection, with
+        // the material of the app behind them (the vibrancy of the step
+        // before).
+        .scrollContentBackground(.hidden)
+        .tint(Cha7Palette.accent)
+    }
+
+    /// What is in the list: the requests, the chats under them, and the
+    /// archived ones behind their own entry.
+    @ViewBuilder
+    private var listContent: some View {
+        if !requestsShown.isEmpty {
+            Section {
+                ForEach(requestsShown) { chat in
+                    chatRow(chat)
+                        .tag(chat.pub)
+                }
+            } header: {
+                sectionTitle("Requests")
+            }
+        }
+        if !chatsShown.isEmpty {
+            if requestsShown.isEmpty {
+                Section {
+                    ForEach(chatsShown) { chat in
                         chatRow(chat)
+                            .tag(chat.pub)
                     }
                 }
-                if !chatsShown.isEmpty {
+            } else {
+                Section {
+                    ForEach(chatsShown) { chat in
+                        chatRow(chat)
+                            .tag(chat.pub)
+                    }
+                } header: {
                     // The web only names the second list when there is a first
                     // one: a heading called "Chats" over an unheaded list is
                     // noise, and "Requests" over "Chats" is the pair.
-                    if !requestsShown.isEmpty {
-                        sectionTitle("Chats")
-                    }
-                    ForEach(chatsShown) { chat in
-                        chatRow(chat)
-                    }
-                }
-                // The archived chats: behind their own entry, at the end of
-                // the list, and out of it while it is closed.
-                if !archivedAll.isEmpty {
-                    archivedEntry
-                    if showingArchived {
-                        ForEach(archivedShown) { chat in
-                            chatRow(chat)
-                        }
-                    }
-                }
-                if chatsShown.isEmpty && requestsShown.isEmpty {
-                    EmptyChatList(query: model.searchText)
+                    sectionTitle("Chats")
                 }
             }
-            .padding(.bottom, 8)
         }
+        // The archived chats: behind their own entry, at the end of
+        // the list, and out of it while it is closed.
+        if !archivedAll.isEmpty {
+            Section {
+                archivedEntry
+                if showingArchived {
+                    ForEach(archivedShown) { chat in
+                        chatRow(chat)
+                            .tag(chat.pub)
+                    }
+                }
+            }
+        }
+        if chatsShown.isEmpty && requestsShown.isEmpty {
+            EmptyChatList(query: model.searchText)
+        }
+    }
+
+    /// The list's selection: the chat that is open.
+    ///
+    /// The selection of the list and the open chat are the same thing, so
+    /// picking a row opens the chat (the web's rule) and the row of the open
+    /// chat is the one the system highlights. The opening itself is the
+    /// model's (`openChat`), because opening a chat is more than moving a
+    /// selection: it reads the chat, tells the server it was read and
+    /// reloads the lists.
+    private var listSelection: Binding<String?> {
+        Binding(get: { model.openPeer },
+                set: { peer in
+                    guard let peer, peer != model.openPeer else { return }
+                    Task { await model.openChat(peer) }
+                })
     }
 
     /// The requests the tab leaves standing: in "Groups", only the groups
@@ -470,8 +520,7 @@ struct ChatListView: View {
     /// One chat: the avatar, the name and the preview, and on the right the
     /// marks and the time over the badge.
     private func chatRow(_ chat: Contact) -> some View {
-        let active = model.openPeer == chat.pub
-        return HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             ChatAvatar(chat: chat, index: tintIndex(of: chat))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
@@ -500,8 +549,17 @@ struct ChatListView: View {
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 4) {
                     // The Requests section draws neither mark: a chat that is
-                    // not mine yet has nothing to pin or mute.
+                    // not mine yet has nothing to pin, to mute or to make
+                    // disappear.
                     if chat.status != .request {
+                        // The timer of a chat whose messages disappear (the
+                        // web's `c.ttl`, ChatList.svelte:116).
+                        if model.timer(of: chat.pub) > 0 {
+                            FaIcon("timer", size: 12)
+                                .foregroundStyle(Cha7Palette.muted)
+                                .help("Disappearing messages")
+                                .accessibilityLabel("Disappearing messages")
+                        }
                         if chat.pinned {
                             FaIcon("pin", size: 12)
                                 .foregroundStyle(Cha7Palette.muted)
@@ -519,46 +577,40 @@ struct ChatListView: View {
                             .foregroundStyle(Cha7Palette.muted)
                     }
                 }
-                if chat.unread > 0 && chat.status != .blocked {
-                    // A muted chat keeps its own count — it just does not nag
-                    // from outside, and so it is drawn quietly instead of in
-                    // the colour that asks for attention.
-                    Text(chat.unread > 99 ? "99+" : String(chat.unread))
-                        .font(Cha7Type.badge)
-                        .foregroundStyle(chat.muted ? Cha7Palette.muted : Cha7Palette.attentionInk)
-                        .padding(.horizontal, 7)
-                        .frame(minWidth: 20)
-                        .background(Capsule().fill(chat.muted ? Cha7Palette.panel2 : Cha7Palette.yellow))
+                HStack(spacing: 4) {
+                    // The "@" of a mention: a message of the group names me.
+                    // It is shown even when the group is silenced (the web's
+                    // row, ChatList.svelte:120).
+                    if (chat.group?.mentions ?? 0) > 0 {
+                        FaIcon("at", size: 10)
+                            .foregroundStyle(Cha7Palette.attentionInk)
+                            .padding(.horizontal, 5)
+                            .frame(minHeight: 18)
+                            .background(Capsule().fill(Cha7Palette.yellow))
+                            .help("You were mentioned")
+                            .accessibilityLabel("You were mentioned")
+                    }
+                    if chat.unread > 0 && chat.status != .blocked {
+                        // A muted chat keeps its own count — it just does not nag
+                        // from outside, and so it is drawn quietly instead of in
+                        // the colour that asks for attention.
+                        Text(chat.unread > 99 ? "99+" : String(chat.unread))
+                            .font(Cha7Type.badge)
+                            .foregroundStyle(chat.muted ? Cha7Palette.muted : Cha7Palette.attentionInk)
+                            .padding(.horizontal, 7)
+                            .frame(minWidth: 20)
+                            .background(Capsule().fill(chat.muted ? Cha7Palette.panel2 : Cha7Palette.yellow))
+                    }
                 }
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 9)
-        .background(rowBackground(active: active, hovered: hovering == chat.pub))
-        // The open chat says so with a green bar on its left edge, the way the
-        // web's active row does (an inset shadow).
-        .overlay(alignment: .leading) {
-            if active {
-                Rectangle()
-                    .fill(Cha7Palette.accent)
-                    .frame(width: 3)
-            }
-        }
         .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
         // The whole row is the target, not just the pixels of its text: a
         // sidebar row you have to hit exactly is a row you right-click twice.
         .contentShape(Rectangle())
-        .onTapGesture { Task { await model.openChat(chat.pub) } }
-        .onHover { hovering = $0 ? chat.pub : (hovering == chat.pub ? nil : hovering) }
         .contextMenu { actions(chat) }
-    }
-
-    /// The row's own background: the open chat is the raised grey with the
-    /// green edge, a row under the pointer is the panel.
-    private func rowBackground(active: Bool, hovered: Bool) -> Color {
-        if active { return Cha7Palette.panel2 }
-        if hovered { return Cha7Palette.panel }
-        return .clear
     }
 
     /// What goes under the name.
@@ -655,6 +707,10 @@ private struct ChatAvatar: View {
     let chat: Contact
     /// Its place among my contacts (the oldest first), for the colour.
     let index: Int?
+    /// The model: the photo of a contact is the model's.
+    @EnvironmentObject private var model: AppModel
+    /// The photo, once it is decoded (the web's `Avatar.svelte`).
+    @State private var photo: NSImage?
 
     /// The logo's four, then the four the web added, with the ink it puts on
     /// each (`.avatar.t0` … `.avatar.t7`).
@@ -672,12 +728,34 @@ private struct ChatAvatar: View {
     var body: some View {
         ZStack {
             Circle().fill(background)
-            Text(letter)
-                .font(Cha7Type.avatar)
-                .foregroundStyle(ink)
+            if let photo {
+                // The photo of a contact, cropped in the circle (the web's
+                // `object-fit: cover` in a round box).
+                Image(nsImage: photo)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 44, height: 44)
+                    .clipShape(Circle())
+            } else {
+                Text(letter)
+                    .font(Cha7Type.avatar)
+                    .foregroundStyle(ink)
+            }
         }
         .frame(width: 44, height: 44)
+        .clipShape(Circle())
+        // The photo is read away from the list: a list of chats is never
+        // stopped by a picture (the web's `avUrls`).
+        .task(id: source) {
+            photo = await AppModel.avatarPhotos.photo(of: chat.pub, source: source)
+        }
         .accessibilityHidden(true)
+    }
+
+    /// The photo of this chat, as it travels (base64url), when there is one
+    /// to draw.
+    private var source: String? {
+        model.avatarSource(for: chat)
     }
 
     /// The colour of this chat: its place in the list of my contacts (the

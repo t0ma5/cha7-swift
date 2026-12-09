@@ -190,8 +190,10 @@ final class Stage2StoreTests: XCTestCase {
         let store = try Store(path: ":memory:")
         // The database itself refuses one id, so the refusal is the database's
         // and not the store's.
+        // The rows live behind a view now (the sealed one), and a view has
+        // no BEFORE trigger: the refusal comes from an INSTEAD OF one.
         try store.db.exec("""
-            CREATE TRIGGER no_second BEFORE INSERT ON messages
+            CREATE TRIGGER no_second INSTEAD OF INSERT ON messages
             BEGIN SELECT CASE WHEN NEW.id = 'm2' THEN RAISE(ABORT, 'not m2') END; END
             """)
         let taken = await store.store([message("m1", ts: 1), message("m2", ts: 2), message("m3", ts: 3)], now: now)
@@ -208,7 +210,9 @@ final class Stage2StoreTests: XCTestCase {
     func testABatchTheDatabaseRefusesIsNotAcked() async throws {
         let store = try Store(path: ":memory:")
         _ = await store.store([message("kept")], now: now)
-        try store.db.exec("DROP TABLE messages")
+        // The rows live behind a view now (the sealed one), so the view is
+        // what goes: the database refuses the batch, which is the point.
+        try store.db.exec("DROP VIEW messages")
         let taken = await store.store([message("lost1"), message("lost2")], now: now)
         XCTAssertEqual(taken, [.failed, .failed])
     }

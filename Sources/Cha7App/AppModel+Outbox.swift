@@ -201,6 +201,10 @@ extension AppModel {
             // The message left: this device drops its own copy of the content
             // of a view-once message.
             dropOnceContent(peer: message.peer, id: message.id)
+            // A reaction that waited behind this message goes now, right
+            // behind it (the web's `prepareOutbox`: the copy of a message
+            // that has not gone out yet keeps waiting).
+            await flushControls(peer: message.peer)
             return nil
         }
         errorText = error.message
@@ -234,10 +238,15 @@ extension AppModel {
             // off the page the window draws as well, and its bubble's retry is
             // how it comes back.
             guard let rows = try? store?.listMessages(peer: peer) else { break }
+            var stopped = false
             for row in rows where Self.isQueued(row) {
                 guard let error = await retry(message: row) else { continue }
-                if error.retry { break }
+                if error.retry { stopped = true; break }
             }
+            // The controls of this chat go out behind its messages: a
+            // reaction to a message of mine that has not gone out yet waits
+            // for it (the web's `prepareOutbox`).
+            if !stopped { await flushControls(peer: peer) }
         } while state.again.contains(peer)
         armOutboxRetry()
     }
@@ -247,9 +256,16 @@ extension AppModel {
     /// a send to one inbox is never in flight beside a send to another.
     func resendAllFailed() async {
         guard let store else { return }
+        // The controls that wait are a queue of their own: the chats that
+        // have one are walked too (the web's `flushOutbox` is one pass over
+        // one list).
+        await restoreControls()
         var peers: [String] = []
         try? store.db.query(Self.queuedPeersSQL) { row in
             if let peer = row.text(0), !peer.isEmpty { peers.append(peer) }
+        }
+        for peer in controlQueue.controls.map(\.peer) where !peers.contains(peer) {
+            peers.append(peer)
         }
         for peer in peers { await resendFailed(peer: peer) }
     }
@@ -272,7 +288,7 @@ extension AppModel {
         } else {
             await send(text)
         }
-        guard queuedCount > 0 else {
+        guard queuedCount > 0 || !controlQueue.controls.isEmpty else {
             outbox.delay = OutboxState.retryFloor   // empty queue: the next burst starts short again
             return
         }
@@ -286,6 +302,9 @@ extension AppModel {
     func resumeOutbox() async {
         guard store != nil, !outbox.resumed else { return }
         outbox.resumed = true
+        // The controls that did not go out are in the kv table: they come
+        // back with the rows.
+        await restoreControls()
         await resendAllFailed()
     }
 
@@ -296,7 +315,9 @@ extension AppModel {
     func armOutboxRetry() {
         let state = outbox
         guard state.timer == nil else { return }
-        guard queuedCount > 0 else {
+        // The messages that wait, or the controls that wait: the ladder
+        // brings both back (the web has one queue and it holds both).
+        guard queuedCount > 0 || !controlQueue.controls.isEmpty else {
             state.delay = OutboxState.retryFloor
             return
         }
@@ -341,7 +362,9 @@ extension AppModel {
                                ttl: row.ttl))
         case let .some(kind):
             guard let media = row.media, let asMedia = MediaKind(rawValue: kind.rawValue) else { return nil }
-            return .media(.init(kind: asMedia, name: myName, blob: media.blob, mime: media.mime,
+            // The blob as the other side sees it: the id the chunks are stored
+            // under, and no `src` (that one is this device's own bookkeeping).
+            return .media(.init(kind: asMedia, name: myName, blob: media.wireBlob, mime: media.mime,
                                 w: media.w, h: media.h, dur: media.dur, thumb: media.thumb,
                                 fname: media.fname,
                                 caption: row.text.isEmpty ? nil : row.text,

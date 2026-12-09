@@ -223,6 +223,23 @@ public struct MentionInsertion: Sendable, Equatable {
     }
 }
 
+/// A piece of a message's text: plain words, or the mention of a member.
+///
+/// The port of the web's `mentionParts` (`web/src/lib/groups.ts:383`): the
+/// text is split at the "@Name" tokens of the members, so that the ones that
+/// are a mention can be drawn in their own colour.
+public struct MentionPart: Sendable, Equatable {
+    /// The words of the piece.
+    public var text: String
+    /// The piece is the "@Name" of a member.
+    public var isMention: Bool
+
+    public init(text: String, isMention: Bool = false) {
+        self.text = text
+        self.isMention = isMention
+    }
+}
+
 // MARK: - The rules
 
 public enum GroupFlow {
@@ -569,6 +586,57 @@ public enum GroupFlow {
         for member in members where !member.name.isEmpty && found.contains(member.name) {
             out.append(member.pub)
             if out.count >= Cha7Protocol.maxMentions { break }
+        }
+        return out
+    }
+
+    /// The text split at the "@Name" tokens of the members, for the
+    /// highlight.
+    ///
+    /// The longest names first, so "@Ann Lee" is not cut at "@Ann". A mention
+    /// starts the text or follows a space or an opening bracket or quote (not
+    /// the "@" of an e-mail address) and does not run on into a longer word
+    /// ("@Bobby" is not Bo).
+    ///
+    /// (`mentionParts` in web/src/lib/groups.ts:383.)
+    ///
+    /// The offsets are UTF-16, as they are in the web client.
+    public static func mentionParts(_ text: String, names: [String]) -> [MentionPart] {
+        let units = Array(text.utf16)
+        // The tokens, longest first (and by name, so the split is the same
+        // on every device).
+        let toks = Array(Set(names.filter { !$0.isEmpty }))
+            .sorted { a, b in
+                a.utf16.count != b.utf16.count ? a.utf16.count > b.utf16.count : a < b
+            }
+            .map { Array("@\($0)".utf16) }
+        guard !toks.isEmpty, units.contains(0x40) else { return [MentionPart(text: text)] }
+        var out: [MentionPart] = []
+        // Where the plain words run from.
+        var plainStart = 0
+        var i = 0
+        while i < units.count {
+            let opens = units[i] == 0x40 && (i == 0 || isMentionOpener(units[i - 1]))
+            if opens, let tok = toks.first(where: { token in
+                guard i + token.count <= units.count else { return false }
+                guard Array(units[i..<(i + token.count)]) == token else { return false }
+                // The token must not run on into a longer word.
+                let after = i + token.count
+                guard after < units.count else { return true }
+                return !isWordUnit(units[after])
+            }) {
+                if i > plainStart {
+                    out.append(MentionPart(text: String(decoding: units[plainStart..<i], as: UTF16.self)))
+                }
+                out.append(MentionPart(text: String(decoding: tok, as: UTF16.self), isMention: true))
+                i += tok.count
+                plainStart = i
+                continue
+            }
+            i += 1
+        }
+        if plainStart < units.count {
+            out.append(MentionPart(text: String(decoding: units[plainStart...], as: UTF16.self)))
         }
         return out
     }

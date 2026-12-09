@@ -80,6 +80,38 @@ final class OnceTests: XCTestCase {
         XCTAssertFalse(Once.hasContent(scrubbed), "after the scrub it does not")
     }
 
+    /// In a group: how many of the members opened it, and the words the web
+    /// uses for it: "Photo · view once · Opened 2/4" (once.ts:95).
+    func testInAGroupItSaysHowManyMembersOpenedIt() {
+        var mine = closed()
+        mine.out = true
+        mine.once = OnceInfo(st: .out, k: .image)
+        mine.mem = [
+            "ann": MemberState(st: "sent"),
+            "beto": MemberState(st: "sent", o: now),
+            "cara": MemberState(st: "sent", o: now)
+        ]
+        let count = Once.openedCount(mine.mem)
+        XCTAssertEqual(count.opened, 2, "two of the three opened it")
+        XCTAssertEqual(count.of, 3)
+        XCTAssertEqual(Once.label(mine, now: now), "Photo · view once · Opened 2/3")
+        // Nobody opened it: it says what it was, and nothing else.
+        mine.mem = ["ann": MemberState(st: "sent"), "beto": MemberState(st: "sent")]
+        XCTAssertEqual(Once.label(mine, now: now), "Photo · view once")
+        // The count of a row with no members at all.
+        XCTAssertEqual(Once.openedCount(nil).opened, 0)
+        XCTAssertEqual(Once.openedCount(nil).of, 0)
+    }
+
+    /// A 1:1 says "Opened" and nothing more: there is no group to count.
+    func testAOneToOneHasNoCount() {
+        var mine = closed()
+        mine.out = true
+        mine.once = OnceInfo(st: .out, k: .image, at: now)
+        XCTAssertNil(mine.mem)
+        XCTAssertEqual(Once.label(mine, now: now), "Opened")
+    }
+
     /// The words: a photo is a photo, a voice note has no name and an audio
     /// file has one — that is the whole difference between the two.
     func testTheNames() {

@@ -85,4 +85,51 @@ extension AppModel {
         let img = store.chatState(peer)["avImg"]?.stringValue ?? ""
         return img.isEmpty ? nil : img
     }
+
+    /// The photo of a chat, as it travels (base64url), when this device has
+    /// one to draw.
+    ///
+    /// The web's rule (Avatar.svelte:33 and its `avatarUrl`): a photo is
+    /// drawn for a contact of mine — not for a group, not for someone I
+    /// blocked, not for a request that is not accepted yet, and not for my
+    /// own notes chat, which shows its initial.
+    func avatarSource(for chat: Contact) -> String? {
+        guard chat.group == nil, chat.status == .accepted, !isNotes(chat.pub) else { return nil }
+        return avatar(of: chat.pub)
+    }
+}
+
+// MARK: - The photos of the chat list
+
+/// The profile photos the chat list draws.
+///
+/// A photo is a small square that travels base64url: it is decoded away
+/// from the list, and the same photo is decoded once (the web's `avUrls`).
+@MainActor
+final class AvatarPhotos {
+    /// The pictures, by the account key.
+    private var images: [String: NSImage] = [:]
+    /// The photo each picture came from: a photo that changed is drawn again.
+    private var sources: [String: String] = [:]
+
+    /// The picture of a chat, or nil: no photo here, or one this device
+    /// cannot read.
+    ///
+    /// The bytes are decoded off the main thread, so a long list is not
+    /// stopped by a picture.
+    func photo(of pub: String, source: String?) async -> NSImage? {
+        guard let source, !source.isEmpty else { return nil }
+        if sources[pub] == source, let known = images[pub] { return known }
+        guard let data = await Task.detached(priority: .utility) { Base64URL.decode(source) }.value,
+              let image = NSImage(data: data) else { return nil }
+        sources[pub] = source
+        images[pub] = image
+        return image
+    }
+}
+
+extension AppModel {
+    /// The photos of the chat list (the web's `avUrls`): one box for the
+    /// app, like the other shared states.
+    static let avatarPhotos = AvatarPhotos()
 }

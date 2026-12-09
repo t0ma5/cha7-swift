@@ -30,6 +30,7 @@
 // objects on both clients, and a chain key is base64url text — IndexedDB could
 // hold a Uint8Array, this one holds the same bytes as text.
 
+import CSQLite
 import Foundation
 
 /// The half of a chat's ordering that a page needs: two messages can share a
@@ -244,12 +245,462 @@ public final class Store: Sendable {
             // off.
             "ALTER TABLE messages ADD COLUMN imported TEXT",
         ],
+        [
+            // The app lock: the content of a row leaves the clear columns and
+            // goes into a sealed blob.
+            //
+            // The tables become views over the tables as they are on disk: the
+            // columns the database orders, pages by and filters on stay in the
+            // clear (they are metadata, and a query must not have to open a
+            // row to answer), and the content — the text of a message, the
+            // quote it answers, the name of a chat — is sealed into one blob
+            // with the database key.
+            //
+            // The view is what opens it again: the app reads the same rows it
+            // always read, and the seal happens inside SQLite's own triggers,
+            // so the plaintext never reaches the file.
+            "ALTER TABLE messages RENAME TO messages_raw",
+            "ALTER TABLE messages_raw ADD COLUMN sealed BLOB",
+            "ALTER TABLE contacts RENAME TO contacts_raw",
+            "ALTER TABLE contacts_raw ADD COLUMN sealed BLOB",
+            "ALTER TABLE kv ADD COLUMN sealed BLOB",
+            Store.messagesView,
+            Store.messagesInsert,
+            Store.messagesUpdate,
+            Store.messagesDelete,
+            Store.contactsView,
+            Store.contactsInsert,
+            Store.contactsUpdate,
+            Store.contactsDelete,
+            Store.kvSealInsert,
+            Store.kvSealUpdate,
+        ],
     ]
+
+    // MARK: - The app lock: the sealed views
+
+    /// The messages the app reads: the rows as they are, with the content
+    /// opened.
+    ///
+    /// A row with no `sealed` blob is a plain row, and the plain columns are
+    /// what it shows; a row with one is sealed, and the content comes out of
+    /// the blob. The columns the database orders, pages by and filters on are
+    /// never sealed.
+    static let messagesView = """
+        CREATE VIEW messages AS
+        SELECT peer, id, out, sender, ts, sts, rcv, status, ptype, kind,
+               CASE WHEN sealed IS NULL THEN text
+                    ELSE json_extract(cha7_open('messages', peer || '|' || id, sealed), '$.text') END AS text,
+               media, have,
+               CASE WHEN sealed IS NULL THEN reply
+                    ELSE json_extract(cha7_open('messages', peer || '|' || id, sealed), '$.reply') END AS reply,
+               once, edited, deleted, starred, fwd, react_me, react_them, ttl, exp,
+               CASE WHEN sealed IS NULL THEN card
+                    ELSE json_extract(cha7_open('messages', peer || '|' || id, sealed), '$.card') END AS card,
+               CASE WHEN sealed IS NULL THEN loc
+                    ELSE json_extract(cha7_open('messages', peer || '|' || id, sealed), '$.loc') END AS loc,
+               mem, sys,
+               CASE WHEN sealed IS NULL THEN reacts
+                    ELSE json_extract(cha7_open('messages', peer || '|' || id, sealed), '$.reacts') END AS reacts,
+               CASE WHEN sealed IS NULL THEN mentions
+                    ELSE json_extract(cha7_open('messages', peer || '|' || id, sealed), '$.mentions') END AS mentions,
+               rc, imported,
+               CASE WHEN sealed IS NULL THEN body
+                    ELSE json_extract(cha7_open('messages', peer || '|' || id, sealed), '$.body') END AS body
+        FROM messages_raw
+        """
+
+    /// A message that is written: the row goes in, and the trigger seals the
+    /// content into the blob (or leaves it in the clear, when the lock is
+    /// off). The payload that arrived is kept when the writer has none: a
+    /// change of one field must not erase it.
+    static let messagesInsert = """
+        CREATE TRIGGER messages_insert INSTEAD OF INSERT ON messages
+        BEGIN
+            INSERT OR IGNORE INTO messages_raw (peer, id, out, sender, ts, sts, rcv, status, ptype, kind,
+                                               text, media, have, reply, once, edited, deleted, starred, fwd,
+                                               react_me, react_them, ttl, exp, card, loc, mem, sys, reacts,
+                                               mentions, rc, imported, body, sealed)
+            VALUES (NEW.peer, NEW.id, COALESCE(NEW.out, 0), NEW.sender, COALESCE(NEW.ts, 0), NEW.sts, NEW.rcv,
+                    COALESCE(NEW.status, 'received'), NEW.ptype,
+                    NEW.kind, '', NEW.media, COALESCE(NEW.have, 0), NULL, NEW.once, NEW.edited,
+                    COALESCE(NEW.deleted, 0), COALESCE(NEW.starred, 0),
+                    COALESCE(NEW.fwd, 0), NEW.react_me, NEW.react_them, NEW.ttl, NEW.exp, NULL, NULL, NEW.mem, NEW.sys,
+                    NULL, NULL, NEW.rc, NEW.imported, NULL, NULL);
+            UPDATE messages_raw SET
+                out = COALESCE(NEW.out, 0), sender = NEW.sender, ts = COALESCE(NEW.ts, 0), sts = NEW.sts, rcv = NEW.rcv,
+                status = COALESCE(NEW.status, 'received'), ptype = NEW.ptype, kind = NEW.kind,
+                text = CASE WHEN cha7_locked() = 1 THEN '' ELSE COALESCE(NEW.text, '') END,
+                media = NEW.media, have = COALESCE(NEW.have, 0),
+                reply = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.reply END,
+                once = NEW.once, edited = NEW.edited, deleted = COALESCE(NEW.deleted, 0),
+                starred = COALESCE(NEW.starred, 0), fwd = COALESCE(NEW.fwd, 0),
+                react_me = NEW.react_me, react_them = NEW.react_them, ttl = NEW.ttl, exp = NEW.exp,
+                card = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.card END,
+                loc = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.loc END,
+                mem = NEW.mem, sys = NEW.sys,
+                reacts = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.reacts END,
+                mentions = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.mentions END,
+                rc = NEW.rc, imported = NEW.imported,
+                body = CASE WHEN cha7_locked() = 1 THEN NULL ELSE COALESCE(NEW.body, messages_raw.body) END,
+                sealed = CASE WHEN cha7_locked() = 1
+                    THEN cha7_seal('messages', NEW.peer || '|' || NEW.id,
+                        json_object('text', NEW.text, 'reply', NEW.reply, 'card', NEW.card, 'loc', NEW.loc,
+                                    'sys', NEW.sys, 'reacts', NEW.reacts, 'mentions', NEW.mentions,
+                                    'body', COALESCE(NEW.body,
+                                        json_extract(cha7_open('messages', NEW.peer || '|' || NEW.id, messages_raw.sealed), '$.body'))))
+                    ELSE NULL END
+            WHERE peer = NEW.peer AND id = NEW.id;
+        END
+        """
+
+    /// A message that is changed: the whole row is written again, and the
+    /// content is sealed again with it. The values the writer did not name
+    /// come from the view, which already has them open.
+    static let messagesUpdate = """
+        CREATE TRIGGER messages_update INSTEAD OF UPDATE ON messages
+        BEGIN
+            UPDATE messages_raw SET
+                peer = NEW.peer, id = NEW.id,
+                out = COALESCE(NEW.out, 0), sender = NEW.sender, ts = COALESCE(NEW.ts, 0), sts = NEW.sts, rcv = NEW.rcv,
+                status = COALESCE(NEW.status, 'received'), ptype = NEW.ptype, kind = NEW.kind,
+                text = CASE WHEN cha7_locked() = 1 THEN '' ELSE COALESCE(NEW.text, '') END,
+                media = NEW.media, have = COALESCE(NEW.have, 0),
+                reply = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.reply END,
+                once = NEW.once, edited = NEW.edited, deleted = COALESCE(NEW.deleted, 0),
+                starred = COALESCE(NEW.starred, 0), fwd = COALESCE(NEW.fwd, 0),
+                react_me = NEW.react_me, react_them = NEW.react_them, ttl = NEW.ttl, exp = NEW.exp,
+                card = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.card END,
+                loc = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.loc END,
+                mem = NEW.mem, sys = NEW.sys,
+                reacts = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.reacts END,
+                mentions = CASE WHEN cha7_locked() = 1 THEN NULL ELSE NEW.mentions END,
+                rc = NEW.rc, imported = NEW.imported,
+                body = CASE WHEN cha7_locked() = 1 THEN NULL ELSE COALESCE(NEW.body, messages_raw.body) END,
+                sealed = CASE WHEN cha7_locked() = 1
+                    THEN cha7_seal('messages', NEW.peer || '|' || NEW.id,
+                        json_object('text', NEW.text, 'reply', NEW.reply, 'card', NEW.card, 'loc', NEW.loc,
+                                    'sys', NEW.sys, 'reacts', NEW.reacts, 'mentions', NEW.mentions,
+                                    'body', COALESCE(NEW.body,
+                                        json_extract(cha7_open('messages', NEW.peer || '|' || NEW.id, messages_raw.sealed), '$.body'))))
+                    ELSE NULL END
+            WHERE peer = OLD.peer AND id = OLD.id;
+        END
+        """
+
+    /// A message that is gone.
+    static let messagesDelete = """
+        CREATE TRIGGER messages_delete INSTEAD OF DELETE ON messages
+        BEGIN
+            DELETE FROM messages_raw WHERE peer = OLD.peer AND id = OLD.id;
+        END
+        """
+
+    /// The chats the app reads: the rows as they are, with the name, the
+    /// alias and the preview opened. What the list orders and filters on
+    /// (the status, the pin, the hour of the newest message, the unread
+    /// count) stays in the clear.
+    static let contactsView = """
+        CREATE VIEW contacts AS
+        SELECT pub,
+               CASE WHEN sealed IS NULL THEN name
+                    ELSE json_extract(cha7_open('contacts', pub, sealed), '$.name') END AS name,
+               CASE WHEN sealed IS NULL THEN alias
+                    ELSE json_extract(cha7_open('contacts', pub, sealed), '$.alias') END AS alias,
+               status, added, last_ts,
+               CASE WHEN sealed IS NULL THEN last_text
+                    ELSE json_extract(cha7_open('contacts', pub, sealed), '$.last_text') END AS last_text,
+               last_out, unread, pinned, muted, verified, archived, grp
+        FROM contacts_raw
+        """
+
+    /// A chat that is written.
+    static let contactsInsert = """
+        CREATE TRIGGER contacts_insert INSTEAD OF INSERT ON contacts
+        BEGIN
+            INSERT OR IGNORE INTO contacts_raw (pub, name, alias, status, added, last_ts, last_text, last_out,
+                                                unread, pinned, muted, verified, archived, grp, sealed)
+            VALUES (NEW.pub, '', '', COALESCE(NEW.status, 'request'), COALESCE(NEW.added, 0),
+                    COALESCE(NEW.last_ts, 0), '', COALESCE(NEW.last_out, 0), COALESCE(NEW.unread, 0),
+                    COALESCE(NEW.pinned, 0), COALESCE(NEW.muted, 0), COALESCE(NEW.verified, 0),
+                    COALESCE(NEW.archived, 0), NEW.grp, NULL);
+            UPDATE contacts_raw SET
+                name = CASE WHEN cha7_locked() = 1 THEN '' ELSE COALESCE(NEW.name, '') END,
+                alias = CASE WHEN cha7_locked() = 1 THEN '' ELSE COALESCE(NEW.alias, '') END,
+                status = COALESCE(NEW.status, 'request'), added = COALESCE(NEW.added, 0), last_ts = COALESCE(NEW.last_ts, 0),
+                last_text = CASE WHEN cha7_locked() = 1 THEN '' ELSE COALESCE(NEW.last_text, '') END,
+                last_out = COALESCE(NEW.last_out, 0), unread = COALESCE(NEW.unread, 0),
+                pinned = COALESCE(NEW.pinned, 0), muted = COALESCE(NEW.muted, 0),
+                verified = COALESCE(NEW.verified, 0), archived = COALESCE(NEW.archived, 0),
+                grp = COALESCE(NEW.grp, grp),
+                sealed = CASE WHEN cha7_locked() = 1
+                    THEN cha7_seal('contacts', NEW.pub,
+                        json_object('name', NEW.name, 'alias', NEW.alias, 'last_text', NEW.last_text))
+                    ELSE NULL END
+            WHERE pub = NEW.pub;
+        END
+        """
+
+    /// A chat that is changed.
+    static let contactsUpdate = """
+        CREATE TRIGGER contacts_update INSTEAD OF UPDATE ON contacts
+        BEGIN
+            UPDATE contacts_raw SET
+                pub = NEW.pub,
+                name = CASE WHEN cha7_locked() = 1 THEN '' ELSE COALESCE(NEW.name, '') END,
+                alias = CASE WHEN cha7_locked() = 1 THEN '' ELSE COALESCE(NEW.alias, '') END,
+                status = COALESCE(NEW.status, 'request'), added = COALESCE(NEW.added, 0), last_ts = COALESCE(NEW.last_ts, 0),
+                last_text = CASE WHEN cha7_locked() = 1 THEN '' ELSE COALESCE(NEW.last_text, '') END,
+                last_out = COALESCE(NEW.last_out, 0), unread = COALESCE(NEW.unread, 0),
+                pinned = COALESCE(NEW.pinned, 0), muted = COALESCE(NEW.muted, 0),
+                verified = COALESCE(NEW.verified, 0), archived = COALESCE(NEW.archived, 0),
+                grp = COALESCE(NEW.grp, grp),
+                sealed = CASE WHEN cha7_locked() = 1
+                    THEN cha7_seal('contacts', NEW.pub,
+                        json_object('name', NEW.name, 'alias', NEW.alias, 'last_text', NEW.last_text))
+                    ELSE NULL END
+            WHERE pub = OLD.pub;
+        END
+        """
+
+    /// A chat that is gone.
+    static let contactsDelete = """
+        CREATE TRIGGER contacts_delete INSTEAD OF DELETE ON contacts
+        BEGIN
+            DELETE FROM contacts_raw WHERE pub = OLD.pub;
+        END
+        """
+
+    /// A value of the kv store that is written: it is sealed there and then,
+    /// so that every writer of a value (this store's, or the planner's) is
+    /// sealed the same way. The rows that stay in the clear are the ones the
+    /// app must read while the lock is on.
+    static let kvSealInsert = """
+        CREATE TRIGGER kv_seal_insert AFTER INSERT ON kv
+        WHEN cha7_locked() = 1 AND cha7_plain_key(NEW.k) = 0 AND NEW.sealed IS NULL
+        BEGIN
+            UPDATE kv SET sealed = cha7_seal('kv', NEW.k, NEW.v), v = '' WHERE k = NEW.k;
+        END
+        """
+
+    /// A value of the kv store that is changed.
+    static let kvSealUpdate = """
+        CREATE TRIGGER kv_seal_update AFTER UPDATE ON kv
+        WHEN cha7_locked() = 1 AND cha7_plain_key(NEW.k) = 0 AND NEW.sealed IS NULL
+        BEGIN
+            UPDATE kv SET sealed = cha7_seal('kv', NEW.k, NEW.v), v = '' WHERE k = NEW.k;
+        END
+        """
+
+    /// The kv rows that stay in the clear: the lock's own record (the app
+    /// reads it while the lock is on), the row of the locks it dropped, and
+    /// the folder of the automatic backup. The web client keeps the same
+    /// three plain (`PLAIN_KV` in `db.ts`).
+    static let plainKvKeys: Set<String> = ["lock", "lockDrop", "autoBackupDir"]
+
+    /// The database key, as the connection sees it: what the sealed views and
+    /// triggers read, and what `setDbKey` writes.
+    ///
+    /// It is never logged and never written down: the key lives in the memory
+    /// of the process and nowhere else.
+    private let keyBox = DbKeyBox()
+
+    /// Which way the rows go when the lock is turned on or off.
+    public enum RecryptTarget: String, Sendable, Equatable {
+        /// Sealed: the content is encrypted with the database key.
+        case sealed
+        /// Plain: the content is in the clear, as it was before the lock.
+        case plain
+    }
+
+    /// The database key, or nil when the lock is off.
+    ///
+    /// With a key, the rows are sealed: what is written is encrypted and what
+    /// is read is opened. Without one, the rows are plain, exactly as they
+    /// were before the lock existed.
+    ///
+    /// `sealing: false` is the web client's "the key is known, but do not
+    /// seal yet": the rows are read and written in the clear while the key is
+    /// there, which is what `recryptAll(to: .plain)` needs.
+    public func setDbKey(_ key: Data?, sealing: Bool = true) {
+        keyBox.set(key: key, sealing: sealing && key != nil)
+    }
+
+    /// The database key in use, nil when the rows are plain.
+    public var currentDbKey: Data? { keyBox.current().key }
+
+    /// Whether the rows are being sealed right now.
+    public var isSealed: Bool {
+        let now = keyBox.current()
+        return now.sealing && now.key != nil
+    }
+
+    /// Every value and every row, one way or the other: the web client's
+    /// `recryptAll` (`db.ts`).
+    ///
+    /// The rows are written a chat at a time, so a big database is a series of
+    /// small transactions, and the progress is reported as a fraction of the
+    /// work done.
+    ///
+    /// The key must be there: sealing needs it, and un-sealing needs it to
+    /// open what is sealed.
+    public func recryptAll(to target: RecryptTarget, progress: ((Double) -> Void)? = nil) throws {
+        let before = keyBox.current()
+        guard let key = before.key else { return }         // no key: nothing is sealed
+        keyBox.set(key: key, sealing: target == .sealed)
+        defer { keyBox.set(key: key, sealing: before.sealing) }
+
+        let kvCount = Int(try db.scalar("SELECT count(*) FROM kv")?.integerValue ?? 0)
+        let messageCount = Int(try db.scalar("SELECT count(*) FROM messages")?.integerValue ?? 0)
+        let contactCount = Int(try db.scalar("SELECT count(*) FROM contacts")?.integerValue ?? 0)
+        let total = Double(max(1, kvCount + messageCount + contactCount))
+        var done = 0.0
+
+        // The values of the kv store: the identity, the chain, the peers' keys.
+        for key in try db.rows("SELECT k FROM kv").compactMap({ $0.first?.textValue }) {
+            try recryptValue(key: key)
+            done += 1
+            progress?(done / total)
+        }
+        // The messages, a chat at a time.
+        for peer in try db.rows("SELECT DISTINCT peer FROM messages ORDER BY peer").compactMap({ $0.first?.textValue }) {
+            try db.run("""
+                UPDATE messages SET text = text, reply = reply, card = card, loc = loc,
+                                   sys = sys, reacts = reacts, mentions = mentions, body = body
+                WHERE peer = ?
+                """, [.text(peer)])
+            done += 1
+            progress?(done / total)
+        }
+        // The chats.
+        for pub in try db.rows("SELECT pub FROM contacts").compactMap({ $0.first?.textValue }) {
+            try db.run("UPDATE contacts SET name = name, alias = alias, last_text = last_text WHERE pub = ?",
+                       [.text(pub)])
+            done += 1
+            progress?(done / total)
+        }
+        progress?(1)
+    }
+
+    /// One value of the kv store, written the way it is to be: in the clear,
+    /// and sealed again by the trigger when the lock is on.
+    private func recryptValue(key: String) throws {
+        guard let dk = keyBox.current().key else { return }
+        var value = ""
+        var sealed: Data?
+        try db.query("SELECT v, sealed FROM kv WHERE k = ?", [.text(key)]) { row in
+            value = row.text(0) ?? ""
+            sealed = row.blob(1)
+        }
+        if let sealed,
+           let opened = DbCrypto.open(key: dk, ad: DbCrypto.rowAD(store: .kv, key: key), sealed: sealed),
+           let text = String(data: opened, encoding: .utf8) {
+            value = text
+        }
+        try db.run("UPDATE kv SET v = ?, sealed = NULL WHERE k = ?", [.text(value), .text(key)])
+    }
+
+    /// A value of the kv store, opened: the sealed one is decrypted, the
+    /// plain one is read as it is.
+    private func kvJSON(_ key: String, _ v: String?, _ sealed: Data?) -> JSONValue? {
+        if let sealed, let dk = keyBox.current().key,
+           let opened = DbCrypto.open(key: dk, ad: DbCrypto.rowAD(store: .kv, key: key), sealed: sealed) {
+            return DbCrypto.unpackJson(opened)
+        }
+        guard let v else { return nil }
+        return JSONValue.tryParse(v)
+    }
+
+    /// The functions the sealed views and triggers use: `cha7_locked`,
+    /// `cha7_plain_key`, `cha7_seal` and `cha7_open`.
+    ///
+    /// They are SQLite's own functions, registered on this connection, and
+    /// they read the key from the box the store keeps: the key is never in
+    /// the SQL and never in the file.
+    private static func installLockFunctions(on db: OpaquePointer, box: DbKeyBox) {
+        let app = Unmanaged.passRetained(box).toOpaque()
+        let destroy: @convention(c) (UnsafeMutableRawPointer?) -> Void = { ptr in
+            guard let ptr else { return }
+            Unmanaged<DbKeyBox>.fromOpaque(ptr).release()
+        }
+        // cha7_locked(): 1 when the rows are being sealed.
+        sqlite3_create_function_v2(db, "cha7_locked", 0, SQLITE_UTF8, app, { ctx, _, _ in
+            guard let ctx else { return }
+            let now = Store.lockBox(ctx).map { $0.current() }
+            sqlite3_result_int(ctx, (now?.sealing == true && now?.key != nil) ? 1 : 0)
+        }, nil, nil, destroy)
+        // cha7_plain_key(k): 1 for the rows that stay in the clear.
+        sqlite3_create_function_v2(db, "cha7_plain_key", 1, SQLITE_UTF8, app, { ctx, argc, argv in
+            guard let ctx else { return }
+            var key = ""
+            if let argv, let first = argv[0] { key = Store.textValue(first) ?? "" }
+            sqlite3_result_int(ctx, Store.plainKvKeys.contains(key) ? 1 : 0)
+        }, nil, nil, nil)
+        // cha7_seal(store, key, json): the bytes, sealed.
+        sqlite3_create_function_v2(db, "cha7_seal", 3, SQLITE_UTF8, app, { ctx, argc, argv in
+            guard let ctx else { return }
+            guard let values = argv, argc == 3,
+                  let dk = Store.lockBox(ctx)?.current().key,
+                  let store = Store.textValue(values[0]), let rowKey = Store.textValue(values[1]),
+                  let json = Store.textValue(values[2]),
+                  let rowStore = DbCrypto.RowStore(rawValue: store),
+                  let sealed = DbCrypto.seal(key: dk, ad: DbCrypto.rowAD(store: rowStore, key: rowKey),
+                                            plaintext: Data(json.utf8))
+            else {
+                sqlite3_result_null(ctx)
+                return
+            }
+            sealed.withUnsafeBytes { buffer in
+                sqlite3_result_blob(ctx, buffer.baseAddress, Int32(buffer.count), SQLITE_TRANSIENT)
+            }
+        }, nil, nil, nil)
+        // cha7_open(store, key, blob): the bytes back.
+        sqlite3_create_function_v2(db, "cha7_open", 3, SQLITE_UTF8, app, { ctx, argc, argv in
+            guard let ctx else { return }
+            guard let values = argv, argc == 3,
+                  let dk = Store.lockBox(ctx)?.current().key,
+                  let store = Store.textValue(values[0]), let rowKey = Store.textValue(values[1]),
+                  let sealed = Store.blobValue(values[2]),
+                  let rowStore = DbCrypto.RowStore(rawValue: store),
+                  let plain = DbCrypto.open(key: dk, ad: DbCrypto.rowAD(store: rowStore, key: rowKey), sealed: sealed)
+            else {
+                sqlite3_result_null(ctx)
+                return
+            }
+            plain.withUnsafeBytes { buffer in
+                sqlite3_result_text(ctx, buffer.baseAddress?.assumingMemoryBound(to: CChar.self),
+                                    Int32(buffer.count), SQLITE_TRANSIENT)
+            }
+        }, nil, nil, nil)
+    }
+
+    /// The box the functions read the key from.
+    private static func lockBox(_ ctx: OpaquePointer?) -> DbKeyBox? {
+        guard let ctx, let ptr = sqlite3_user_data(ctx) else { return nil }
+        return Unmanaged<DbKeyBox>.fromOpaque(ptr).takeUnretainedValue()
+    }
+
+    /// A TEXT argument.
+    private static func textValue(_ value: OpaquePointer?) -> String? {
+        guard let value, let c = sqlite3_value_text(value) else { return nil }
+        let n = Int(sqlite3_value_bytes(value))
+        let bytes = UnsafeRawPointer(c).assumingMemoryBound(to: UInt8.self)
+        return String(decoding: Data(bytes: bytes, count: n), as: UTF8.self)
+    }
+
+    /// A BLOB argument.
+    private static func blobValue(_ value: OpaquePointer?) -> Data? {
+        guard let value, sqlite3_value_type(value) != SQLITE_NULL else { return nil }
+        let n = Int(sqlite3_value_bytes(value))
+        guard let p = sqlite3_value_blob(value) else { return Data() }
+        return Data(bytes: p, count: n)
+    }
 
     /// Opens the database at `path` (a file, or ":memory:") and brings the
     /// schema up to date.
     public init(path: String) throws {
         db = try Db.open(path: path)
+        try installLock()
         try db.migrate(Self.steps)
     }
 
@@ -257,7 +708,16 @@ public final class Store: Sendable {
     /// file, an app that hands the same connection to several stores).
     public init(db: Db) throws {
         self.db = db
+        try installLock()
         try db.migrate(Self.steps)
+    }
+
+    /// The lock's functions, on this connection: the sealed views and the
+    /// triggers need them, and they need the key.
+    private func installLock() throws {
+        try db.transaction { w in
+            Store.installLockFunctions(on: w.connection.ptr, box: keyBox)
+        }
     }
 
     /// Where the app's file goes: `~/Library/Application Support/cha7/cha7.sqlite`.
@@ -477,8 +937,16 @@ public final class Store: Sendable {
 
     @discardableResult
     public func markAllSeen(peer: String) throws -> Int {
-        try db.run("UPDATE messages SET status = 'seen' WHERE peer = ? AND out = 0 AND status = 'received'",
-                   [.text(peer)])
+        // The rows that flip are counted before the statement that flips
+        // them: with the sealed view, the count of the statement itself is
+        // the count of the view (none), not the count of the rows behind it.
+        try db.transaction { w in
+            let howMany = Int(try w.scalar("SELECT COUNT(*) FROM messages WHERE peer = ? AND out = 0 AND status = 'received'",
+                                       [.text(peer)]).flatMap { $0.integerValue } ?? 0)
+            _ = try w.run("UPDATE messages SET status = 'seen' WHERE peer = ? AND out = 0 AND status = 'received'",
+                          [.text(peer)])
+            return howMany
+        }
     }
 
     /// The chat is READ, the whole of it: the rows that were not looked at
@@ -510,7 +978,12 @@ public final class Store: Sendable {
     @discardableResult
     public func deleteChat(peer: String) throws -> Int {
         try db.transaction { w in
-            let gone = try w.run("DELETE FROM messages WHERE peer = ?", [.text(peer)])
+            // The rows that go are counted first: with the sealed view, the
+            // count of the DELETE is the count of the view (none), not the
+            // count of the rows behind it.
+            let gone = Int(try w.scalar("SELECT COUNT(*) FROM messages WHERE peer = ?",
+                                    [.text(peer)]).flatMap { $0.integerValue } ?? 0)
+            _ = try w.run("DELETE FROM messages WHERE peer = ?", [.text(peer)])
             _ = try w.run("DELETE FROM contacts WHERE pub = ?", [.text(peer)])
             return gone
         }
@@ -564,12 +1037,21 @@ public final class Store: Sendable {
                                                         THEN 1 ELSE 0 END END), 0)
             FROM contacts
             """)?.integerValue ?? 0)
-        let marked = Int(try db.scalar("""
-            SELECT COUNT(*) FROM contacts c
+        // The chats marked as unread: the flag is inside the value, and the
+        // value is sealed when the lock is on, so it is read here and not by
+        // SQLite.
+        var marked = 0
+        try db.query("""
+            SELECT k.k, k.v, k.sealed FROM contacts c
             JOIN kv k ON k.k = 'chat:' || c.pub
             WHERE c.status <> 'blocked' AND c.muted = 0 AND c.unread = 0
-              AND json_extract(k.v, '$.marked') = 1
-            """)?.integerValue ?? 0)
+            """) { row in
+            guard let key = row.text(0),
+                  let json = kvJSON(key, row.text(1), row.blob(2)), case .object(let pairs) = json,
+                  pairs.contains(where: { $0.key == "marked" && $0.value.boolValue == true })
+            else { return }
+            marked += 1
+        }
         return messages + marked
     }
 
@@ -589,8 +1071,13 @@ public final class Store: Sendable {
     /// `chatState`): one row per chat, and a reader never sees half of a
     /// change.
     public func chatState(_ peer: String) -> [String: JSONValue] {
-        guard let text = try? db.scalar("SELECT v FROM kv WHERE k = ?", [.text("chat:" + peer)])?.textValue,
-              let json = JSONValue.tryParse(text), case .object(let pairs) = json
+        var v: String?
+        var sealed: Data?
+        try? db.query("SELECT v, sealed FROM kv WHERE k = ?", [.text("chat:" + peer)]) { row in
+            v = row.text(0)
+            sealed = row.blob(1)
+        }
+        guard let json = kvJSON("chat:" + peer, v, sealed), case .object(let pairs) = json
         else { return [:] }
         var out: [String: JSONValue] = [:]
         for (key, value) in pairs { out[key] = value }
@@ -601,15 +1088,20 @@ public final class Store: Sendable {
     public func setChatState(_ peer: String, _ values: [(String, JSONValue)]) throws {
         try db.transaction { w in
             var pairs: [(key: String, value: JSONValue)] = []
-            if let stored = try w.scalar("SELECT v FROM kv WHERE k = ?", [.text("chat:" + peer)]),
-               let text = stored.textValue, let json = JSONValue.tryParse(text) {
+            var stored: String?
+            var sealed: Data?
+            try w.query("SELECT v, sealed FROM kv WHERE k = ?", [.text("chat:" + peer)]) { row in
+                stored = row.text(0)
+                sealed = row.blob(1)
+            }
+            if let json = kvJSON("chat:" + peer, stored, sealed) {
                 pairs = json.object ?? []
             }
             for (name, value) in values {
                 pairs.removeAll { $0.key == name }
                 pairs.append((name, value))
             }
-            try w.run("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
+            try w.run("INSERT INTO kv (k, v, sealed) VALUES (?, ?, NULL) ON CONFLICT (k) DO UPDATE SET v = excluded.v, sealed = NULL",
                       [.text("chat:" + peer), .text(JSONValue.stringify(.object(pairs)))])
         }
     }
@@ -634,9 +1126,9 @@ public final class Store: Sendable {
     /// whole list, and not one per chat.
     public func markedUnreadPeers() -> Set<String> {
         var out: Set<String> = []
-        try? db.query("SELECT k, v FROM kv WHERE k LIKE 'chat:%'") { row in
-            guard let key = row.text(0), let text = row.text(1),
-                  let json = JSONValue.tryParse(text), case .object(let pairs) = json,
+        try? db.query("SELECT k, v, sealed FROM kv WHERE k LIKE 'chat:%'") { row in
+            guard let key = row.text(0),
+                  let json = kvJSON(key, row.text(1), row.blob(2)), case .object(let pairs) = json,
                   pairs.contains(where: { $0.key == "marked" && $0.value.boolValue == true })
             else { return }
             out.insert(String(key.dropFirst("chat:".count)))
@@ -824,29 +1316,12 @@ public final class Store: Sendable {
                               have, reply, once, edited, deleted, starred, fwd, react_me, react_them,
                               ttl, exp, card, loc, mem, sys, reacts, mentions, rc, imported, body)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT (peer, id) DO UPDATE SET
-            out = excluded.out, sender = excluded.sender, ts = excluded.ts, sts = excluded.sts,
-            rcv = excluded.rcv, status = excluded.status, ptype = excluded.ptype, kind = excluded.kind,
-            text = excluded.text, media = excluded.media, have = excluded.have, reply = excluded.reply,
-            once = excluded.once, edited = excluded.edited, deleted = excluded.deleted,
-            starred = excluded.starred, fwd = excluded.fwd, react_me = excluded.react_me,
-            react_them = excluded.react_them, ttl = excluded.ttl, exp = excluded.exp,
-            card = excluded.card, loc = excluded.loc,
-            mem = excluded.mem, sys = excluded.sys, reacts = excluded.reacts,
-            mentions = excluded.mentions, rc = excluded.rc, imported = excluded.imported,
-            body = COALESCE(excluded.body, messages.body)
         """
 
     static let putContact = """
         INSERT INTO contacts (pub, name, alias, status, added, last_ts, last_text, last_out, unread,
                               pinned, muted, verified, archived, grp)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (pub) DO UPDATE SET
-            name = excluded.name, alias = excluded.alias, status = excluded.status,
-            added = excluded.added, last_ts = excluded.last_ts, last_text = excluded.last_text,
-            last_out = excluded.last_out, unread = excluded.unread, pinned = excluded.pinned,
-            muted = excluded.muted, verified = excluded.verified, archived = excluded.archived,
-            grp = COALESCE(excluded.grp, contacts.grp)
         """
 
     /// The bindings of a row. A nil `body` means "the row keeps the one it has"
@@ -889,14 +1364,21 @@ public final class Store: Sendable {
 
 extension Store: KeyStore {
     public func get(_ key: String) async -> JSONValue? {
-        guard let text = try? db.scalar("SELECT v FROM kv WHERE k = ?", [.text(key)])?.textValue else { return nil }
-        return JSONValue.tryParse(text)
+        var v: String?
+        var sealed: Data?
+        try? db.query("SELECT v, sealed FROM kv WHERE k = ?", [.text(key)]) { row in
+            v = row.text(0)
+            sealed = row.blob(1)
+        }
+        return kvJSON(key, v, sealed)
     }
 
     public func set(_ key: String, _ value: JSONValue) async {
         // The key order of what was set is what comes back: the port's own
         // serializer is what writes it.
-        _ = try? db.run("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+        // The value goes in in the clear, and the trigger seals it when the
+        // lock is on.
+        _ = try? db.run("INSERT INTO kv (k, v, sealed) VALUES (?, ?, NULL) ON CONFLICT(k) DO UPDATE SET v = excluded.v, sealed = NULL",
                         [.text(key), .text(JSONValue.stringify(value))])
     }
 
@@ -1014,3 +1496,36 @@ private func reactsJSON(_ reacts: [String: String]) -> String {
     for (member, emoji) in reacts { kv.append((member, .string(emoji))) }
     return JSONValue.stringify(.object(kv))
 }
+
+// MARK: - The key of the lock
+
+/// The database key, as the connection sees it.
+///
+/// One box per connection, and it is never logged and never written down: the
+/// key lives in the memory of the process and nowhere else. The SQLite
+/// functions the sealed views use read it from here, so the key is never in a
+/// statement and never in the file.
+final class DbKeyBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var key: Data?
+    private var sealing = false
+
+    /// The key, and whether the rows are being sealed with it.
+    func current() -> (key: Data?, sealing: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (key, sealing)
+    }
+
+    /// Sets it. No key means the lock is off: the rows are plain.
+    func set(key: Data?, sealing: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.key = key
+        self.sealing = sealing
+    }
+}
+
+/// SQLite's destructor that means "copy this now": the bytes handed to
+/// SQLite must outlive the call that gave them.
+private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)

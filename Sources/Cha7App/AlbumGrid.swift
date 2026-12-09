@@ -480,7 +480,17 @@ struct AlbumGrid: View {
                 }
             }
             if message.once == nil, message.media != nil || !message.text.isEmpty {
-                forwardMenu
+                Button {
+                    // An album is forwarded as an album: all of its photos go
+                    // (the web's forward keeps the album id).
+                    ForwardPicker.shared.begin(messages)
+                } label: {
+                    Label {
+                        Text("Forward to…")
+                    } icon: {
+                        FaIcon("forward", size: 13.6)
+                    }
+                }
             }
         }
         if model.canDeleteForAll(message) {
@@ -495,31 +505,6 @@ struct AlbumGrid: View {
                 }
             }
         }
-    }
-
-    /// Forward: this device's other chats, the same filter the bubble uses.
-    private var forwardMenu: some View {
-        Menu {
-            ForEach(forwardTargets) { chat in
-                Button(chat.displayName + (chat.status == .request ? " (request)" : "")) {
-                    let peer = chat.pub
-                    let copy = lead
-                    Task { await model.forward(copy, to: peer) }
-                }
-            }
-        } label: {
-            Label {
-                Text("Forward to…")
-            } icon: {
-                FaIcon("forward", size: 13.6)
-            }
-        }
-        .disabled(forwardTargets.isEmpty)
-    }
-
-    private var forwardTargets: [Contact] {
-        let others = (model.chats + model.requests).filter { $0.pub != lead.peer }
-        return others.filter { $0.status != .request } + others.filter { $0.status == .request }
     }
 
     /// Each emoji once, with how many chose it — the web's `reactSummary`, over

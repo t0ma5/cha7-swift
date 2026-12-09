@@ -15,6 +15,18 @@
 // and the panic PIN's own hash (the panic PIN is recognised here, without
 // the network, and wipes the device). A wrong answer shows the count; ten
 // wrong tries show the gone state, and only "Forgot the PIN?" gets past it.
+//
+// The web keeps the two refusals apart (web/src/lib/lock.svelte.ts:
+// `PinResult`), and this screen does too: a wrong PIN shows the count, while
+// a stale answer — the inbox no longer takes this copy's unlock token, so
+// the PIN was not even looked at, though the try was counted — says so in
+// the web's own words and keeps the way out the web offers.
+//
+// The finger is the native of the web's passkey unlock (there the passkey's
+// PRF unwraps the database key; this app does not seal its database, so the
+// unlock secret is kept in the Keychain behind the biometry of this Mac —
+// see AppModel+LockBiometrics.swift). The button carries the system's own
+// name for the finger of this Mac: Touch ID or Face ID.
 
 import SwiftUI
 import Cha7Core
@@ -47,13 +59,23 @@ struct LockRecord: Sendable, Equatable {
     /// (cha7-lock-panic-local) base64url. nil when no panic PIN is set.
     var panicSalt: String?
     var panicHash: String?
+    /// The database key, wrapped for the PIN: the rows of this device are
+    /// sealed with it while the lock is on, and the PIN opens it (the web's
+    /// `pinWrap`). base64url of the sealed key. nil for a record from before
+    /// the sealing (the rows of that one are plain).
+    var dkWrap: String?
+    /// Whether a sealing or an unsealing was interrupted: "on" (the rows
+    /// have to be sealed) or "off" (they have to be opened again). The web's
+    /// `mig`: the flag is there so a device that was closed in the middle of
+    /// the work finishes it on the next unlock.
+    var mig: String?
 
     /// The web's default: lock one minute after the window goes to the background.
     static let defaultAfter = 60_000
 
     /// Convenience init with the older, pre-token records (the token and the
     /// secret are filled in from the kv row at save time).
-    init(id: String, pub: String, salt: String, proof: String, after: Int, tries: Int, tok: String? = nil, s: String? = nil, panicSalt: String? = nil, panicHash: String? = nil) {
+    init(id: String, pub: String, salt: String, proof: String, after: Int, tries: Int, tok: String? = nil, s: String? = nil, panicSalt: String? = nil, panicHash: String? = nil, dkWrap: String? = nil, mig: String? = nil) {
         self.id = id
         self.pub = pub
         self.salt = salt
@@ -64,6 +86,8 @@ struct LockRecord: Sendable, Equatable {
         self.s = s
         self.panicSalt = panicSalt
         self.panicHash = panicHash
+        self.dkWrap = dkWrap
+        self.mig = mig
     }
 
     // ---------- storage: the kv "lock" row ----------
@@ -81,6 +105,8 @@ struct LockRecord: Sendable, Equatable {
             ("s", s.map { .string($0) } ?? .null),
             ("panicSalt", panicSalt.map { .string($0) } ?? .null),
             ("panicHash", panicHash.map { .string($0) } ?? .null),
+            ("dkWrap", dkWrap.map { .string($0) } ?? .null),
+            ("mig", mig.map { .string($0) } ?? .null),
         ])
     }
 
@@ -112,8 +138,21 @@ struct LockRecord: Sendable, Equatable {
                 panicHash = hash2
             }
         }
+        // The wrapped database key: only when it is a sealed key of 32 bytes.
+        var dkWrap: String? = nil
+        if let dkValue = v["dkWrap"], case .string(let dkString) = dkValue,
+           let dkBytes = Base64URL.decode(dkString), dkBytes.count > 16 {
+            dkWrap = dkString
+        }
+        // The migration flag: only "on" and "off" are the ones of the web.
+        var mig: String? = nil
+        if let migValue = v["mig"], case .string(let migString) = migValue,
+           migString == "on" || migString == "off" {
+            mig = migString
+        }
         return LockRecord(id: id, pub: pub, salt: salt, proof: proof, after: after, tries: tries,
-                          tok: tok, s: s, panicSalt: panicSalt, panicHash: panicHash)
+                          tok: tok, s: s, panicSalt: panicSalt, panicHash: panicHash,
+                          dkWrap: dkWrap, mig: mig)
     }
 }
 
@@ -122,6 +161,8 @@ struct LockScreen: View {
     @EnvironmentObject private var model: AppModel
     @State private var pin = ""
     @State private var busy = false
+    /// The finger is being asked (a second prompt of its own).
+    @State private var bioBusy = false
     @State private var wipeOpen = false
     @State private var wipeText = ""
     @State private var wiping = false
@@ -138,7 +179,16 @@ struct LockScreen: View {
                 .font(Cha7Type.brand)
                 .tracking(-0.38)
                 .foregroundStyle(Cha7Palette.text)
-            if gone { goneView } else { pinView }
+            biometricView
+            // The web's three states: the PIN, the copy that is too old, and
+            // the record that is gone.
+            if case .stale = model.lockState {
+                staleView
+            } else if model.lockState == .gone || gone {
+                goneView
+            } else {
+                pinView
+            }
             if let error = model.errorText {
                 Text(error)
                     .font(Cha7Type.small)
@@ -148,6 +198,45 @@ struct LockScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
         .background(Cha7Palette.bg)
+        .task { model.refreshLockBiometry() }
+    }
+
+    /// The finger's button, with the system's own name for the finger of this
+    /// Mac ("Touch ID", "Face ID") — never one of them hardcoded.
+    @ViewBuilder
+    private var biometricView: some View {
+        switch LockBiometryButton.button(availability: model.lockBiometry, setUp: model.biometricUnlockOn) {
+        case .none:
+            EmptyView()
+        case .unlock(let kind):
+            Button(action: unlockWithFinger) {
+                Text("Unlock with \(kind.title)")
+                    .cha7Button(.primary)
+            }
+            .buttonStyle(.plain)
+            .frame(minWidth: 160)
+            .disabled(bioBusy)
+        case .turnOn(let kind):
+            Button(action: turnOnFinger) {
+                Text("Turn on \(kind.title) unlock")
+                    .cha7Button(.ghost)
+            }
+            .buttonStyle(.plain)
+            .frame(minWidth: 160)
+            .disabled(bioBusy)
+        }
+    }
+
+    /// The stale state: the inbox no longer takes this copy's unlock token,
+    /// so the PIN was not even looked at (the try was counted all the same).
+    /// The web's words, and the web's way out: the data on this device goes.
+    private var staleView: some View {
+        VStack(spacing: Cha7Metrics.gap) {
+            Text(LockScreenWording.stale)
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.danger)
+            wipeBox
+        }
     }
 
     private var goneView: some View {
@@ -172,7 +261,9 @@ struct LockScreen: View {
                 .onSubmit(unlock)
             Button(action: unlock) {
                 Text(busy ? "Checking…" : "Unlock")
-                    .cha7Button(.primary)
+                    // The web makes the PIN's button the quiet one when the
+                    // finger can open the lock too.
+                    .cha7Button(model.biometricUnlockOn ? .ghost : .primary)
             }
             .buttonStyle(.plain)
             .frame(minWidth: 160)
@@ -233,6 +324,30 @@ struct LockScreen: View {
             await model.unlock(pin: candidate)
             if model.locked { pin = "" }   // refused: erase it, like the web does
             busy = false
+        }
+    }
+
+    /// The finger opens the lock: the same call the PIN makes, so the token
+    /// is refreshed and the record updated as after a right PIN.
+    private func unlockWithFinger() {
+        guard !bioBusy else { return }
+        bioBusy = true
+        Task {
+            await model.unlockWithBiometrics()
+            bioBusy = false
+        }
+    }
+
+    /// The finger is turned on: the system is asked once and the unlock
+    /// secret goes into the Keychain behind it. The PIN keeps working.
+    private func turnOnFinger() {
+        guard !bioBusy else { return }
+        bioBusy = true
+        Task {
+            if let problem = await model.enableBiometricUnlock() {
+                model.errorText = problem
+            }
+            bioBusy = false
         }
     }
 

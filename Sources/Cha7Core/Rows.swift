@@ -119,6 +119,12 @@ public struct MediaMeta: Sendable, Equatable {
     /// to several chats is uploaded once, and each of my own rows keeps an id
     /// of its own for the copy on the device.
     public var src: String?
+    /// Who may read a file that lives in MY inbox (the web's `rd`): the
+    /// people of every chat a forwarded file went to.
+    ///
+    /// It never leaves this device: it is not in the payload anybody else
+    /// reads, and it is dropped from the row as soon as the file is uploaded.
+    public var rd: [String]?
 
     public var kind: MediaKind
     /// Always application/octet-stream for a file.
@@ -145,17 +151,26 @@ public struct MediaMeta: Sendable, Equatable {
     /// Not here and gone from the server: when I asked my other devices to send
     /// it again (epoch ms).
     public var asked: Double?
+    /// I removed the file from this device ("Clean up" in the chat's media):
+    /// the message stays, the file is gone here (the web's `removed`).
+    ///
+    /// It is what tells "removed from this device" from "not downloaded yet":
+    /// both are a file that is not here, and only one of them was taken away
+    /// on purpose.
+    public var removed: Bool?
 
     public init(id: String, key: String, nb: String, n: Int, size: Int, at: String? = nil, src: String? = nil,
+                rd: [String]? = nil,
                 kind: MediaKind, mime: String, w: Double? = nil, h: Double? = nil, dur: Double? = nil,
                 thumb: String? = nil, fname: String? = nil, wave: String? = nil,
                 have: Bool = false, uploaded: Bool? = nil,
-                error: String? = nil, asked: Double? = nil) {
+                error: String? = nil, asked: Double? = nil, removed: Bool? = nil) {
         self.id = id; self.key = key; self.nb = nb; self.n = n; self.size = size; self.at = at; self.src = src
+        self.rd = rd
         self.kind = kind; self.mime = mime; self.w = w; self.h = h; self.dur = dur
         self.thumb = thumb; self.fname = fname; self.wave = wave
         self.have = have; self.uploaded = uploaded
-        self.error = error; self.asked = asked
+        self.error = error; self.asked = asked; self.removed = removed
     }
 
     /// `metaFrom` (batch.ts:81): what a media payload becomes when it is stored.
@@ -170,6 +185,14 @@ public struct MediaMeta: Sendable, Equatable {
     /// care what the file is.
     public var blob: BlobRef { BlobRef(id: id, key: key, nb: nb, n: n, size: size, at: at, src: src) }
 
+    /// The blob as the OTHER side sees it (the web's `payloadFor`): the id
+    /// the chunks are stored under, and no `src` at all.
+    ///
+    /// `src` is this device's own bookkeeping — the id of the shared upload
+    /// behind this row — and it travels only in the copy of the message that
+    /// goes to my own other devices. Everybody else gets the stored id.
+    public var wireBlob: BlobRef { BlobRef(id: storedId, key: key, nb: nb, n: n, size: size, at: at) }
+
     /// The id the chunks are stored under on the server: the shared upload's
     /// id when there is one, else this row's own.
     public var storedId: String { src ?? id }
@@ -181,6 +204,7 @@ public struct MediaMeta: Sendable, Equatable {
         ]
         if let at { kv.append(("at", .string(at))) }
         if let src { kv.append(("src", .string(src))) }
+        if let rd, !rd.isEmpty { kv.append(("rd", .array(rd.map { .string($0) }))) }
         kv.append(("kind", .string(kind.rawValue)))
         kv.append(("mime", .string(mime)))
         kv.append(("have", .bool(have)))
@@ -193,6 +217,7 @@ public struct MediaMeta: Sendable, Equatable {
         if uploaded == true { kv.append(("uploaded", .bool(true))) }
         if let error { kv.append(("error", .string(error))) }
         if let asked { kv.append(("asked", .number(asked))) }
+        if removed == true { kv.append(("removed", .bool(true))) }
         return .object(kv)
     }
 
@@ -206,12 +231,82 @@ public struct MediaMeta: Sendable, Equatable {
         else { return nil }
         return MediaMeta(
             id: id, key: key, nb: nb, n: Int(n), size: Int(size), at: v["at"]?.stringValue, src: v["src"]?.stringValue,
+            rd: v["rd"]?.arrayValue?.compactMap { $0.stringValue },
             kind: kind, mime: mime, w: v["w"]?.numberValue, h: v["h"]?.numberValue,
             dur: v["dur"]?.numberValue, thumb: v["thumb"]?.stringValue, fname: v["fname"]?.stringValue,
             wave: v["wave"]?.stringValue,
             have: v["have"]?.boolValue ?? false, uploaded: v["uploaded"]?.boolValue,
-            error: v["error"]?.stringValue, asked: v["asked"]?.numberValue
+            error: v["error"]?.stringValue, asked: v["asked"]?.numberValue,
+            removed: v["removed"]?.boolValue
         )
+    }
+}
+
+/// Why a file is not on this device — the states the web's media view draws,
+/// in the order it tries them (`MediaView.svelte:128-290`).
+///
+/// The words themselves belong to the screen: this is only the rule that says
+/// which one of them a row is in, so that the rule can be tested and the
+/// screen can draw it.
+public enum MediaFileState: Sendable, Equatable {
+    /// The download failed, with this reason (the web's `media.error`).
+    case error(String)
+    /// I asked my other devices for it and one that has it has not answered
+    /// yet (the web's `askedDevices`).
+    case asked
+    /// I took it off this device ("Clean up"): the message stays, the file is
+    /// gone here (the web's `removed`).
+    case removed
+    /// It is not here and the server does not have it any more (the web's
+    /// `expired`).
+    case expired
+    /// It is this device's job to bring it down, with a tap (the web's
+    /// `waiting`).
+    case tapToLoad
+    /// Mine, and the bytes are not up yet (the web's "…").
+    case uploading
+    /// It is coming down by itself (the web's "Loading…").
+    case loading
+}
+
+extension MediaMeta {
+    /// The web's `askedDevices`: I asked my other devices for this file and
+    /// one that has it has not answered yet.
+    ///
+    /// An error wins over the asking: the file failed to come down, so the
+    /// screen says why, not that it is waiting for a device.
+    public var askedDevices: Bool { !have && asked != nil && error == nil }
+
+    /// The web's `removed`: I took this file off this device myself.
+    public var removedFromDevice: Bool { !have && removed == true }
+
+    /// The web's `missing`: the file is not here, and the message is still
+    /// there — it failed, it expired, or I took it off this device.
+    public func isMissing(deleted: Bool, expired: Bool) -> Bool {
+        !have && !deleted && (error != nil || expired || removedFromDevice)
+    }
+
+    /// The web's `canAsk`: the file is missing and the account has another
+    /// device that may still have it.
+    public func canAsk(deleted: Bool, expired: Bool, multi: Bool) -> Bool {
+        isMissing(deleted: deleted, expired: expired) && multi
+    }
+
+    /// The state of a file that is not here, in the web's order: the error
+    /// first, then the asking, then the removal, then the expiry, and only
+    /// then what is left to do about it.
+    ///
+    /// `waiting` says that this device is the one that brings the file down
+    /// (the web's own rule), and `out` that the file is mine — whose bytes
+    /// are not up yet.
+    public func fileState(expired: Bool, waiting: Bool, out: Bool) -> MediaFileState {
+        if let error { return .error(error) }
+        if askedDevices { return .asked }
+        if removedFromDevice { return .removed }
+        if expired { return .expired }
+        if waiting { return .tapToLoad }
+        if out { return .uploading }
+        return .loading
     }
 }
 

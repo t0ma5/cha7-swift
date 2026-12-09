@@ -52,6 +52,8 @@ struct SettingsView: View {
     /// Which thing went on the pasteboard, so the button says so for a moment
     /// and a person knows their click did something.
     @State private var copied: String?
+    /// What the system said when the finger could not be set up.
+    @State private var biometricNote: String?
     // ---------- the devices ----------
 
     /// The account's devices: the list, the "forget" of another one, and
@@ -69,9 +71,8 @@ struct SettingsView: View {
                     Text("Manage…").cha7Button(.ghost)
                 }
                 .buttonStyle(.plain)
+                .help("Every device of this account holds every message, sealed to its own key. A device can be forgotten here, and a new one can be brought in with a link and its code.")
             }
-            notes("Every device of this account holds every message, sealed to its own key. A device can be forgotten here, and a new one can be brought in with a link and its code.",
-                  nil)
         }
     }
     // ---------- the invite ----------
@@ -87,12 +88,6 @@ struct SettingsView: View {
                     .font(Cha7Type.heading)
                     .foregroundStyle(Cha7Palette.text)
             }
-            Text("One link does it all: it creates their account and connects you two. Each link works once and expires in 7 days. Send it privately to one person."
-                 + (isAdmin ? "" : " You can have 3 open invites, 5 a day; the admin sees who invited whom."))
-                .font(Cha7Type.small)
-                .lineSpacing(3)
-                .foregroundStyle(Cha7Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
             if let link = invite.link {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(link.link)
@@ -109,7 +104,7 @@ struct SettingsView: View {
                         Text(copied == "Invite link" ? "Copied" : "Copy").cha7Button(.primary)
                     }
                     .buttonStyle(.plain)
-                    Text("Expires " + inviteExpiry(link.exp) + ". It is not stored anywhere else: copy it now.")
+                    Text("Expires " + inviteExpiry(link.exp) + ".")
                         .font(Cha7Type.note)
                         .foregroundStyle(Cha7Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -123,6 +118,8 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .disabled(invite.busy)
+            .help("One link does it all: it creates their account and connects you two. Each link works once and expires in 7 days. Send it privately to one person."
+                 + (isAdmin ? "" : " You can have 3 open invites, 5 a day; the admin sees who invited whom."))
             if !invite.error.isEmpty {
                 Text(invite.error)
                     .font(Cha7Type.small)
@@ -163,9 +160,8 @@ struct SettingsView: View {
                     Text("Manage\u{2026}").cha7Button(.ghost)
                 }
                 .buttonStyle(.plain)
+                .help("The settings of the server, the members of this account and the invites nobody has used yet. Only the admin's account has this.")
             }
-            notes("The settings of the server, the members of this account and the invites nobody has used yet. Only the admin's account has this.",
-                  nil)
         }
     }
 
@@ -180,10 +176,6 @@ struct SettingsView: View {
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.muted)
             } else {
-                Text("Ends your membership, wipes your inbox on the server, and erases your account and all chats from this Mac. Contacts can't message you any more. This can't be undone; a backup file won't bring the account back.")
-                    .font(Cha7Type.small)
-                    .lineSpacing(3)
-                    .foregroundStyle(Cha7Palette.text)
                 TextField("Type DELETE to confirm", text: $deleteText)
                     .cha7Field()
                     .frame(maxWidth: 220, alignment: .leading)
@@ -194,6 +186,7 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(deleteText != "DELETE" || deleteBusy)
+                    .help("Ends your membership, wipes your inbox on the server, and erases your account and all chats from this Mac. Contacts can't message you any more. This can't be undone; a backup file won't bring the account back.")
                     Spacer(minLength: 0)
                 }
                 if let deleteError {
@@ -248,33 +241,38 @@ struct SettingsView: View {
     @ObservedObject private var admin = AdminState.shared
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                group("Account") { accountSection }
-                group("Backup") { backupSection }
-                group("Notifications") { notificationsSection }
-                group("Privacy") { privacySection }
-                group("Text size") { textSizeSection }
-                group("Photos, audio and files") { autoDownloadSection }
-                group("Disappearing messages") { defaultTimerSection }
-                group("App lock") { lockSection }
-                group("Storage") { StorageView() }
-                group("Usage") { UsageView() }
-                group("Server") { serverSection }
-                group("This device") { deviceSection }
-                group("Delete my account") { deleteAccountSection }
-                group("Devices") { devicesSection }
-                group("Invite someone") { inviteSection }
-                    .id("invite")
-                // The web's admin tab only exists for the admin's account.
-                if isAdmin {
-                    group("Admin") { adminSection }
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    group("Account") { accountSection }
+                    group("Backup") { backupSection }
+                    group("Notifications") { notificationsSection }
+                    group("Privacy") { privacySection }
+                    group("Text size") { textSizeSection }
+                    group("Photos, audio and files") { autoDownloadSection }
+                    group("Disappearing messages") { defaultTimerSection }
+                    group("App lock", help: "With the lock on, cha7 asks for a PIN when it is opened — and when it is in the background for as long as you choose.") { lockSection }
+                    group("Storage") { StorageView() }
+                    group("Usage") { UsageView() }
+                    group("Server") { serverSection }
+                    group("This device") { deviceSection }
+                    group("Delete my account") { deleteAccountSection }
+                    group("Devices") { devicesSection }
+                    group("Invite someone") { inviteSection }
+                        .id("invite")
+                    // The web's admin tab only exists for the admin's account.
+                    if isAdmin {
+                        group("Admin") { adminSection }
+                    }
                 }
+                .padding(16)
             }
-            .padding(16)
+            // The card the reminder asked for (the web's `mePanel = 'backup'`).
+            .scrollPosition(id: $scrolledTo, anchor: .top)
+            // The rules that are read once: at the foot of the window, where
+            // they do not get in the way of the rows above.
+            SettingsFooter(rules: footerRules)
         }
-        // The card the reminder asked for (the web's `mePanel = 'backup'`).
-        .scrollPosition(id: $scrolledTo, anchor: .top)
         .background(Cha7Palette.bg)
         // The sheet is the size of its content, up to a window that fits the
         // screen: the cards scroll when there is more than that.
@@ -321,14 +319,8 @@ struct SettingsView: View {
     /// backup is the only way back — and the best backup is both ways, a
     /// passkey and a file.
     private var backupSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Your account exists only on this device. If cha7 data is cleared or the Mac is lost, a backup is the only way back. Save one, ideally both: a passkey in your Keychain, and a file. Nobody can recover it.")
-                .font(Cha7Type.small)
-                .lineSpacing(3)
-                .foregroundStyle(Cha7Palette.muted)
-            BackupSection()
-        }
-        .id("backup")
+        BackupSection()
+            .id("backup")
     }
 
     /// Shows the backup card: the reminder's "Backup file" button asks for it.
@@ -338,19 +330,39 @@ struct SettingsView: View {
         scrolledTo = "backup"
     }
 
+    // ---------- the rules at the foot ----------
+
+    /// The rules that are read once, at the foot of the window.
+    ///
+    /// The web puts each of them next to the row it belongs to. On macOS
+    /// the foot of the window is the place for them: they are read once, and
+    /// then they do not get in the way. The security ones are never hidden.
+    private var footerRules: [String] {
+        var rules: [String] = []
+        // The account is only on this device: the backup is the only way
+        // back, and nobody can recover it.
+        rules.append("Your account exists only on this device. If cha7 data is cleared or the Mac is lost, a backup is the only way back. Save one, ideally both: a passkey in your Keychain, and a file. Nobody can recover it.")
+        // The PIN: only its proof is kept, never the PIN itself.
+        rules.append("The PIN is not stored: only its proof, derived the same way the web client derives it.")
+        // The local database: encrypted while the lock is on, plain while it
+        // is off (the same rule as the web client).
+        rules.append(model.lockRecord == nil
+                     ? "The database on this Mac is encrypted while the lock is on: the rows are sealed with a key the PIN gives, and the text never reaches the file. With the lock off, the file is plain, like the web client's."
+                     : "The messages on this Mac are encrypted while the lock is on: the rows are sealed with a key the PIN gives, and the text never reaches the file.")
+        // The invite: it goes to one person, in private.
+        rules.append("It is not stored anywhere else: copy it now.")
+        return rules
+    }
+
     // ---------- the cards ----------
 
     /// One group: the web's `.group` (Home.svelte:1460) — a name in capitals
     /// over a bordered card, with the card's own rows 16 px apart.
     private func group<C: View>(_ title: String,
+                                help: String? = nil,
                                 @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title)
-                .font(Cha7Type.cardTitle)
-                .tracking(0.69)
-                .textCase(.uppercase)
-                .foregroundStyle(Cha7Palette.muted)
-                .padding(.horizontal, 6)
+            groupTitle(title, help)
             VStack(alignment: .leading, spacing: 16) {
                 content()
             }
@@ -360,6 +372,30 @@ struct SettingsView: View {
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                 .strokeBorder(Cha7Palette.border, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+        }
+    }
+
+    /// The name of a group, with the "why" it may carry.
+    ///
+    /// The name is what the window shows; the tooltip is where the reason
+    /// for the group goes, when it has one.
+    @ViewBuilder
+    private func groupTitle(_ title: String, _ help: String?) -> some View {
+        if let help, !help.isEmpty {
+            Text(title)
+                .font(Cha7Type.cardTitle)
+                .tracking(0.69)
+                .textCase(.uppercase)
+                .foregroundStyle(Cha7Palette.muted)
+                .padding(.horizontal, 6)
+                .help(help)
+        } else {
+            Text(title)
+                .font(Cha7Type.cardTitle)
+                .tracking(0.69)
+                .textCase(.uppercase)
+                .foregroundStyle(Cha7Palette.muted)
+                .padding(.horizontal, 6)
         }
     }
 
@@ -386,6 +422,7 @@ struct SettingsView: View {
                         .frame(maxWidth: 220, alignment: .leading)
                         .disabled(account.forgotten)
                         .onSubmit { saveName() }
+                        .help("The name is what other people see, on their screen. It is kept to \(Names.maxNameChars) characters with no line breaks and it travels inside every message, so a name the protocol cannot say is refused here rather than in someone's chat.")
                     Button(action: saveName) {
                         Text("Save")
                             .cha7Button(.primary)
@@ -395,6 +432,8 @@ struct SettingsView: View {
                     .disabled(account.forgotten)
                 }
             }
+            // What the last Save refused: the error stays next to the row.
+            refusal(nameNote)
             copyRow("This device's key", model.myPub, mono: true)
             copyRow("My contact link", contactLink, mono: true)
             // The code of my own link, as the web's "My link" tab draws it:
@@ -415,11 +454,6 @@ struct SettingsView: View {
             // The profile photo: a small square that everybody who knows me
             // sees. The web has it in the same place.
             avatarRow
-            // The photo's own note (the web's, Home.svelte:1026).
-            notes("Shared only with your contacts, end-to-end encrypted, like a message; the server never sees it.",
-                  nil)
-            notes("The name is what other people see, on their screen. It is kept to \(Names.maxNameChars) characters with no line breaks and it travels inside every message, so a name the protocol cannot say is refused here rather than in someone's chat.",
-                  nameNote)
         }
     }
 
@@ -449,6 +483,7 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .font(Cha7Type.body)
                     .foregroundStyle(Cha7Palette.accent)
+                    .help("Shared only with your contacts, end-to-end encrypted, like a message; the server never sees it.")
                 if model.myAvatar != nil {
                     Button("Remove") {
                         Task { await model.removeAvatar() }
@@ -515,16 +550,15 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             row("Pop-ups while the app is open in the background") {
                 Cha7Switch(isOn: notifyOn)
+                    .help("Works while cha7 is open (also minimized). When the app is fully closed, nothing arrives until you open it. Text preview is off by default.")
             }
             row("Show message text in notifications") {
                 Cha7Switch(isOn: $model.notifyPreview)
                     .disabled(!model.notifyEnabled)
+                    .help("Works while cha7 is open (also minimized). When the app is fully closed, nothing arrives until you open it. Text preview is off by default.")
             }
-            // The web's own note (Home.svelte:1094-1097), and it is the
-            // shorter one: what the lock screen has to do with it is the
-            // system's business, not this setting's.
-            notes("Works while cha7 is open (also minimized). When the app is fully closed, nothing arrives until you open it. Text preview is off by default.",
-                  notifyNote)
+            // What the system said when it refused: the error stays visible.
+            refusal(notifyNote)
         }
     }
 
@@ -576,38 +610,32 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             row("Blur photos") {
                 Cha7Switch(isOn: $model.blurPhotos)
+                    .help("On: photos in chats stay blurred until you tap one, so nobody sees them over your shoulder. Kept on this device.")
             }
-            notes("On: photos in chats stay blurred until you tap one, so nobody sees them over your shoulder. Kept on this device.",
-                  nil)
             row("Send read receipts") {
                 Cha7Switch(isOn: $model.readReceipts)
+                    .help("Off: contacts see your messages as delivered, never as read, and you don't see when they read yours either. Kept on this device.")
             }
-            notes("Off: contacts see your messages as delivered, never as read, and you don't see when they read yours either. Kept on this device.",
-                  nil)
             row("Read receipts in groups") {
                 Cha7Switch(isOn: Binding(
                     get: { model.readReceipts && model.groupReadReceipts },
                     set: { model.groupReadReceipts = $0 }), disabled: !model.readReceipts)
+                    .help("Off: group members see your messages as delivered, not as read, and you don't see when they read yours. Saves requests on the server. Kept on this device.")
             }
-            notes("Off: group members see your messages as delivered, not as read, and you don't see when they read yours. Saves requests on the server. Kept on this device.",
-                  nil)
             row("Hide message previews in the chat list") {
                 Cha7Switch(isOn: $model.hidePreviews)
+                    .help("On: the chat list shows names, \u{201C}New message\u{201D} and unread counts only: no text, no \u{201C}Photo\u{201D}, no file names. Kept on this device.")
             }
             row("Relay only (hide my IP address)") {
                 Cha7Switch(isOn: $model.relayOnly)
+                    .help("On: every call goes through a relay (TURN), so contacts never see your IP address. A direct call is quicker and the relay is metered by the gigabyte. Kept on this device.")
             }
-            notes("On: every call goes through a relay (TURN), so contacts never see your IP address. A direct call is quicker and the relay is metered by the gigabyte. Kept on this device.",
-                  nil)
             row("Hide cha7 in the app switcher") {
                 Cha7Switch(isOn: Binding(
                     get: { SwitcherState.shared.hideInSwitcher },
                     set: { SwitcherState.shared.set($0) }))
+                    .help("On: while cha7 is in the background, the system keeps no picture of its chats. Kept on this device.")
             }
-            notes("On: while cha7 is in the background, the system keeps no picture of its chats. Kept on this device.",
-                  nil)
-            notes("On: the chat list shows names, \u{201C}New message\u{201D} and unread counts only: no text, no \u{201C}Photo\u{201D}, no file names. Kept on this device.",
-                  nil)
         }
     }
 
@@ -631,6 +659,7 @@ struct SettingsView: View {
                             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .help("The size of text in the whole app. Kept on this device.")
                 }
             }
             .padding(4)
@@ -638,7 +667,6 @@ struct SettingsView: View {
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
                 .strokeBorder(Cha7Palette.border, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
-            notes("The size of text in the whole app. Kept on this device.", nil)
         }
     }
 
@@ -667,9 +695,8 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Files that wait show their size; tap to load them. Useful on a metered connection: a Mac should not be made to pull a 20 MB video without being asked. A waiting file stays on the server as long as the server keeps it, and then it is gone.")
             }
-            notes("Files that wait show their size; tap to load them. Useful on a metered connection: a Mac should not be made to pull a 20 MB video without being asked. A waiting file stays on the server as long as the server keeps it, and then it is gone.",
-                  nil)
         }
     }
 
@@ -695,8 +722,8 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("New chats start with this timer. The messages of a chat with a timer are deleted by every device that holds them, one hour, one day or one week after they were sent. Chats that already exist keep the timer they have. Kept on this device.")
             }
-            notes("New chats start with this timer. The messages of a chat with a timer are deleted by every device that holds them, one hour, one day or one week after they were sent. Chats that already exist keep the timer they have. Kept on this device.", nil)
         }
     }
 
@@ -710,6 +737,7 @@ struct SettingsView: View {
                         .cha7Field()
                         .frame(maxWidth: 220, alignment: .leading)
                         .onSubmit { saveServer() }
+                        .help("The web client never asks for this: a page is served from the server it talks to. cha7 starts again before a new address is used — the connection signs its proof over the address, so a new one is another server and not a redirect.")
                     Button(action: saveServer) {
                         Text("Save")
                             .cha7Button(.primary)
@@ -718,6 +746,9 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
             }
+            // What the server said when it refused: the error stays next to
+            // the row it belongs to.
+            refusal(serverNote)
             row("Status") {
                 HStack(spacing: 8) {
                     Circle()
@@ -730,8 +761,6 @@ struct SettingsView: View {
                         .foregroundStyle(Cha7Palette.muted)
                 }
             }
-            notes("The web client never asks for this: a page is served from the server it talks to. cha7 starts again before a new address is used — the connection signs its proof over the address, so a new one is another server and not a redirect.",
-                  serverNote)
         }
     }
 
@@ -764,6 +793,7 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(model.myPub.isEmpty || account.forgotten)
+                    .help("The chats go with the keys: every message on disk was sealed to this device, so without its key the chat can never be opened again. The server is told too (the 'unlink' frame), and from then on it stops keeping messages for a forgotten device.")
                 }
             }
             if account.forgotten {
@@ -774,27 +804,29 @@ struct SettingsView: View {
             // The clock, when it is off: the times in the chats are the
             // server's, so a message sent "now" looks an hour old.
             if let notice = model.clockNotice {
-                notes(notice, nil)
+                notes(notice)
             }
             // The server that keeps refusing this device: the app stops
             // asking by itself for a quarter of an hour.
             if let notice = model.refusalNotice {
-                notes(notice, nil)
+                notes(notice)
             }
-            notes("The chats go with the keys: every message on disk was sealed to this device, so without its key the chat can never be opened again. The server is told too (the `unlink` frame), and from then on it stops keeping messages for a forgotten device.",
-                  nil)
         }
     }
 
     // ---------- the lock ----------
 
     /// The web's LockSettings: turn the lock on with a PIN, lock now, the
-    /// auto-lock choice, change or remove the PIN, and the panic PIN. No
-    /// biometric unlock: that one is not wired in this port yet.
+    /// auto-lock choice, change or remove the PIN, and the panic PIN. And
+    /// the finger that opens it: the web's biometric unlock is a passkey
+    /// with the PRF extension, and here it is the system's own gate
+    /// (Touch ID, Face ID) over a secret kept in the Keychain
+    /// (AppModel+LockBiometrics.swift).
     private var lockSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let rec = model.lockRecord {
                 lockOnView(rec)
+                biometricRow
             } else {
                 lockOffView
             }
@@ -804,18 +836,57 @@ struct SettingsView: View {
             if !lockDone.isEmpty {
                 Text(lockDone).font(Cha7Type.small).foregroundStyle(Cha7Palette.muted)
             }
-            notes("With the lock on, cha7 asks for a PIN when it is opened — and when it is in the background for as long as you choose. The PIN is not stored: only its proof, derived the same way the web client derives it.",
-                  nil)
         }
+    }
+
+    /// The finger that opens the lock, next to the PIN.
+    ///
+    /// The system's own gate: the secret lives in the Keychain and only the
+    /// finger (or the password of the Mac) releases it. Without a lock
+    /// there is nothing to open, so the row only shows when the lock is on.
+    private var biometricRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            row("Unlock with \(biometryTitle)") {
+                Cha7Switch(isOn: Binding(get: { model.biometricUnlockOn }, set: { on in
+                    if on {
+                        Task { await enableBiometricUnlock() }
+                    } else {
+                        model.disableBiometricUnlock()
+                        biometricNote = nil
+                    }
+                }))
+                .disabled(!biometryAvailable)
+                .help("On: the lock opens with the finger of this Mac, and the PIN is only for the case the finger is not there.")
+            }
+            if let note = biometricNote {
+                Text(note)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.danger)
+            }
+        }
+    }
+
+    /// The system's name for the finger of this Mac, when it has one.
+    private var biometryTitle: String {
+        if case .available(let kind) = model.lockBiometry { return kind.title }
+        return "biometrics"
+    }
+
+    /// Whether this Mac has a finger to ask.
+    private var biometryAvailable: Bool {
+        if case .available = model.lockBiometry { return true }
+        return false
+    }
+
+    /// Turning it on asks the system once: the secret goes to the Keychain
+    /// behind the finger. When the system says no, the reason is said here.
+    private func enableBiometricUnlock() async {
+        biometricNote = await model.enableBiometricUnlock()
     }
 
     /// Off: the web's picture of what this buys, and the two fields.
     private var lockOffView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Off. With the lock on, cha7 asks for a PIN when it is opened, and the window is covered while it is locked. The database on this Mac is not encrypted yet: this build keeps the messages in a plain file, like the web client does before its lock is on.")
-                .font(Cha7Type.small)
-                .lineSpacing(3)
-                .foregroundStyle(Cha7Palette.muted)
             pinFields()
             HStack(spacing: 8) {
                 Button(action: turnOn) {
@@ -824,6 +895,7 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(lockBusy || lockPin1.isEmpty || lockPin2.isEmpty)
+                .help("Off. With the lock on, cha7 asks for a PIN when it is opened, and the window is covered while it is locked.")
             }
             Text("A forgotten PIN can't be reset: without it (or biometric unlock) the data on this device is lost.")
                 .font(Cha7Type.note)
@@ -834,13 +906,11 @@ struct SettingsView: View {
     /// On: the lock now button, the background-time choice, change/remove.
     private func lockOnView(_ rec: LockRecord) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("On. cha7 asks for your PIN when it is opened, and the window is covered while it is locked. The messages on this Mac are not encrypted yet: this build keeps them in a plain file.")
-                .font(Cha7Type.small)
-                .foregroundStyle(Cha7Palette.muted)
             Button(action: lockNow) {
                 Text("Lock now").cha7Button(.ghost)
             }
             .buttonStyle(.plain)
+            .help("On. cha7 asks for your PIN when it is opened, and the window is covered while it is locked.")
             Text("Lock when cha7 was in the background:")
                 .font(Cha7Type.small)
                 .foregroundStyle(Cha7Palette.muted)
@@ -1096,23 +1166,32 @@ struct SettingsView: View {
         }
     }
 
-    /// The note under a card's rows: the line that explains the rule, then
-    /// whatever the last Save said when it refused.
-    @ViewBuilder private func notes(_ text: String, _ refused: String?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text)
+    /// The refusal of an action: what the last Save said when it refused.
+    ///
+    /// The "why" of a row lives in its tooltip; the error the server said
+    /// stays on the screen, where it is read.
+    @ViewBuilder private func refusal(_ refused: String?) -> some View {
+        if let refused {
+            Text(refused)
                 .font(Cha7Type.note)
-                .lineSpacing(3)
-                .foregroundStyle(Cha7Palette.muted)
+                .foregroundStyle(Cha7Palette.danger)
                 .multilineTextAlignment(.leading)
-            if let refused {
-                Text(refused)
-                    .font(Cha7Type.note)
-                    .foregroundStyle(Cha7Palette.danger)
-                    .multilineTextAlignment(.leading)
-            }
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A notice under a card's rows: the state of something that is
+    /// happening now (the clock is off, the server is refusing this device).
+    ///
+    /// The "why" of a setting lives in its tooltip; this is what the app
+    /// has to say right now, and it stays on the screen.
+    @ViewBuilder private func notes(_ text: String) -> some View {
+        Text(text)
+            .font(Cha7Type.note)
+            .lineSpacing(3)
+            .foregroundStyle(Cha7Palette.muted)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // ---------- what the rows do ----------

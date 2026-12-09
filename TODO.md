@@ -9,14 +9,17 @@ already has, and what is left. Nothing here is invented: every "in the web"
 line points at a file that exists in `web/` or `shared/`.
 
 Mark a box when it is done, and delete the line when it is. The README's
-"Where the 1:1 stands" section is the summary of this file.
+"Where the 1:1 stands" section is the summary of this file, and
+**[PARITY.md](PARITY.md)** is the matrix of every module of the web against its
+counterpart in the app, con lo que falta escrito.
 
 **State: 2026-12-09.** The web client is the upstream commit `ba6e956`,
 merged into this branch: the list below is measured against it, and every
 line points at a file that is really there. Everything in sections 1, 2 and 3
-is done, and the debts of section 4 are settled. The only line still open is
-the push notifications, and it is open on purpose: the user decided against
-them. The handover note is **[HANDOVER.md](HANDOVER.md)**.
+is done, and the debts of section 4 are settled. Section 5 is the list of the
+twelve gaps that the matrix of parity found: they are closed too. The only
+line still open is the push notifications, and it is open on purpose: the user
+decided against them. The handover note is **[HANDOVER.md](HANDOVER.md)**.
 
 **The one difference with the web, on purpose: the emoji are old school.** The
 app never draws a colour emoji in a reaction: a reaction is drawn as its text
@@ -311,6 +314,23 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     (it is on the row, never on the bubble, so the links of the bubble are
     out of it, as in the web).
 
+- [x] **Reenviar a varios chats, con una sola subida del fichero.** — DONE.
+  - Web: `lib/forward.ts` (`planUploads`) y `chats.svelte.ts`
+    (`forwardMany`, `fileReaders`, `sharedUploaded`), con los limites
+    `MAX_FORWARD_CHATS = 3` y `MAX_FORWARD_MESSAGES = 30`, y el panel de
+    casillas de `ChatView.svelte`.
+  - Native: `Cha7Core/Forward.swift` (`ForwardPlanner`, los limites y las
+    dos reglas: quien lee un fichero en un chat y donde va una subida),
+    `AppModel+Forward.swift` (`forwardMany`: el filtro de lo que no puede
+    reenviarse, los albunes con id nuevo por chat, la subida compartida) y
+    `ForwardPickerSheet.swift` (el panel con las casillas, el boton
+    "Forward (n)" y las palabras del web). Con tests.
+  - Lo que cambia en el cable: el blob que va al otro lado lleva el id
+    guardado (`src ?? id`) y **sin** `src`; los lectores (`rd`) son de este
+    dispositivo y no viajan; el destino de una subida lo decide `at`
+    (mi propia bandeja) y no el tipo de chat; y la subida compartida se
+    hace **una vez** para todos los chats del plan (el frame `blobdone`
+    va detras, como en el web).
 - [ ] **Push notifications.** — NOT DONE, ON PURPOSE.
   - The user decided against it: the app shows local notifications and the
     server does not push. Nothing in the native touches APNs.
@@ -763,15 +783,55 @@ for), and the usage card grew a breakdown of today's rows
 ## 4. Debts — not features
 
 - [x] **The settings screen promised encryption at rest.** The text changed:
-  Ajustes now says that the window is covered while the lock is on and that
-  the messages on the Mac are not encrypted yet. Encrypting the local SQLite
-  like the web's is still a job of its own.
+  Ajustes now says that the window is covered while the lock is on. And the
+  local database is now encrypted like the web's: `Cha7Core/DbCrypto.swift`
+  and `Store.setDbKey`/`recryptAll` seal the rows with XChaCha20-Poly1305
+  while the lock is on, and open them again when it is taken off (the
+  plaintext never reaches the file: the seal happens inside SQLite's own
+  triggers).
 
 - [x] **The clock's refusal counter is wired into the app.**
   `Cha7Core/Refusals.swift` counts the 401s of the requests this device
   signed, `Net.perform` feeds it, and after five in a row the requests the
   app makes by itself (the key lookups) wait a quarter of an hour. A person
   doing something (coming back to the app) makes it try at once.
+
+## 5. Los doce huecos de la matriz de paridad (cerrados)
+
+La matriz **[PARITY.md](PARITY.md)** (128 filas: los 126 modulos del web, mas
+`main.ts` y `app.css`) encontro doce huecos reales, todos comprobados uno por
+uno en el codigo de los dos lados. Los doce estan cerrados:
+
+- [x] **El GIF animado.** `Cha7Core/Gif.swift` (con tests): sale con sus bytes
+  si cabe (mas de un fotograma y 4096 px de lado), como el web.
+- [x] **La foto de perfil en la lista de chats.** `ChatListView.swift`: el
+  avatar es la foto cuando la hay, y la inicial cuando no.
+- [x] **Las dos marcas de la fila**: el reloj de los mensajes que se borran y
+  la insignia `@` de los grupos que te nombran.
+- [x] **Las menciones resaltadas** en el texto (`BlocksView.swift`).
+- [x] **El visor de fotos**: zoom, arrastre y las flechas de album ("2 / 5").
+- [x] **La galeria del chat**: las cinco pestanas (Photos, Videos, Audio,
+  Files, Links) y la limpieza por chat.
+- [x] **Los dos estados del fichero** ("Removed from this device" y "Asked your
+  other devices..."), con el mecanismo que lo pide a los otros dispositivos
+  (el frame `sync` `want`).
+- [x] **Quien abrio una vista de un solo uso** ("Opened 2/4").
+- [x] **La cola de los controles**: una reaccion, una edicion o un borrado que
+  no sale se reintenta solo, y puede reemplazar lo que ya estaba encolado.
+- [x] **La notificacion local que abre el chat** (`AppModel+Notifications.swift`).
+- [x] **El desbloqueo biometrico de la app** (`AppModel+LockBiometrics.swift`):
+  el secreto en el llavero del sistema, detras del dedo, y el estado de copia
+  vieja con las palabras del web.
+- [x] **El cifrado de la base local en reposo** (`Cha7Core/DbCrypto.swift` y
+  `Store.setDbKey`/`recryptAll`): las filas se sellan con XChaCha20-Poly1305
+  mientras el cierre esta puesto, y se abren otra vez al quitarlo. Lo que
+  queda: los **archivos de medios** (las fotos y los videos de la carpeta de
+  medios de este equipo) siguen en claro en el disco; el web tambien los
+  sella (`sealMedia`), asi que es lo unico que el cifrado del web tiene y el
+  nativo todavia no.
+
+Lo que queda de la lista es el push, que esta abierto **a proposito** (lo
+decidio el usuario).
 
 ## Done
 

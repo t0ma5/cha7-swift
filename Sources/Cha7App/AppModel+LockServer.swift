@@ -24,7 +24,7 @@ struct LockFailure: Error, LocalizedError {
 }
 
 /// The answer to an `open` — what the server decided, not what this device did.
-enum LockOpenAnswer {
+enum LockOpenAnswer: Equatable {
     /// The right PIN: the inbox handed out a fresh token to show next time.
     case ok(nextTok: String)
     case wrong(left: Int)
@@ -184,14 +184,18 @@ extension AppModel {
     /// The unlock attempt. Not signed: the account key is locked on this device.
     /// `tok` is the record's current token — an older copy of the record is
     /// rejected as stale. Always answers, never throws.
-    func lockOpen(rec: LockRecord, proof: String, timeout: TimeInterval = 15) async -> LockOpenAnswer {
+    ///
+    /// `tok` is the token this device shows: the record's own one, unless
+    /// another one is given (the finger's secret carries the token it was
+    /// saved with).
+    func lockOpen(rec: LockRecord, proof: String, tok: String? = nil, timeout: TimeInterval = 15) async -> LockOpenAnswer {
         guard let net else { return .error("The app is not ready yet.") }
         let pub = rec.pub
         let body = JSONValue.object([
             ("op", .string("open")),
             ("id", .string(rec.id)),
             ("proof", .string(proof)),
-            ("tok", rec.tok.map { .string($0) } ?? .null),
+            ("tok", (tok ?? rec.tok).map { .string($0) } ?? .null),
         ])
         let (data, status) = await lockPost(net, pub, body, timeout: timeout)
         if status == 0 { return .error(noConnectionWords) }

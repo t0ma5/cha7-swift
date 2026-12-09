@@ -13,15 +13,6 @@ struct Cha7App: App {
     @State private var addingContact = false
 
     init() {
-        // The web client's font, before the first window is drawn: everything
-        // the app shows asks `Cha7Type` for its size, and that asks whether
-        // the font is there.
-        Cha7Font.register()
-        // The web client is dark only (`app.css:2 color-scheme: dark`), and
-        // the app follows the web: the appearance is set BEFORE the window
-        // exists, because a window that was born light keeps its light title
-        // bar and its light materials.
-        NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         // The paste of the composer: the one method where every paste of
         // the system ends, listened to from the start (Pasteboard.swift).
         Pasteboard.install()
@@ -71,8 +62,10 @@ struct Cha7App: App {
                 // a sheet of the window like the settings one.
                 .cha7Safety()
                 .environmentObject(model)
-                // Dark, always: the web has no light appearance to fall back to.
-                .preferredColorScheme(.dark)
+                // The window's own background: the material of macOS, with
+                // the desktop behind it. The appearance is not forced any
+                // more: the app follows the system, as an app of Mac does.
+                .background(GlassBackground())
                 .task {
                     await model.start()
                     // The connection log: it is written from here on, so the

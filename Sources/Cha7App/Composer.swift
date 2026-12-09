@@ -186,26 +186,7 @@ struct ComposerView: View {
                 if !mentionCandidates.isEmpty {
                     mentionPicker
                 }
-                HStack(alignment: .bottom, spacing: 6) {
-                    // While a message is being rewritten, the attach and the
-                    // view-once buttons go away: only the field and the check
-                    // are left (the web's rule).
-                    if !words.editing {
-                        attachButton
-                        micButton
-                        if canOnce {
-                            onceButton
-                        }
-                        // My notes: where other chats have "View once", the
-                        // "Todo list" switch: on send, every line typed becomes
-                        // a task (the web's `todoOn`).
-                        if canTodo {
-                            todoButton
-                        }
-                    }
-                    field
-                    sendButton
-                }
+                composerRow
             }
         }
         .padding(.horizontal, windowWidth >= 880 ? 24 : Cha7Metrics.inset)
@@ -278,9 +259,60 @@ struct ComposerView: View {
 
     // ---------- the parts ----------
 
+    /// The row of the composer: the buttons of the web on the left, and the
+    /// capsule on the right.
+    ///
+    /// A Mac's composer is a translucent capsule stuck at the bottom of the
+    /// window: the material of the system with the veil over it (the
+    /// `Cha7Glass` of the theme), the field written on it and the send button
+    /// inside it. The hairline of the capsule is the system's, and it turns
+    /// green while the field has the cursor — the web's focus ring
+    /// (app.css:124), on the surface that now carries it.
+    private var composerRow: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            // While a message is being rewritten the attach and the
+            // view-once buttons go away: only the field and the check
+            // are left (the web's rule).
+            if !words.editing {
+                attachButton
+                micButton
+                if canOnce {
+                    onceButton
+                }
+                // My notes: where other chats have "View once", the
+                // "Todo list" switch: on send, every line typed becomes
+                // a task (the web's `todoOn`).
+                if canTodo {
+                    todoButton
+                }
+            }
+            field
+            sendButton
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        // The capsule: the material of macOS with the veil over it (the
+        // theme's own glass), separated from what is behind it by a shadow
+        // and a 0.5 px hairline, not by a border of its own.
+        .background {
+            Cha7Glass(material: .regularMaterial)
+                .clipShape(Capsule())
+        }
+        .overlay {
+            // The web's focus ring (app.css:124): a clear 1 px green ring
+            // around the field, now around the capsule that carries it.
+            Capsule().strokeBorder(focused ? Cha7Palette.accent : Cha7Palette.border,
+                                   lineWidth: focused ? 1 : 0.5)
+        }
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+    }
+
     /// The growing field. `axis: .vertical` plus `lineLimit(1...6)` is the
     /// textarea that grows to a few lines and then scrolls, which is what the
     /// web client's `rows="1"` textarea does.
+    ///
+    /// It has no surface of its own any more: it is written on the capsule,
+    /// and the capsule is what the eye reads as the field.
     private var field: some View {
         TextField(words.placeholder, text: draft, axis: .vertical)
             .textFieldStyle(.plain)
@@ -290,21 +322,11 @@ struct ComposerView: View {
             .onSubmit(sendNow)
             .tint(Cha7Palette.accent)
             .font(Cha7Type.body)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 4)
             // The field never gets so narrow that the words go one under the
             // other: a field of a line is a line, not a column of letters.
-            .frame(minWidth: 120, minHeight: Cha7Metrics.fieldHeight)
-            .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .fill(Cha7Palette.panel2))
-            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .strokeBorder(focused ? Cha7Palette.accent : Cha7Palette.fieldBorder, lineWidth: 1))
-            // The web's focus ring (app.css:124): a clear 1 px green ring
-            // around the field.
-            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .strokeBorder(focused ? Cha7Palette.accent : .clear, lineWidth: 1)
-                .padding(-1))
-            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            .frame(minWidth: 120, minHeight: Cha7Metrics.fieldHeight - 12)
             .accessibilityLabel("Message")   // the web's aria-label, whatever the placeholder says
     }
 

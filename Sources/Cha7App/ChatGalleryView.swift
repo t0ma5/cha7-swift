@@ -1,10 +1,11 @@
 // The gallery of one chat: "Shared in this chat".
 //
 // The web client has this screen (web/src/components/MediaGallery.svelte) and
-// it is the reference: four tabs over the photos, the audio, the files and the
-// links of ONE chat, each with its count, the rows grouped by month, and a
-// "Show in chat" button on every row that brings the chat back to the message
-// that row holds.
+// it is the reference: five tabs over the photos, the videos, the audio, the
+// files and the links of ONE chat, each with its count, the rows grouped by
+// month, a "Show in chat" button on every row that brings the chat back to
+// the message that row holds, and a "Clean up" that takes this chat's stored
+// files off this device.
 //
 // The rows come from the WHOLE stored history of the chat (the model reads it
 // in AppModel+Gallery.swift), not only from the page the chat window happens
@@ -17,9 +18,10 @@ import SwiftUI
 import AppKit
 import Cha7Core
 
-/// The tabs of the gallery (the web has five: a Videos tab of its own).
+/// The tabs of the gallery (the web's five: Photos, Videos, Audio, Files
+/// and Links).
 enum GalleryTab: String, CaseIterable, Identifiable {
-    case photos, audio, files, links
+    case photos, videos, audio, files, links
 
     var id: String { rawValue }
 
@@ -27,6 +29,7 @@ enum GalleryTab: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .photos: return "Photos"
+        case .videos: return "Videos"
         case .audio: return "Audio"
         case .files: return "Files"
         case .links: return "Links"
@@ -37,9 +40,39 @@ enum GalleryTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .photos: return "image"
+        case .videos: return "video"
         case .audio: return "music"
         case .files: return "file"
         case .links: return "link"
+        }
+    }
+}
+
+/// What "Clean up" can take off this device (the web's `CLEAN_KINDS`).
+enum GalleryCleanPick: String, CaseIterable, Identifiable {
+    case photos, videos, audio, files, all
+
+    var id: String { rawValue }
+
+    /// The name of the choice, as the web writes it.
+    var label: String {
+        switch self {
+        case .photos: return "Photos"
+        case .videos: return "Videos"
+        case .audio: return "Audio"
+        case .files: return "Files"
+        case .all: return "All"
+        }
+    }
+
+    /// The kinds it covers.
+    var kinds: Set<MediaKind> {
+        switch self {
+        case .photos: return [.image]
+        case .videos: return [.video]
+        case .audio: return [.audio]
+        case .files: return [.file]
+        case .all: return [.image, .video, .audio, .file]
         }
     }
 }
@@ -70,9 +103,33 @@ struct ChatGalleryView: View {
     /// What the chat holds.
     @State private var content: GalleryContent?
 
+    /// The "Clean up" panel is open (the web's `clean`).
+    @State private var cleaning = false
+    /// What is stored in this chat, per kind (nil: counting).
+    @State private var cleanStats: GalleryCleanStats?
+    /// What is picked to go: a kind, or all of them.
+    @State private var cleanPick: GalleryCleanPick?
+    /// The clean-up is running.
+    @State private var cleanBusy = false
+    /// What it did.
+    @State private var cleanNote = ""
+    /// Why it did not.
+    @State private var cleanError = ""
+
     var body: some View {
         VStack(spacing: 10) {
             header
+            if cleaning { cleanPanel }
+            if !cleanNote.isEmpty {
+                Text(cleanNote)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.text)
+            }
+            if !cleanError.isEmpty {
+                Text(cleanError)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
+            }
             tabBar
             list
         }
@@ -102,7 +159,160 @@ struct ChatGalleryView: View {
                 .tracking(-0.16)
                 .foregroundStyle(Cha7Palette.text)
             Spacer(minLength: 0)
+            // The web's "Clean up" button, at the end of the header.
+            Button { toggleClean() } label: {
+                HStack(spacing: 6) {
+                    FaIcon("broom", size: 13.6)
+                    Text("Clean up").cha7Button(.ghost)
+                }
+            }
+            .buttonStyle(.plain)
+            .help("Clean up")
+            .accessibilityLabel("Clean up")
         }
+    }
+
+    // MARK: - Clean up
+
+    /// The "Clean up" panel (the web's `clean`): what is stored in this
+    /// chat, what is picked, and the one answer that takes it away.
+    @ViewBuilder
+    private var cleanPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if cleanStats == nil {
+                Text("Counting…")
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
+            } else {
+                Text("Remove from this device, to free space:")
+                    .font(Cha7Type.small)
+                HStack(spacing: 4) {
+                    ForEach(GalleryCleanPick.allCases) { pick in
+                        Button { cleanPick = pick } label: {
+                            VStack(spacing: 2) {
+                                Text(pick.label)
+                                Text(cleanCountLabel(pick))
+                                    .font(Cha7Type.count)
+                            }
+                            .font(Cha7Type.small)
+                            .foregroundStyle(cleanPick == pick ? Cha7Palette.text : Cha7Palette.muted)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                                        .fill(cleanPick == pick ? Cha7Palette.panel2 : Color.clear))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(cleanCount(pick).n == 0 || cleanBusy)
+                    }
+                }
+                .padding(4)
+                .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                            .fill(Cha7Palette.bg))
+                if let pick = cleanPick, let count = cleanStats?.count(of: pick.kinds), count.n > 0 {
+                    // The web's own sentence, word for word.
+                    Text(cleanSummary(count))
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button { Task { await runClean(pick) } } label: {
+                            Text(cleanBusy ? "Removing…" : "Yes, remove").cha7Button(.danger)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(cleanBusy)
+                        Button { cleaning = false } label: {
+                            Text("Keep").cha7Button(.ghost)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(cleanBusy)
+                    }
+                }
+                Text("Only this device: nothing is deleted for the other side, on your other devices or on the server. It can't be undone here\(otherDevices ? "; a removed file can be asked back from another device of yours that still has it" : ""). View once messages and files still being sent are left alone.")
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Cha7Palette.panel)
+        .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
+                    .strokeBorder(Cha7Palette.border, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+    }
+
+    /// The web's sentence about what the clean-up takes away.
+    private func cleanSummary(_ count: GalleryCleanStats.Count) -> String {
+        let files = count.n == 1 ? "1 file" : "\(count.n) files"
+        return "This removes \(files) and frees about \(sizeLabel(count.bytes)) on this device."
+            + " The messages stay, marked “Removed from this device”."
+    }
+
+    /// What the clean-up did, in the web's words.
+    private func cleanNoteText(_ files: Int, bytes: Int) -> String {
+        let count = files == 1 ? "1 file" : "\(files) files"
+        return "Removed \(count) (\(sizeLabel(bytes))) from this device."
+    }
+
+    /// Opens or closes the "Clean up" panel (the web's `openClean`).
+    private func toggleClean() {
+        if cleaning {
+            cleaning = false
+            return
+        }
+        cleanNote = ""
+        cleanError = ""
+        cleanPick = nil
+        cleanStats = nil
+        cleaning = true
+        Task {
+            if let stats = await model.galleryMediaStats(peer: peer) {
+                cleanStats = stats
+            } else {
+                cleaning = false
+                cleanError = "Could not read what is stored."
+            }
+        }
+    }
+
+    /// Takes the picked files off this device (the web's `runClean`).
+    private func runClean(_ pick: GalleryCleanPick) async {
+        guard let stats = cleanStats, !cleanBusy else { return }
+        let count = stats.count(of: pick.kinds)
+        guard count.n > 0 else { return }
+        cleanBusy = true
+        let gone = await model.cleanGalleryMedia(peer: peer, kinds: pick.kinds)
+        cleanBusy = false
+        cleaning = false
+        cleanPick = nil
+        cleanStats = nil
+        if gone > 0 {
+            cleanNote = cleanNoteText(gone, bytes: count.bytes)
+            // The rows changed: the list is read again, so every tile shows
+            // what is left.
+            content = await model.galleryContent(peer: peer)
+        } else {
+            cleanError = "Could not clean up. Try again."
+        }
+    }
+
+    /// How many files of a choice are stored here, and how much they are
+    /// worth (the web's `sumOf`).
+    private func cleanCount(_ pick: GalleryCleanPick) -> GalleryCleanStats.Count {
+        cleanStats?.count(of: pick.kinds) ?? GalleryCleanStats.Count()
+    }
+
+    /// The count under a choice: the files and their size, or "none".
+    private func cleanCountLabel(_ pick: GalleryCleanPick) -> String {
+        let count = cleanCount(pick)
+        guard count.n > 0 else { return "none" }
+        return "\(count.n) · \(sizeLabel(count.bytes))"
+    }
+
+    /// Whether the account has another device (the web's `chats.multi`):
+    /// a removed file can be asked back from one that still has it.
+    private var otherDevices: Bool {
+        AppModel.devicesState.devices.count > 1
     }
 
     // MARK: - The tabs
@@ -143,6 +353,7 @@ struct ChatGalleryView: View {
         guard let content else { return 0 }
         switch t {
         case .photos: return content.photos.count
+        case .videos: return content.videos.count
         case .audio: return content.audio.count
         case .files: return content.files.count
         case .links: return content.links.count
@@ -163,6 +374,7 @@ struct ChatGalleryView: View {
             } else {
                 switch tab {
                 case .photos: photoList
+                case .videos: videoList
                 case .audio: audioList
                 case .files: fileList
                 case .links: linkList
@@ -214,6 +426,60 @@ struct ChatGalleryView: View {
                 .foregroundStyle(Cha7Palette.muted)
                 .lineLimit(1)
         }
+    }
+
+    /// The videos: the poster and the play of the chat, as the web shows
+    /// them.
+    @ViewBuilder
+    private var videoList: some View {
+        let months = galleryMonths(content?.videos ?? [], ts: { $0.message.ts })
+        if months.isEmpty {
+            empty("No videos in this chat yet.", icon: "video")
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(months) { month in
+                    VStack(alignment: .leading, spacing: 8) {
+                        monthHeader(month.label)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 6)],
+                                  spacing: 6) {
+                            ForEach(month.items) { item in
+                                videoTile(item)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// One video: its picture with the play, who sent it, the day and the
+    /// size, and the way back to the chat.
+    private func videoTile(_ item: GalleryMedia) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            MediaView(message: item.message,
+                      palette: item.message.out ? .mine : .theirs,
+                      folder: model.mediaFolder,
+                      cornerRadius: Cha7Metrics.radius,
+                      tile: true,
+                      load: { Task { await fetch(item.message) } })
+                .aspectRatio(videoRatio(item.message), contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .topTrailing) {
+                    showButton(item.message.id)
+                        .padding(6)
+                }
+            Text(sentBy(item.message) + " · " + dayLabel(item.message.ts)
+                 + " · " + sizeLabel(item.message.media?.size ?? 0))
+                .font(Cha7Type.tileState)
+                .foregroundStyle(Cha7Palette.muted)
+                .lineLimit(1)
+        }
+    }
+
+    /// The shape of a video tile: its own, or 16/9 when it is not known.
+    private func videoRatio(_ message: Message) -> CGFloat {
+        guard let w = message.media?.w, let h = message.media?.h, w > 0, h > 0 else { return 16.0 / 9.0 }
+        return CGFloat(w / h)
     }
 
     /// The audio: the same row the chat shows, with its name and length.

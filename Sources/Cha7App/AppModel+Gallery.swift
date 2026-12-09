@@ -38,6 +38,52 @@ struct GalleryLink: Identifiable, Sendable {
     var id: String { message.id + ":" + String(index) }
 }
 
+/// How much "Clean up" would free in one chat, per kind (the web's
+/// `mediaStats`).
+struct GalleryCleanStats: Equatable {
+    /// One kind: how many files, and how many bytes.
+    struct Count: Equatable {
+        var n: Int = 0
+        var bytes: Int = 0
+    }
+
+    var photo = Count()
+    var video = Count()
+    var audio = Count()
+    var file = Count()
+
+    /// Adds one file of a kind.
+    mutating func add(_ kind: MediaKind, bytes: Int) {
+        switch kind {
+        case .image: photo.n += 1; photo.bytes += bytes
+        case .video: video.n += 1; video.bytes += bytes
+        case .audio: audio.n += 1; audio.bytes += bytes
+        case .file: file.n += 1; file.bytes += bytes
+        }
+    }
+
+    /// The count of one kind (the web's `sumOf` for a single kind).
+    func count(of kind: MediaKind) -> Count {
+        switch kind {
+        case .image: return photo
+        case .video: return video
+        case .audio: return audio
+        case .file: return file
+        }
+    }
+
+    /// The count of a choice of kinds (the web's `sumOf`).
+    func count(of kinds: Set<MediaKind>) -> Count {
+        var total = Count()
+        for kind in kinds {
+            let one = count(of: kind)
+            total.n += one.n
+            total.bytes += one.bytes
+        }
+        return total
+    }
+}
+
 /// Everything the gallery of one chat shows.
 struct GalleryContent: Sendable {
     /// How many media rows the gallery shows at most (the web's `listMedia`
@@ -49,6 +95,8 @@ struct GalleryContent: Sendable {
 
     /// The photo messages, newest first.
     var photos: [GalleryMedia] = []
+    /// The video messages, newest first.
+    var videos: [GalleryMedia] = []
     /// The audio messages, newest first.
     var audio: [GalleryMedia] = []
     /// The file messages, newest first.
@@ -58,8 +106,8 @@ struct GalleryContent: Sendable {
 }
 
 extension AppModel {
-    /// The gallery of one chat: its photos, its audio, its files and its
-    /// links, newest first, over the WHOLE stored history of that chat.
+    /// The gallery of one chat: its photos, its videos, its audio, its files
+    /// and its links, newest first, over the WHOLE stored history of that chat.
     ///
     /// The rows the web skips are skipped here too: a deleted row, and a
     /// view-once one (never in the gallery).
@@ -84,9 +132,9 @@ extension AppModel {
                 let item = GalleryMedia(message: message)
                 switch media.kind {
                 case .image: content.photos.append(item)
+                case .video: content.videos.append(item)
                 case .audio: content.audio.append(item)
                 case .file: content.files.append(item)
-                case .video: break
                 }
             }
             // The links of a text are the ones the chat itself draws as links
@@ -117,6 +165,81 @@ extension AppModel {
             try? await Task.sleep(for: .milliseconds(80))
             scroll(to: messageId)
         }
+    }
+
+    // ---------- "Clean up" ----------
+
+    /// What "Clean up" would free in one chat, per kind (the web's
+    /// `mediaStats`): the files this device holds and their size.
+    func galleryMediaStats(peer: String) async -> GalleryCleanStats? {
+        var stats = GalleryCleanStats()
+        guard let store else { return nil }
+        let rows = await Task.detached(priority: .userInitiated) {
+            (try? store.allMessages(peer: peer)) ?? []
+        }.value
+        for message in rows {
+            guard let media = message.media, cleanable(message, media) else { continue }
+            stats.add(media.kind, bytes: media.size)
+        }
+        return stats
+    }
+
+    /// "Clean up": takes this chat's stored files of these kinds off this
+    /// device (the web's `cleanMedia`).
+    ///
+    /// The messages stay and say "Removed from this device". Nothing else
+    /// is touched: not the server, not my other devices, not the other side.
+    /// Returns how many files went.
+    @discardableResult
+    func cleanGalleryMedia(peer: String, kinds: Set<MediaKind>) async -> Int {
+        guard let store, let mediaStore, !kinds.isEmpty else { return 0 }
+        let rows = await Task.detached(priority: .userInitiated) {
+            (try? store.allMessages(peer: peer)) ?? []
+        }.value
+        // Every row that holds a file: a file another row keeps is not taken
+        // away (the app's own rule for the old-media clean-up).
+        var holders: [String: [Message]] = [:]
+        for message in rows {
+            guard let media = message.media, media.have else { continue }
+            holders[media.id, default: []].append(message)
+        }
+        var gone = 0
+        for (fileId, held) in holders {
+            let mine = held.filter { message in
+                guard let media = message.media, kinds.contains(media.kind) else { return false }
+                return cleanable(message, media)
+            }
+            // Every row that holds this file has to go with it.
+            guard !mine.isEmpty, mine.count == held.count else { continue }
+            mediaStore.remove(fileId)
+            gone += 1
+            for message in held { markRemoved(message) }
+        }
+        // The chat on screen shows the files that are gone.
+        if openPeer == peer { loadMessages() }
+        return gone
+    }
+
+    /// The web's `cleanable`: a stored file that "Clean up" may take off
+    /// this device — not a view-once one, not a deleted one, and mine only
+    /// when it has gone out.
+    private func cleanable(_ message: Message, _ media: MediaMeta) -> Bool {
+        guard media.have, !message.deleted, message.once == nil else { return false }
+        if message.out && media.uploaded != true { return false }
+        return true
+    }
+
+    /// One row says its file is gone from this device (the web's
+    /// `media.removed`): the message stays, the file is not here any more.
+    private func markRemoved(_ message: Message) {
+        guard let store, var media = message.media else { return }
+        media.have = false
+        media.removed = true
+        media.error = nil
+        media.asked = nil
+        var row = message
+        row.media = media
+        _ = try? store.save(row)
     }
 
     /// The page of the chat around one message (the web's `loadAround`): the

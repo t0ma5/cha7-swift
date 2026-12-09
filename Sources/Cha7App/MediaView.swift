@@ -10,10 +10,11 @@
 // never opens or plays it, and saves it under its own name — so the same
 // Save link is here, and it exports the file from the device.
 //
-// The states when the file is not on this device (loading, error, expired)
-// are the web's own words. What the web knows about other devices (asking
-// them, the blur setting, the clean-up that removed the file) is not ported
-// here, so the plain states are shown.
+// The states when the file is not on this device (loading, error, expired,
+// asked of my other devices, taken off this device) are the web's own words.
+// What the web does and this app does not is asking the other devices for a
+// file: the state is drawn when a row carries the asking, but this app has
+// no way to start one yet.
 
 import AppKit
 import AVKit
@@ -21,6 +22,22 @@ import Combine
 import Foundation
 import SwiftUI
 import Cha7Core
+
+/// The words of a file that is not here for a reason of its own (the web's
+/// `MediaView.svelte`): asked of my other devices, and taken off this
+/// device.
+enum MediaMissing {
+    /// I asked my other devices for it and one that has it has not answered
+    /// yet (the web's `askedDevices`).
+    static let asked = "Asked your other devices…"
+    /// I took it off this device with "Clean up" (the web's `removed`).
+    static let removed = "Removed from this device"
+    /// The video's own words.
+    static let removedVideo = "Video removed from this device"
+    /// The link that asks my other devices for a file that is missing (the
+    /// web's own words).
+    static let ask = "Get it from my other devices"
+}
 
 struct MediaView: View {
     /// The whole message: the media record, whether it is one of mine, and
@@ -72,10 +89,25 @@ struct MediaView: View {
         VStack(alignment: .leading, spacing: 4) {
             if let media {
                 content(media)
-                // The way back for a file that is not here: the link under the
-                // row. A photo has none — its frame is the button (the web's
-                // `.img`), and a tap on it asks for the file.
-                if !media.have, !expired(media), media.kind != .image { loadLink(media) }
+                // What is under the row, in the web's order (MediaView.svelte:
+                // 275-290): a square of an album has nothing under it — the
+                // square is the button; a file that is missing can be asked of
+                // my other devices; a file I asked for waits for one of them;
+                // and anything else that can be loaded has the link that loads
+                // it. A photo has no load link: its frame is the button (the
+                // web's `.img`).
+                if !tile {
+                    if canAsk(media) {
+                        askLink
+                    } else if askedDevices(media) {
+                        // The web's hint under a file I asked my other devices
+                        // for: it comes by itself when one of them that has it
+                        // is open.
+                        askedHint
+                    } else if !media.have, !expired(media), !removed(media), media.kind != .image {
+                        loadLink(media)
+                    }
+                }
             }
         }
         // ESC closes the topmost layer of the media stage: the open video
@@ -244,8 +276,15 @@ struct MediaView: View {
         }
         if blurred {
             revealed = true
-        } else if !media.have {
-            load()
+        } else if !media.have, !removed(media) {
+            // A square of an album has no link under it: the square itself is
+            // the button, and it asks my other devices when the file is
+            // missing (the web's `tileTap`).
+            if tile, canAsk(media) {
+                Task { await model.askDevices(message) }
+            } else {
+                load()
+            }
         } else if let image = fileImage(media) {
             // The photo is here: it opens on the screen, big, with the time
             // and the ticks of its message under it (the web's `viewer`).
@@ -268,10 +307,23 @@ struct MediaView: View {
 
     /// The state of a photo that is not here yet (the web's own words).
     private func photoState(_ media: MediaMeta) -> String {
-        if let error = media.error { return error }
-        if expired(media) { return "No longer on the server" }
-        if message.out && media.uploaded != true { return "…" }
-        return "Tap to load · \(sizeLabel(media))"
+        switch state(media) {
+        case .error(let reason): return reason
+        case .asked: return MediaMissing.asked
+        case .removed: return MediaMissing.removed
+        case .expired: return "No longer on the server"
+        case .tapToLoad: return "Tap to load · \(sizeLabel(media))"
+        case .uploading: return "…"
+        case .loading: return "Loading…"
+        }
+    }
+
+    /// The hint under a file I asked my other devices for (the web's
+    /// `askedDevices` hint).
+    private var askedHint: some View {
+        Text("It loads by itself once one of your devices that has it opens cha7.")
+            .font(Cha7Type.note)
+            .foregroundStyle(Cha7Palette.muted)
     }
 
     // MARK: - Video
@@ -337,7 +389,10 @@ struct MediaView: View {
                         .padding(.bottom, 6)
                 }
             }
-            .frame(maxWidth: BubbleMedia.photoMaxWidth, maxHeight: BubbleMedia.photoMaxHeight)
+            // A square of a grid (the gallery's video tile) takes the whole
+            // cell; in a bubble the poster keeps the size of a photo.
+            .frame(maxWidth: tile ? .infinity : BubbleMedia.photoMaxWidth,
+                   maxHeight: tile ? .infinity : BubbleMedia.photoMaxHeight)
             .background(Cha7Palette.panel2)
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
@@ -348,13 +403,18 @@ struct MediaView: View {
     }
 
     private func videoState(_ media: MediaMeta) -> String {
-        if let error = media.error { return error }
-        if expired(media) { return "No longer on the server" }
         if media.have {
             return "\(fmtDur(media.dur ?? 0)) · \(sizeLabel(media))"
         }
-        if message.out && media.uploaded != true { return "…" }
-        return "Tap to load · \(fmtDur(media.dur ?? 0)) · \(sizeLabel(media))"
+        switch state(media) {
+        case .error(let reason): return reason
+        case .asked: return MediaMissing.asked
+        case .removed: return MediaMissing.removedVideo
+        case .expired: return "No longer on the server"
+        case .tapToLoad: return "Tap to load · \(fmtDur(media.dur ?? 0)) · \(sizeLabel(media))"
+        case .uploading: return "…"
+        case .loading: return "Loading video…"
+        }
     }
 
     private func videoAccessibilityLabel(_ media: MediaMeta) -> String {
@@ -466,12 +526,14 @@ struct MediaView: View {
 
     /// The detail under the headline, in the web's words (MediaView.svelte:343).
     private func audioDetail(_ media: MediaMeta) -> String {
-        if let error = media.error { return error }
-        if expired(media) { return "No longer on the server" }
-        if message.out && media.uploaded != true {
-            return "Loading \(audioName(media).lowercased())…"
+        switch state(media) {
+        case .error(let reason): return reason
+        case .asked: return MediaMissing.asked
+        case .removed: return "\(audioName(media)) removed from this device"
+        case .expired: return "No longer on the server"
+        case .tapToLoad: return "\(audioName(media)) · \(sizeLabel(media))"
+        case .uploading, .loading: return "Loading \(audioName(media).lowercased())…"
         }
-        return "\(audioName(media)) · \(sizeLabel(media))"
     }
 
     // MARK: - File
@@ -512,10 +574,15 @@ struct MediaView: View {
     }
 
     private func fileDetail(_ media: MediaMeta) -> String {
-        if let error = media.error { return error }
-        if expired(media) { return "No longer on the server" }
-        if !media.have { return "Loading… · \(sizeLabel(media))" }
-        return sizeLabel(media)
+        if media.have { return sizeLabel(media) }
+        switch state(media) {
+        case .error(let reason): return reason
+        case .asked: return MediaMissing.asked
+        case .removed: return "\(MediaMissing.removed) · \(sizeLabel(media))"
+        case .expired: return "No longer on the server"
+        case .tapToLoad: return sizeLabel(media)
+        case .uploading, .loading: return "Loading… · \(sizeLabel(media))"
+        }
     }
 
     // MARK: - The load link
@@ -540,6 +607,26 @@ struct MediaView: View {
         case .file: "file"
         }
         return "Load \(noun) (\(sizeLabel(media)))"
+    }
+
+    // MARK: - The link that asks the other devices
+
+    /// The link the web offers when the file is missing and the account has
+    /// another device (MediaView.svelte:283): "Get it from my other
+    /// devices".
+    ///
+    /// It is the same link the web draws — a small link under the row — and
+    /// it asks: the row is marked as asked and my other devices are told.
+    private var askLink: some View {
+        Button {
+            Task { await model.askDevices(message) }
+        } label: {
+            Text(MediaMissing.ask)
+                .cha7Button(.link)
+        }
+        .buttonStyle(.plain)
+        .frame(minHeight: Cha7Metrics.tapTarget, alignment: .leading)
+        .help("Ask my other devices for this file")
     }
 
     // MARK: - Helpers
@@ -572,6 +659,49 @@ struct MediaView: View {
             return String(format: "%.1f MB", bytes / 1024 / 1024)
         }
         return "\(Int(ceil(bytes / 1024))) KB"
+    }
+
+    /// The web's `askedDevices`: I asked my other devices for this file and
+    /// one that has it has not answered yet.
+    private func askedDevices(_ media: MediaMeta) -> Bool { media.askedDevices }
+
+    /// The web's `removed`: I took this file off this device myself ("Clean
+    /// up" in the chat's media). The message stays; the file is gone here.
+    private func removed(_ media: MediaMeta) -> Bool { media.removedFromDevice }
+
+    /// The state of a file that is not here, in the web's order: the error,
+    /// then the asking, then the removal, then the expiry, and only then
+    /// what is left to do about it.
+    private func state(_ media: MediaMeta) -> MediaFileState {
+        media.fileState(expired: expired(media), waiting: waiting(media), out: message.out)
+    }
+
+    /// The web's `waiting`: the file is not here, and this device is the one
+    /// that brings it down.
+    ///
+    /// Mine, the bytes have to be up first; theirs, the chat has to be one
+    /// that downloads its files.
+    private func waiting(_ media: MediaMeta) -> Bool {
+        guard !media.have, !removed(media), media.error == nil,
+              media.asked == nil, !expired(media) else { return false }
+        if message.out { return media.uploaded == true }
+        return contactAccepted
+    }
+
+    /// Whether this chat is one whose files come down (the web's
+    /// `chats.activeContact?.status === 'accepted'`).
+    ///
+    /// A chat this device does not know is taken for an accepted one: the
+    /// file is not here for a reason of its own.
+    private var contactAccepted: Bool {
+        guard let contact = model.chats.first(where: { $0.pub == message.peer }) else { return true }
+        return contact.status == .accepted
+    }
+
+    /// The web's `canAsk`: the file is missing, and the account has another
+    /// device that may still have it.
+    private func canAsk(_ media: MediaMeta) -> Bool {
+        media.canAsk(deleted: message.deleted, expired: expired(media), multi: model.otherDevices)
     }
 
     private func expired(_ media: MediaMeta) -> Bool {
@@ -661,7 +791,8 @@ struct MediaView: View {
 
     private func tapVideo(_ media: MediaMeta) {
         guard let url = fileURL(media) else {
-            load()
+            // A file that I took off this device does not load by itself.
+            if !removed(media) { load() }
             return
         }
         if videoOpen, let existing = videoPlayer {

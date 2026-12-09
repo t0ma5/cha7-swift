@@ -550,9 +550,18 @@ struct MessageBubble: View {
         MessageBlocks(text: string, link: palette.link,
                       textColor: palette.text, quiet: palette.quiet,
                       out: message.out, big: bigEmoji,
+                      mentions: mentionNames.names, mentionsMe: mentionNames.me,
                       revealed: $revealedSpoilers,
                       onTask: taskTap)
             .textSelection(.enabled)
+    }
+
+    /// The mentions of this message: the names they may stand under in the
+    /// text, and whether one of them is me (the web's `mentionNames`).
+    ///
+    /// Empty in a 1:1: there are no members with a name in it.
+    private var mentionNames: MessageMentions {
+        MessageMentions.of(message, model: model, group: model.groupInfo(of: message.peer))
     }
 
     /// What a tap on a task box does (nil: the boxes are only drawn).
@@ -976,7 +985,17 @@ struct MessageBubble: View {
             }
         }
         if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
-            forwardMenu
+            Button {
+                // The picker is a sheet of its own, and it asks which chats
+                // the copy goes to (the web's forward panel).
+                ForwardPicker.shared.begin([message])
+            } label: {
+                Label {
+                    Text("Forward to…")
+                } icon: {
+                    FaIcon("forward", size: 13.6)
+                }
+            }
         }
         if model.canEdit(message) {
             Button {
@@ -1058,37 +1077,6 @@ struct MessageBubble: View {
         }
     }
 
-    /// Forward: this device's other chats, because forwarding is choosing where
-    /// a copy goes. The open chat is not offered (it already has the message),
-    /// and the chats waiting for an answer are, since a message can be forwarded
-    /// to someone who has not been accepted yet.
-    private var forwardMenu: some View {
-        Menu {
-            ForEach(forwardTargets) { chat in
-                Button(chat.displayName + (chat.status == .request ? " (request)" : "")) {
-                    let peer = chat.pub
-                    let copy = message
-                    Task { await model.forward(copy, to: peer) }
-                }
-            }
-        } label: {
-            Label {
-                Text("Forward to…")
-            } icon: {
-                FaIcon("forward", size: 13.6)
-            }
-        }
-        .disabled(forwardTargets.isEmpty)
-    }
-
-    /// The chats a copy could go to. Requests come last: a forwarded message to
-    /// someone who has not been accepted starts a conversation they did not ask
-    /// for, and the words say so.
-    private var forwardTargets: [Contact] {
-        let others = (model.chats + model.requests).filter { $0.pub != message.peer }
-        return others.filter { $0.status != .request } + others.filter { $0.status == .request }
-    }
-
     /// Each emoji once, with how many chose it — the web's `reactSummary`, over
     /// the two fields a 1:1 has. (A group's per-member list is the group stage's;
     /// when it arrives, it joins the same loop.)
@@ -1140,21 +1128,13 @@ struct MessageMenuPanel: View {
     let close: () -> Void
 
     @EnvironmentObject private var model: AppModel
-    /// The forward list is open (the web's forward panel).
-    @State private var forwarding = false
     /// "Delete…" was tapped: the two choices are shown apart (the web's
     /// `delAsk`).
     @State private var askingDelete = false
 
     var body: some View {
-        Group {
-            if forwarding {
-                forwardList
-            } else {
-                items
-            }
-        }
-        .padding(6)
+        items
+            .padding(6)
         // The panel is only as wide as its entries need (the web's
         // `width: max-content`), and never wider than the window.
         .fixedSize(horizontal: false, vertical: true)
@@ -1222,8 +1202,10 @@ struct MessageMenuPanel: View {
             out.append(Entry(title: "Copy", icon: "copy") { model.copyText(of: message) })
         }
         if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
-            // The panel stays: the forward list is inside it.
-            out.append(Entry(title: "Forward", icon: "forward", closes: false) { forwarding = true })
+            // The picker is a sheet of its own: the panel goes away first.
+            out.append(Entry(title: "Forward", icon: "forward") {
+                ForwardPicker.shared.begin([message])
+            })
         }
         if model.canEdit(message) {
             out.append(Entry(title: message.media != nil ? "Edit caption" : "Edit",
@@ -1422,30 +1404,6 @@ struct MessageMenuPanel: View {
         .buttonStyle(.plain)
     }
 
-    // ---------- the forward list ----------
-
-    /// Where a copy could go: the other chats, the requests last.
-    private var forwardList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            item("Back", "back", closes: false) { forwarding = false }
-            Divider().padding(.vertical, 4)
-            ForEach(forwardTargets) { chat in
-                item(chat.displayName + (chat.status == .request ? " (request)" : ""), nil) {
-                    let peer = chat.pub
-                    let copy = message
-                    Task { await model.forward(copy, to: peer) }
-                }
-            }
-        }
-    }
-
-    /// The chats a copy could go to. The open chat is not offered (it already
-    /// has the message), and the chats waiting for an answer are last.
-    private var forwardTargets: [Contact] {
-        let others = (model.chats + model.requests).filter { $0.pub != message.peer }
-        return others.filter { $0.status != .request } + others.filter { $0.status == .request }
-    }
-
     /// Whether this message may be pinned here: not deleted, not view-once,
     /// and the chat is not frozen.
     private var canPin: Bool {
@@ -1601,7 +1559,15 @@ struct BubbleMedia: View {
     /// Shared with the bubble's text so that one tap reveals every spoiler.
     var revealed: Binding<Bool> = .constant(false)
 
+    @EnvironmentObject private var model: AppModel
+
     private var caption: String { message.text }
+
+    /// The mentions of this message: the caption of a photo mentions too
+    /// (the web draws it with the same names).
+    private var mentionNames: MessageMentions {
+        MessageMentions.of(message, model: model, group: model.groupInfo(of: message.peer))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1609,7 +1575,9 @@ struct BubbleMedia: View {
             if !caption.isEmpty {
                 MessageBlocks(text: caption, link: palette.link,
                               textColor: palette.text, quiet: palette.quiet,
-                              baseSize: 13, revealed: revealed)
+                              baseSize: 13,
+                              mentions: mentionNames.names, mentionsMe: mentionNames.me,
+                              revealed: revealed)
             }
         }
     }
@@ -1794,16 +1762,24 @@ enum OnceWords {
         return "eye-slash"
     }
 
-    /// The words on a view-once bubble (`onceLabel`, 1:1): what it was, until
+    /// The words on a view-once bubble (`onceLabel`): what it was, until
     /// someone opened it, or until it was too late.
     ///
     /// Mine says "Opened" the moment THEY opened it — their receipt wrote the
     /// stamp — and theirs says it once it was opened HERE. The two are different
-    /// facts and the row keeps them apart.
+    /// facts and the row keeps them apart. In a group mine says how many of
+    /// the members opened it: "Photo · view once · Opened 2/4".
     static func label(for message: Message, now: Double) -> String {
         guard let once = message.once else { return "" }
         let closed = "\(name(once.k)) · view once"
         if message.out {
+            // In a group: how many of the members it went to opened it (the
+            // web's `onceOpened`, once.ts:78). The words are the web's.
+            if let mem = message.mem {
+                let count = Once.openedCount(mem)
+                return count.opened > 0
+                    ? "\(closed) · Opened \(count.opened)/\(count.of)" : closed
+            }
             return once.at == nil ? closed : "Opened"
         }
         switch state(for: message, now: now) {
@@ -1828,6 +1804,51 @@ enum OnceWords {
     /// whether the bubble should look like something can happen.
     static func canOpen(_ message: Message, now: Double) -> Bool {
         !message.deleted && !message.out && state(for: message, now: now) == .closed
+    }
+}
+
+// MARK: - The mentions of a message
+
+/// The names a message's mentions may stand under in its text, and whether
+/// one of them is me.
+///
+/// The web's `mentionNames` (ChatView.svelte:197): the names under which the
+/// people a message mentions may stand in its text, so that the "@Name" in it
+/// can be drawn as a mention. A 1:1 has none: there are no members with a
+/// name in it.
+@MainActor
+struct MessageMentions {
+    /// The names to look for in the text.
+    var names: [String]
+    /// One of the mentions is me: it stands out more (the web's `mentionsMe`).
+    var me: Bool
+
+    /// Nothing: a 1:1, or a message that names nobody.
+    static var none: MessageMentions { MessageMentions(names: [], me: false) }
+
+    /// The mentions of a message: the names of the members it names, and
+    /// whether I am one of them.
+    static func of(_ message: Message, model: AppModel, group: GroupInfo?) -> MessageMentions {
+        guard let group, let pubs = message.mentions, !pubs.isEmpty else { return .none }
+        var names: [String] = []
+        for pub in pubs {
+            // The name the member shows in the group...
+            let shown = model.memberName(pub, in: group)
+            if !shown.isEmpty { names.append(shown) }
+            // ...and the name they gave themselves: the mention is written
+            // with the second one (the web pushes both, ChatView.svelte:199).
+            let own = ownName(pub, of: model, in: group)
+            if !own.isEmpty { names.append(own) }
+        }
+        return MessageMentions(names: names, me: pubs.contains(model.myPub))
+    }
+
+    /// The name a member gave themselves, if it is known (the web's `ownName`,
+    /// groups.ts:146): the name of the contact, else the name the group holds.
+    private static func ownName(_ pub: String, of model: AppModel, in group: GroupInfo) -> String {
+        let contact = model.chats.first { $0.pub == pub } ?? model.requests.first { $0.pub == pub }
+        if let name = contact?.name, !name.isEmpty { return name }
+        return group.name(of: pub) ?? ""
     }
 }
 

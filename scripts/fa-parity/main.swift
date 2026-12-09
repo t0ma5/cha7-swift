@@ -9,7 +9,8 @@
 //  The two pictures are compared pixel by pixel, by compare.py: the ink of
 //  each icon has to be in the same place, with the same shape.
 //
-//  Usage: swiftc -o fa-parity Sources/Cha7App/{FA,SVGPath,FAIcon}.swift \
+//  Usage: swiftc -DFA_PARITY -o fa-parity \
+//           Sources/Cha7App/{FA,SVGPath,FAIcon,SFSymbols}.swift \
 //           scripts/fa-parity/main.swift && ./.build-c/fa-parity
 //
 
@@ -87,15 +88,23 @@ let placed: [Placed] = names.enumerated().map { index, name in
 let grid = ZStack(alignment: .topLeading) {
     Color.white
     ForEach(placed, id: \.name) { item in
-        FaIcon(item.name, size: iconSize)
+        // The web's own drawing: the check compares the app's drawing of
+        // the web's paths with the browser's, so the system's icon is not
+        // what is being measured here.
+        FaIcon(item.name, size: iconSize, webOnly: true)
             .offset(x: item.x, y: item.y)
     }
 }
 .frame(width: CGFloat(width), height: CGFloat(height), alignment: .topLeading)
 
-let renderer = ImageRenderer(content: grid)
-renderer.scale = 1
-guard let drawn = renderer.cgImage else {
+// The renderer is the main actor's (SwiftUI's), and this script runs on
+// the main thread: the assumption says so out loud.
+let drawn = MainActor.assumeIsolated { () -> CGImage? in
+    let renderer = ImageRenderer(content: grid)
+    renderer.scale = 1
+    return renderer.cgImage
+}
+guard let drawn else {
     FileHandle.standardError.write("the app could not draw the icons\n".data(using: .utf8)!)
     exit(1)
 }

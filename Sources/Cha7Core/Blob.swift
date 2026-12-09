@@ -14,6 +14,9 @@ public enum Blob {
     /// Chunks of the biggest allowed file: ceil(25 MB / 1.5 MB) = 17. The bit
     /// operations over the readers' masks are safe up to 31.
     public static var maxChunks: Int { (maxMediaBytes + chunkBytes - 1) / chunkBytes }
+    /// Readers of one shared file: a full group minus the sender (the web's
+    /// `MAX_BLOB_READERS`, shared/src/blob.ts:59).
+    public static let maxReaders = 9
 
     /// The id the chunks are stored under on the server (and bound to by
     /// their encryption): the shared upload's id when there is one, else the

@@ -15,11 +15,11 @@
 // pasteboard and nowhere else.
 //
 // What is not here is the web's `syncOut` — the copy of every change that goes
-// to my own other devices — and a queue for the three control payloads. A
-// MESSAGE that did not go is picked up again by the outbox (`AppModel+Outbox`);
-// a react, an edit or a delete that did not go is not repeated yet, and the
-// other side keeps the old version until something sends it again. Neither is
-// needed for the row written here, or for the payload, to be right.
+// to my own other devices. A MESSAGE that did not go is picked up again by the
+// outbox (`AppModel+Outbox`), and so is a react, an edit or a delete: they go
+// into the queue of the controls (`AppModel+ControlQueue`), which brings them
+// back on its own, the way the web's outbox does. Neither is needed for the
+// row written here, or for the payload, to be right.
 
 import AppKit
 import SwiftUI
@@ -127,103 +127,6 @@ extension AppModel {
                                                 once: once ? true : nil)))
     }
 
-    /// Send a copy of one message to another chat (`Forward`), as its own newest
-    /// message with `fwd` set — which is what makes the other chat's bubble say
-    /// "Forwarded".
-    ///
-    /// A text message goes out as text, exactly as it always has: the same body
-    /// and `fwd: true`. A media message goes out as a media message — a fresh
-    /// blob for the copy (new id and key, like the web's fresh `ref` per
-    /// forwarded message), sealed and uploaded by the same machinery the normal
-    /// send path uses, with the caption carried as the caption and the album left
-    /// behind (one forward is one message). A view-once message is not offered
-    /// (the web does not offer it either: what was sent was shown once, and a
-    /// copy would say the same thing twice).
-    func forward(_ message: Message, to peer: String) async {
-        guard store != nil, driver != nil, peer != message.peer else { return }
-        if message.media != nil {
-            await forwardMedia(message, to: peer)
-            return
-        }
-        let caption = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let body = caption.isEmpty ? messagePreview(message) : caption
-        guard !body.isEmpty else { return }
-        let row = Message(peer: peer, id: Base64URL.encode(cha7RandomBytes(16)), out: true,
-                          ts: DeviceClock.now(), status: .sending,
-                          type: "text", kind: .text, text: body, fwd: true)
-        await deliver(row, payload: .text(.init(text: body, name: myName, fwd: true)))
-    }
-
-    /// The media half of `forward`: the file the person is forwarding is on
-    /// this device (the web's `getMedia`), so it is sealed and uploaded again
-    /// — as a new blob, never as the original upload. The row gets a fresh id,
-    /// `fwd: true`, and the caption carried (the same rules as the normal send:
-    /// links cleaned, caption capped). If the file is gone, nothing goes out —
-    /// the web skips the message, and so does this, with the same reason.
-    private func forwardMedia(_ message: Message, to peer: String) async {
-        guard let media = message.media, let store else { return }
-        guard let mediaStore, let bytes = try? mediaStore.load(media.id), !bytes.isEmpty else {
-            errorText = MediaSendError.noLocalCopy.message
-            return
-        }
-        let fresh: BlobRef
-        do {
-            fresh = try MediaFile.newRef(size: bytes.count)
-        } catch {
-            errorText = MediaSendError.noLocalCopy.message
-            return
-        }
-        let body = LinkClean.cleanLinks(message.text.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard body.utf8.count <= Cha7Protocol.maxCaptionBytes else {
-            errorText = "Caption is over 2 KB."
-            return
-        }
-        // The file of the copy goes on disk under the copy's own blob id, the
-        // same way the normal send writes it.
-        _ = try? mediaStore.store(bytes, for: fresh.id)
-        let mediaMeta = MediaMeta(id: fresh.id, key: fresh.key, nb: fresh.nb, n: fresh.n,
-                                  size: fresh.size, kind: media.kind, mime: media.mime,
-                                  w: media.w, h: media.h, dur: media.dur,
-                                  thumb: media.thumb, fname: media.fname,
-                                  have: true, uploaded: false)
-        let id = Base64URL.encode(cha7RandomBytes(16))
-        let ts = DeviceClock.now()
-        var row = Message(peer: peer, id: id, out: true, ts: ts, status: .sending,
-                          type: media.kind.rawValue,
-                          kind: MessageKind(rawValue: media.kind.rawValue),
-                          text: body, media: mediaMeta, fwd: true)
-        put(row)
-        // The bytes go up before the message that announces them.
-        if let error = await uploadMedia(for: row) {
-            errorText = error.message
-            row.status = error.retry ? .sending : .failed
-            _ = try? store.save(row)
-            if openPeer == row.peer, let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
-            refreshLast(row.peer)
-            return
-        }
-        guard let payload = payload(for: row) else {
-            row.status = .failed
-            _ = try? store.save(row)
-            if openPeer == row.peer, let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
-            errorText = "This message is no longer on this device. Delete it and send it again."
-            refreshLast(row.peer)
-            return
-        }
-        // The receipts waiting for this person ride along with the copy.
-        let error = await sendWithReceipts(to: peer, id: row.id, ts: row.ts, payload: payload)
-        // The same two answers as everywhere else: a failure that can go away
-        // leaves the row queued, and the ladder tries it again.
-        row.status = error == nil ? .sent : (error?.retry == true ? .sending : .failed)
-        _ = try? store.save(row)
-        if openPeer == row.peer, let n = messages.firstIndex(where: { $0.id == row.id }) { messages[n] = row }
-        if let error {
-            errorText = error.message
-            if error.retry { armOutboxRetry() }
-        }
-        refreshLast(row.peer)
-    }
-
     // ---------- reacting ----------
 
     /// React to a message with one of the six, or take it back by choosing the
@@ -243,11 +146,13 @@ extension AppModel {
         guard mine else { return }
         // My own message that has not gone out (sending or failed): nobody has
         // it, so a reaction now would point at nothing over there. The web
-        // queues the control to go right behind the message; this queue carries
-        // messages and not controls, so the pill stays on this device — and when
-        // the message finally goes, the other side simply never gets it. Tapping
-        // the reaction again, once, sends it.
-        if row.out, row.status == .sending || row.status == .failed { return }
+        // queues the control to go right behind the message; here the control
+        // waits for the message in the queue of the controls, and goes out
+        // right behind it.
+        if row.out, row.status == .sending || row.status == .failed {
+            _ = await queueControl(to: peer, payload: .react(.init(id: id, e: next)), after: id)
+            return
+        }
         _ = await sendControl(to: peer, payload: .react(.init(id: id, e: next)))
     }
 
@@ -476,7 +381,8 @@ extension AppModel {
     /// `failed` (or in `sending`, when the failure may go away), and the
     /// outbox brings it back on its own.
     @discardableResult
-    func deliverToGroup(_ row: Message, payload: Payload, group: GroupInfo) async -> Bool {
+    func deliverToGroup(_ row: Message, payload: Payload, group: GroupInfo,
+                          al: String? = nil) async -> Bool {
         guard driver != nil else { return false }
         var row = row
         let copies = GroupBatch.copies(payload, group: group, me: myPub)
@@ -509,7 +415,7 @@ extension AppModel {
             dropOnceContent(peer: row.peer, id: row.id)
             // My other devices learn about the outbound message from this sync
             // (the web's `syncOut`).
-            await syncOutgoing(row: row, text: row.text, al: nil)
+            await syncOutgoing(row: row, text: row.text, al: al)
         }
         refreshLast(row.peer)
         return allSent
@@ -618,10 +524,12 @@ extension AppModel {
                                                           fname: media.fname, wave: media.wave)
             msg = .init(id: row.id, ts: Int(row.ts), kind: kind, text: text,
                         reply: row.reply, fwd: row.fwd ? true : nil,
-                        media: syncMedia, ttl: row.ttl, al: al)
+                        media: syncMedia, ttl: row.ttl, al: al,
+                        card: row.card, loc: row.loc)
         } else {
             msg = .init(id: row.id, ts: Int(row.ts), kind: kind, text: text,
-                        reply: row.reply, fwd: row.fwd ? true : nil, ttl: row.ttl)
+                        reply: row.reply, fwd: row.fwd ? true : nil, ttl: row.ttl,
+                        card: row.card, loc: row.loc)
         }
         await syncToSelf(.msg(peer: row.peer, msg: msg))
     }
@@ -638,18 +546,35 @@ extension AppModel {
                               payload: .sync(sync))
     }
 
+    /// The web's `syncOut({t:'sync', op:'want', peer, id})`: this device asks
+    /// the other devices of the account for a file that is not here.
+    ///
+    /// It goes to my own inbox, from my own key — the other devices of the
+    /// account read it there — and one that still has the file answers with
+    /// `ready` (the web's `shareFile`).
+    func syncWant(peer: String, id: String) async {
+        await syncToSelf(.want(peer: peer, id: id))
+    }
+
+    /// The web's `syncOut({t:'sync', op:'ready', peer, id})`: the file is on
+    /// the server again, so the device that asked for it can download it now
+    /// (the web's planner turns it into a fetch of that row's file).
+    func syncReady(peer: String, id: String) async {
+        await syncToSelf(.ready(peer: peer, id: id))
+    }
+
     /// One of the three payloads that tell the other side something. Its own
     /// envelope id, and the sender's own clock: the message it speaks about is
     /// named inside it, and its age is checked there, not here.
+    ///
+    /// The control goes into the queue first (the web's `queueControl`) and the
+    /// queue puts it on the wire: a control that did not go stays there, with
+    /// its state, and the ladder that brings the messages back brings it back
+    /// too. Its own envelope id and clock are kept for the retry, so the same
+    /// envelope goes out again and the other side drops the copy it has.
     @discardableResult
     func sendControl(to peer: String, payload: Payload) async -> Bool {
-        guard driver != nil else { return false }
-        let id = Base64URL.encode(cha7RandomBytes(16))
-        // The receipts waiting for this person ride along with it: one request
-        // for both (the web's `queueControl`).
-        let error = await sendWithReceipts(to: peer, id: id, ts: DeviceClock.now(), payload: payload)
-        if let error { errorText = error.message }
-        return error == nil
+        await queueControl(to: peer, payload: payload)
     }
 
     /// The row goes to the database and, when its chat is the one on screen,

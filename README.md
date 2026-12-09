@@ -48,6 +48,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Stored.swift` | What the server keeps for a device that has not come back: the bounds of the retention window. `
 | `Sources/Cha7Core/Lock.swift` | The app lock: the signed lock request, the unlock token, the panic PIN. `
 | `Sources/Cha7Core/Unlink.swift` | Forgetting a device: the signed statement that says this device of the account is gone. `
+| `Sources/Cha7Core/Forward.swift` | Forwarding a file to several chats: the plan that puts them into as few uploads as possible (`ForwardPlanner`, the port of the web's `lib/forward.ts`), the two rules a forward needs (who reads a file in a chat, and where an upload goes: `ForwardRules`), and the words the web says after a forward (`ForwardWords`). |
 | `Sources/Cha7Core/LinkClean.swift` | The links of a message as they are shown: without https://, http://, www. and a lone end slash. `
 | `Sources/Cha7Core/Paste.swift` | The paste that keeps the formatting: the HTML of the clipboard read as Markdown, the rules of the web's `lib/paste.ts` (the marks, the lists, the tables, the code fences) and the rule of the box (`pasteText`: the Markdown when there is any formatting, the links without their trackers, the plain words otherwise). |
 | `Sources/Cha7Core/AutoBackup.swift` | The automatic backup: when one is due, the name of the file (the local date), which files go (only the four newest of this feature), and the words of the status line. The port of the web's `lib/autobackup.ts`. |
@@ -109,6 +110,8 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7App/FA.swift` | The 86 icons of the web: the box of each one and its path, written by `scripts/fa-gen/gen.mjs` from the web's own `fa.ts` (Font Awesome Free — icons: CC BY 4.0, Fonticons, Inc., https://fontawesome.com/license/free). |
 | `Sources/Cha7App/FAIcon.swift` | Drawing them: the height is the size of the text (and it grows with the app's text size), the width is what the box of the icon asks for, and the color is the one of the line (the `currentColor` of the web). The radio and the checkbox are drawn the way the web draws them, because they are native controls there. |
 | `Sources/Cha7App/Pasteboard.swift` | The paste of the composer: it listens to the one method where every paste of the system ends (`NSTextView.paste:`), and only while the composer has the focus. The words of the web's `onPaste`: a file or a picture on the clipboard goes out as an attachment, and the text copied from a page goes in as Markdown. |
+| `Sources/Cha7App/AppModel+Forward.swift` | Forwarding: one message or several, to one chat or several (`forwardMany`, the port of the web's `chats.svelte.ts`). What can not be forwarded is left out, an album keeps being an album (with an id of its own in each chat), and a file that goes to several chats is uploaded once, for the people of all of them. |
+| `Sources/Cha7App/ForwardPickerSheet.swift` | The forward picker: the chats a copy could go to, with a tick each (at most three), the "this chat" mark, and the button that says how many are ticked — the web's forward panel, as a sheet. |
 | `Sources/Cha7App/AppModel+Media.swift` | The files, both ways: the download (the chunks come down, are opened and written) and the upload (the file is read, its facts are taken, it is sealed and put to the recipient's inbox, and the message that announces it goes out AFTER). The preparation of a file — what it is, its size, its preview — is off the main thread, because a forty-megapixel picture is a second of work. |
 | `Sources/Cha7App/AppModel+Clock.swift` | The app's half of the clock: the correction remembered from last time (the kv row "clockOffset"), the row saved again when it changes, and the notice that tells the person that their clock is off (the web's own words). |
 | `Sources/Cha7App/AppModel+safety.swift` | The safety number's half of the model: the sixty digits of a chat (my key and theirs), and the mark that says I compared them — the contact's row plus the sync frame to my other devices, and to nobody else. |
@@ -123,6 +126,8 @@ Two contracts, and they are not the same one:
 | `Tests/Cha7CoreTests/AvatarTests.swift` | The profile photo: the bytes (a still WebP, a JPEG, what is refused) and the payload that carries them. `
 | `Tests/Cha7CoreTests/AutoBackupTests.swift` | The automatic backup: the 91 vectors that are the web's own answers (frozen in `AutoBackupVectors.json`) and the rules. |
 | `Tests/Cha7AppTests/BackupFileTests.swift` | The backup file itself: sealed with a key made earlier (the automatic backup's way) and opened again with the passphrase. |
+| `Tests/Cha7CoreTests/ForwardTests.swift` | The plan of the uploads: the vectors of the web's own `scripts/forward-test.ts` — who shares one upload, who never gets the same file twice, and how few uploads it takes. |
+| `Tests/Cha7CoreTests/ForwardRulesTests.swift` | The two rules of a forward: who reads a file in a chat (my notes, a contact, a group, a group I am out of), where an upload goes and who may read it there, and the fact that the readers stay on this device and never travel in the blob. |
 | `Tests/Cha7CoreTests/SwipeTests.swift` | The swipe: the 849 vectors that are the web's own answers (frozen in `SwipeVectors.json`) and the rules of the gesture. |
 | `Tests/Cha7CoreTests/PasteTests.swift` | The paste: the 105 vectors that are the web's own answers (frozen in `PasteVectors.json`) and the rule of the box (`pasteText`). |
 | `Tests/Cha7CoreTests/ClockTests.swift` | The clock: the server's time is read from the headers, a right clock is not corrected, one odd answer changes nothing, a new value needs two that agree, a refusal with the time counts at once, the counter gives up after five and waits a quarter of an hour, and the pace lets a forced reconnect through at most once every thirty seconds. The port of the web's own `scripts/clock-test.ts`, case for case. |
@@ -718,6 +723,8 @@ row says what the native already has and what it does not.
 
 The full list, item by item, with the size of each one, is
 **[TODO.md](TODO.md)** — the working checklist, ordered from small to large.
+And the module-by-module matrix — every file of the web against its counterpart
+here, with the state of each one — is **[PARITY.md](PARITY.md)**.
 
 | What | In the web | In the native |
 |---|---|---|
@@ -744,7 +751,8 @@ The full list, item by item, with the size of each one, is
 | Automatic backup to a folder | `lib/autobackup.ts`, `components/AutoBackup.svelte` | done: the copy of the account written into a folder of one's own, every day or every week, the last four files kept, the key in the system's Keychain and the passphrase asked once, the first copy written at once (`AutoBackup.swift`, `AppModel+AutoBackup.swift`, `AutoBackupView.swift`) |
 | The swipe on a bubble | `lib/swipe.ts` | done: a horizontal drag moves the bubble, the hint says what the drag would do, and letting go answers, edits or deletes (`Swipe.swift`, `MessageBubble.swift`). The web only swipes with a finger; here the drag is the trackpad's, and what the drag used to do (select the text) is the double click, which also moved to the row, as in the web |
 | The paste that keeps the formatting | `lib/paste.ts`, `ChatView.svelte`'s `onPaste` | done: the HTML of the clipboard read as Markdown, the links without their trackers, the files and the pictures on their way as attachments, and the plain words when there is no formatting to keep (`Paste.swift`, `HTMLTree.swift`, `Pasteboard.swift`) |
-| The icons | `lib/fa.ts`, `components/Icon.svelte` | done: the same drawings, the paths of the web's Font Awesome read by the app's own reader of the SVG paths, at the size of the text and in the color of the line (`SVGPath.swift`, `FA.swift`, `FAIcon.swift`). The radio and the checkbox are drawn the way the web draws them (they are native controls there); the wave of a voice note, the thumbs up of the reaction and the list of the connection log keep the system's drawing, because the web has no page for them |
+| Forwarding | `lib/forward.ts`, `chats.svelte.ts` (`forwardMany`) | done: up to 30 messages to up to 3 chats, ticked in a panel of its own, and a file that goes to several chats uploaded once, for the people of all of them (`Cha7Core/Forward.swift`, `AppModel+Forward.swift`, `ForwardPickerSheet.swift`) |
+| The icons | `lib/fa.ts`, `components/Icon.svelte` | done: the icons of the interface are the system's now (SF Symbols, `SFSymbols.swift`), and the marks of the brand (the logo, Nearby, P2P) keep the paths of the web's Font Awesome, read by the app's own reader of the SVG paths, at the size of the text and in the color of the line (`SVGPath.swift`, `FA.swift`, `FAIcon.swift`). The radio and the checkbox are drawn the way the web draws them (they are native controls there); the wave of a voice note, the thumbs up of the reaction and the list of the connection log keep the system's drawing, because the web has no page for them |
 | The text of the chat | `lib/text.ts`, `lib/markdown.ts` | done: a link to a known site is drawn as its label (`YouTube · video`), a long link is cut in the middle, a message of one emoji is drawn large and without a bubble, and the white space nobody meant is left out (`TextLinks.swift`, `TextEmoji.swift`, `Markdown.swift`) |
 | Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |
 | Groups | `lib/groups.ts`, `components/NewGroup.svelte` | done: the signed state, the planner (the state, the messages, the reactions, the receipts per member), the screens (creating a group, the panel of its members, the invitation with Join / Ignore) and the per-member ticks. The group calls (`gcall`) are in too: the mesh of WebRTC connections between the members of the call |
@@ -752,6 +760,15 @@ The full list, item by item, with the size of each one, is
 | The admin's panel | `components/Home.svelte` ("Me > Admin"), `shared/src/config.ts` | done: the usage of the plan, the 16 settings of the server (by groups, with their range and their default), the members (with the name the admin gives them, kept on this device) and the invites nobody has used (`AdminConfig.swift`, `AdminView.swift`, `AppModel+Admin.swift`) |
 | The invite link | `components/Home.svelte` ("Me > Invite"), `lib/api.ts` | done: the token stays on this device (the registry only gets its hash), the proof that recognises the new member's hello is kept here, and the link carries my contact (`AppModel+Invite.swift`, `Membership`) |
 | Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | done: the codes are the web's own (the same bytes, the same tag and the same base45, so a code made here opens in the browser), the connection asks no server at all (not even a STUN one), the chat goes over the data channel in the web's own frames, and the screen opens from the header of the chat. Left: the files over that channel |
+
+**The twelve gaps of the parity matrix are closed.** The GIF goes animated
+when it fits, the avatar in the chat list is the photo, the row carries the
+timer and the `@` badge, the mentions are highlighted, the photo viewer zooms
+and drags and walks the album, the gallery has its five tabs and cleans up per
+chat, the file says "Removed from this device" and "Asked your other
+devices…" (and can ask the other devices), the group says who opened the
+view-once, the queue keeps the controls, the notice opens the chat, the app
+unlocks with the finger, and the local database is encrypted at rest.
 
 **The one deliberate difference: the emoji are old school.** A reaction is
 drawn as its text emoticon (`:)` `<3` `:D` `:P` `o_O` `:'(`), and that is all
@@ -769,9 +786,10 @@ The two debts are settled:
 
 - The settings screen used to promise that the message text, the photos, the names
   and the account key are encrypted at rest; the local SQLite is plain text. The
-  text now says what is true: the window is covered while the lock is on, and
-  the messages on the Mac are not encrypted yet. Encrypting the local database
-  like the web’s is still a job of its own.
+  text now says what is true: the window is covered while the lock is on. And
+  the local database is encrypted like the web’s: `Cha7Core/DbCrypto.swift` and
+  `Store.setDbKey`/`recryptAll` seal the rows with XChaCha20-Poly1305 while the
+  lock is on, and open them again when it is taken off.
 - The refusal counter of the clock is wired into the app (`Cha7Core/Refusals.swift`):
   after five 401s in a row the requests the app makes by itself (the key lookups)
   wait a quarter of an hour, and a person coming back to the app makes it try at

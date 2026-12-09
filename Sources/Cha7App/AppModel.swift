@@ -13,7 +13,6 @@ import Foundation
 import AppKit
 import SwiftUI
 import Combine
-import UserNotifications
 import Cha7Core
 
 @MainActor
@@ -21,6 +20,17 @@ final class AppModel: ObservableObject {
     /// Where the server is. The web client uses the origin it was served
     /// from; this one is a setting, and the default is the live beta.
     static let defaultOrigin = "https://cha7.pages.dev"
+
+    /// The model is made: the pop-up listener goes here.
+    ///
+    /// The system wants its delegate before the app has finished launching:
+    /// a notice that is tapped while the app is not running has to open its
+    /// chat as soon as the app is up. Outside a real app bundle nothing is
+    /// asked of the system (the listener's own guard), so this is safe in
+    /// the tests and in `swift run` too.
+    init() {
+        NoticeListener.install(model: self)
+    }
 
     // ---------- what the window shows ----------
 
@@ -336,6 +346,26 @@ final class AppModel: ObservableObject {
     @Published var locked = true
     /// This device's lock record (the kv "lock" row), or nil when the lock is off.
     @Published private(set) var lockRecord: LockRecord?
+    /// The key the rows of this device are sealed with, while the lock is on.
+    ///
+    /// It lives in the memory of the process and nowhere else: the store
+    /// holds it while the database is open, and this is what a store that is
+    /// opened later (a new start of the app) is given.
+    var sealedDbKey: Data?
+    /// What the lock screen shows: the answer the last unlock try got.
+    ///
+    /// A stale answer is NOT a wrong PIN (the web's `PinResult`): the inbox
+    /// no longer takes this copy's unlock token, so the PIN was not even
+    /// looked at — the try was counted all the same.
+    @Published var lockState: LockScreenState = .pin
+    /// What the system says about the finger of this Mac (the lock screen's
+    /// button, and the offer to turn it on).
+    @Published var lockBiometry: LockBiometryAvailability = .unavailable
+    /// Whether the lock's unlock secret is in the Keychain behind the finger.
+    @Published var biometricUnlockOn = false
+    /// The Keychain item with the lock's unlock secret. The tests put their
+    /// own there instead of asking the Mac for a finger.
+    var lockVault: any LockSecretVault = LockBiometricVault()
     /// The old-media choice, in days (0: never), persisted in the kv "autoClean".
     @Published var autoCleanDays = 0
     /// When the window went to the background, and the timer that locks it after
@@ -558,6 +588,22 @@ final class AppModel: ObservableObject {
             }
             let store = try Store(path: path)
             self.store = store
+            // The key the rows are sealed with, when the lock is on: a store
+            // that is opened while the app is unlocked has to know it.
+            if let dk = sealedDbKey { store.setDbKey(dk) }
+            // The app's lock first: a device that has a record opens into the
+            // lock screen, with nothing running behind it. The record is the
+            // one kv row that stays in the clear, so it can be read while the
+            // rest of the database is sealed (the web client reloads into the
+            // lock screen for the same reason).
+            let lockAtStart = await Self.loadLockRecord(store)
+            lockRecord = lockAtStart
+            if lockAtStart != nil {
+                locked = true
+                statusText = "Locked"
+                NSLog("cha7: locked at start")
+                return
+            }
             // The timer a new chat starts with, and the clock that deletes the
             // messages whose hour has come.
             loadDefaultTimer()
@@ -814,8 +860,10 @@ final class AppModel: ObservableObject {
                 // web's `noteReceipt`).
                 noteReceipt(peer: peer, kind: kind == .read ? .read : .delivered,
                             ids: [id], group: g)
-            case .notify(let title, let body, _):
-                notify(title: title, body: body)
+            case .notify(let title, let body, let pub):
+                // The chat the notice is about travels with it, so a tap on
+                // the notice opens that chat (the web's `onOpen`).
+                notify(title: title, body: body, peer: pub)
             case .fetch(let message):
                 // The file of a message: it comes down, it is opened, and it
                 // is written to the disk.
@@ -838,27 +886,15 @@ final class AppModel: ObservableObject {
                 // The signalling of a call in a group (the web's
                 // `groupcall.onSignal`).
                 groupCalls.onSignal(from: from, group: group, payload: payload, age: age, late: late)
-            case .frame, .share, .syncContact:
+            case .share(let peer, let id):
+                // Another device of mine wants this message's file: my copy
+                // goes up to my own inbox again (the same key, the same
+                // pieces) and it is told it is there (the web's `shareFile`).
+                Task { await shareFile(peer: peer, id: id) }
+            case .frame, .syncContact:
                 break
             }
         }
-    }
-
-    /// A pop-up: the app is in the background and something arrived.
-    ///
-    /// Off by default (the web's `{ enabled: false, preview: false }`), and
-    /// the words are the web's: a stranger's message is a "New message
-    /// request", and the text of a message is only in the pop-up when the
-    /// preview is on — `New message` otherwise.
-    private func notify(title: String, body: String) {
-        guard notifyEnabled else { return }
-        let text = body.isEmpty ? "New message request"
-            : (notifyPreview ? cut(body, 140) : "New message")
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = text
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString,
-                                                                  content: content, trigger: nil))
     }
 
     /// The chat is open now.
@@ -1211,6 +1247,16 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okReply = Snapshot.window(to: dir + "/reply.png")
         draft.clear()
+        // The forward picker: which chats a copy goes to. It is a sheet of its
+        // own, so it is a window of its own, and the picture is the proof
+        // that the panel draws: the ticks, the "this chat" mark and the
+        // button that says how many are ticked.
+        if let some = messages.first(where: { !$0.out && $0.kind == .text }) {
+            ForwardPicker.shared.begin([some])
+        }
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okForward = Snapshot.sheet(to: dir + "/forward.png")
+        ForwardPicker.shared.close()
         // The safety number's screen: the sixty digits and the code that
         // carries them. It is a sheet of its own, and the picture is the only
         // proof that the screen draws.
@@ -1296,9 +1342,9 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okShare = Snapshot.window(to: dir + "/share.png")
         AppModel.shareState.shared = nil
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare && okSettingsInvite && okAdmin && okAdminMembers
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okForward && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare && okSettingsInvite && okAdmin && okAdminMembers
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + settings-invite.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png + admin.png + admin-members.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + settings-invite.png + usage.png + welcome.png + search.png + reply.png + forward.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png + admin.png + admin-members.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }
@@ -1532,7 +1578,9 @@ final class AppModel: ObservableObject {
         return Base64URL.encode(Kdf.hkdfSha256(ikm: p, info: Data("cha7-lock-panic-local".utf8), length: 32))
     }
 
-    private func saveLockRecord(_ rec: LockRecord?) async {
+    /// Saves the record of the lock (the kv row "lock", and the model's
+    /// own copy of it).
+    func saveLockRecord(_ rec: LockRecord?) async {
         guard let store else { return }
         lockRecord = rec
         if let rec { await store.set("lock", rec.kvValue) } else { await store.del("lock") }
@@ -1558,10 +1606,26 @@ final class AppModel: ObservableObject {
         } catch {
             return (error as? LockFailure)?.message ?? "Could not turn the lock on."
         }
-        await saveLockRecord(LockRecord(id: id, pub: identity.publicKeyB64,
-                                        salt: Base64URL.encode(salt), proof: proof,
-                                        after: LockRecord.defaultAfter, tries: 0,
-                                        tok: answer.tok, s: answer.s))
+        // The record, with the database key wrapped for the PIN: the rows
+        // of this device are sealed with it while the lock is on. The record
+        // is saved BEFORE the first row changes, with the flag that says the
+        // sealing is pending: a device that is closed in the middle of it
+        // unlocks and finishes (the web's `mig`).
+        var rec = LockRecord(id: id, pub: identity.publicKeyB64,
+                             salt: Base64URL.encode(salt), proof: proof,
+                             after: LockRecord.defaultAfter, tries: 0,
+                             tok: answer.tok, s: answer.s)
+        if let made = newSealedKey(pin: pin, rec: rec) {
+            rec.dkWrap = made.wrapped
+            rec.mig = "on"
+            await saveLockRecord(rec)
+            sealRows(with: made.dk)
+            // The sealing is done: the flag goes away.
+            rec.mig = nil
+            await saveLockRecord(rec)
+        } else {
+            await saveLockRecord(rec)
+        }
         NSLog("cha7: lock on")
         return nil
     }
@@ -1646,10 +1710,20 @@ final class AppModel: ObservableObject {
         } catch {
             return (error as? LockFailure)?.message ?? "Could not change the PIN."
         }
-        await saveLockRecord(LockRecord(id: newId, pub: rec.pub, salt: rec.salt,
-                                        proof: proof, after: rec.after, tries: 0,
-                                        tok: answer.tok, s: answer.s,
-                                        panicSalt: rec.panicSalt, panicHash: rec.panicHash))
+        var next = LockRecord(id: newId, pub: rec.pub, salt: rec.salt,
+                              proof: proof, after: rec.after, tries: 0,
+                              tok: answer.tok, s: answer.s,
+                              panicSalt: rec.panicSalt, panicHash: rec.panicHash)
+        // The same database key, wrapped again for the new record: the
+        // wrapped key names the lock it belongs to, and the lock now has
+        // another id.
+        if let dk = self.store?.currentDbKey, let wrapped = rewrapSealedKey(dk: dk, pin: pin, rec: next) {
+            next.dkWrap = wrapped
+        }
+        await saveLockRecord(next)
+        // The secret in the Keychain belongs to one lock: the new record has
+        // its own id and its own proof.
+        refreshBiometricSecret(rec: next)
         // The old record is deleted at the inbox, and queued for a later retry.
         let oldGone = await lockDel(id: oldId)
         if !oldGone { await queueLockDrop(oldId) }
@@ -1691,7 +1765,12 @@ final class AppModel: ObservableObject {
         cancelAutoLockTimer()
         hiddenAt = nil
         let oldId = lockRecord?.id
+        // The rows go back to the clear before the lock goes: the key that
+        // opens them is the one the lock holds.
+        openRows(with: store?.currentDbKey)
         await saveLockRecord(nil)
+        // The lock is off: the unlock secret goes with it.
+        disableBiometricUnlock()
         if let oldId {
             let gone = await lockDel(id: oldId)
             if !gone { await queueLockDrop(oldId) }
@@ -1706,6 +1785,9 @@ final class AppModel: ObservableObject {
         cancelAutoLockTimer()
         hiddenAt = nil
         locked = true
+        // The last answer is about the last try: it says nothing about the
+        // next one.
+        lockState = .pin
         AppModel.settingsState.shown = false
         statusText = "Locked"
         let d = driver
@@ -1737,30 +1819,64 @@ final class AppModel: ObservableObject {
             return
         }
 
+        // The key the rows are sealed with: the PIN opens it. A record from
+        // before the sealing has none, and this one gets one now (its rows
+        // are sealed from here on).
+        var dk = sealedKey(pin: pin, rec: rec)
+        var recForAnswer = rec
+        if dk == nil, let made = newSealedKey(pin: pin, rec: rec) {
+            recForAnswer.dkWrap = made.wrapped
+            recForAnswer.mig = "on"
+            dk = made.dk
+            await saveLockRecord(recForAnswer)
+        }
         let answer = await lockOpen(rec: rec, proof: proof)
+        await handleLockAnswer(answer, rec: recForAnswer, dk: dk)
+    }
+
+    /// What the inbox answered: the record is updated and the lock opens, or
+    /// the screen shows what came of it.
+    ///
+    /// The answer is the same for the PIN and for the finger, and so is this:
+    /// the token is refreshed and the record updated exactly as after a right
+    /// PIN (the web's `unlockWithPin`).
+    func handleLockAnswer(_ answer: LockOpenAnswer, rec: LockRecord, dk: Data? = nil) async {
         switch answer {
         case .ok(let next):
             var newRec = rec
             newRec.tok = next
             newRec.tries = 0
             await saveLockRecord(newRec)
+            // The rows of this device are sealed with the key the PIN (or the
+            // finger) gave: the key goes into the store, and a sealing that
+            // was interrupted is finished here.
+            if let dk {
+                setSealedKey(dk)
+                await finishSealing(rec: newRec, dk: dk)
+            }
             // The inbox takes the new token only from now on.
             Task { await lockAck(rec: newRec, tok: next) }
+            lockState = .pin
             locked = false
             await start()
             NSLog("cha7: unlocked")
+            // The secret in the Keychain shows the token too: the new one.
+            refreshBiometricSecret(rec: newRec)
         case .wrong(let left), .stale(let left):
             // The server counted the try: the record's count is its answer's.
             var newRec = rec
             newRec.tries = max(0, LOCK_MAX_TRIES - left)
             await saveLockRecord(newRec)
-            NSLog("cha7: wrong PIN (\(left) left)")
+            // A stale answer is not a wrong PIN: the screen says so.
+            lockState = LockScreenState.state(for: answer)
+            NSLog("cha7: unlock refused (\(left) left)")
         case .gone, .wiped:
             // The record is dead at the inbox: nothing left to show, only the wipe.
             var newRec = rec
             newRec.tries = LOCK_MAX_TRIES
             newRec.tok = nil
             await saveLockRecord(newRec)
+            lockState = .gone
             NSLog("cha7: PIN gone")
         case .error(let message):
             errorText = message
@@ -1782,6 +1898,8 @@ final class AppModel: ObservableObject {
             for (id, _) in mediaStore.inventory() { mediaStore.remove(id) }
         }
         await forgetThisDevice()
+        // The secret in the Keychain goes with everything else.
+        disableBiometricUnlock()
         await store?.del("lock")
         await store?.del("autoClean")
         await store?.del("lockDrop")

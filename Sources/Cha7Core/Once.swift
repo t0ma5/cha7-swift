@@ -83,19 +83,50 @@ public enum Once {
         !message.deleted && !message.out && state(message, now: now) == .closed
     }
 
-    /// The words on a view-once bubble (once.ts's `onceLabel`, 1:1).
+    /// How many of the members a view-once message of mine went to opened it
+    /// (once.ts's `onceOpened`, once.ts:78).
+    public struct OpenedCount: Sendable, Equatable {
+        /// How many of them opened it.
+        public var opened: Int
+        /// How many it went to.
+        public var of: Int
+
+        public init(opened: Int, of: Int) {
+            self.opened = opened
+            self.of = of
+        }
+    }
+
+    /// How many of the members a view-once message of mine went to opened it
+    /// (once.ts's `onceOpened`, once.ts:78).
     ///
-    ///   mine   "Photo · view once", then "Opened" once they opened it
-    ///   theirs "Photo · view once" until opened here ("Opened"), or never in
-    ///          time ("Expired"), or "Photo · view once · not on this device"
-    ///          when the content never reached this device
+    /// The members are the row's `mem`: one entry per member the message went
+    /// to, each with the stamp of the moment they opened it (`o`). Nobody
+    /// opened it: zero, and the bubble says what it was and nothing more.
+    public static func openedCount(_ mem: [String: MemberState]?) -> OpenedCount {
+        let all = mem ?? [:]
+        return OpenedCount(opened: all.values.filter { $0.o != nil }.count, of: all.count)
+    }
+
+    /// The words on a view-once bubble (once.ts's `onceLabel`).
     ///
-    /// The group's own count ("Opened 2/4") needs the members of a group,
-    /// which this port does not have yet.
+    ///   mine, 1:1     "Photo · view once", then "Opened" once they opened it
+    ///   mine, group   "Photo · view once", then "Photo · view once · Opened 2/4"
+    ///   theirs        "Photo · view once" until opened here ("Opened"), or never in
+    ///                 time ("Expired"), or "Photo · view once · not on this device"
+    ///                 when the content never reached this device
     public static func label(_ message: Message, now: Double) -> String {
         guard let once = message.once else { return "" }
         let closed = "\(name(once.k)) · view once"
         if message.out {
+            // In a group: how many of the members it went to opened it (the
+            // web's `onceOpened`, once.ts:78). The words are the web's:
+            // "Photo · view once · Opened 2/4".
+            if let mem = message.mem {
+                let count = openedCount(mem)
+                return count.opened > 0
+                    ? "\(closed) · Opened \(count.opened)/\(count.of)" : closed
+            }
             // Mine says "Opened" the moment THEY opened it — their receipt
             // wrote the stamp — and theirs says it once it was opened HERE.
             return once.at == nil ? closed : "Opened"

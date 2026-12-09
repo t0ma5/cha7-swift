@@ -1,18 +1,20 @@
-// The app's look, in one file: the web client's own tokens, in SwiftUI.
+// The app's look, in one file: macOS's own tokens, in SwiftUI.
 //
-// The web client (`web/src/app.css`) is the reference for what the app looks
-// like. Its rules, copied here:
+// The web client (`web/src/app.css`) was the reference until the "glass"
+// revision (UI-UX.md): an app of Mac draws its type with the system's font,
+// its structure with the system's colours, its surfaces with the system's
+// materials and its controls with the system's own. What the web's rules
+// still decide is the scale and the rhythm:
 //
-//   TYPE — 'Inter Variable' (the npm `@fontsource-variable/inter`), base size
-//   16 px with line-height 1.45; h1 1.75rem/700 with -0.02em tracking, h2
-//   1rem/650 with -0.01em; buttons .92rem/600; small .85rem; notes .8rem;
-//   tags .68rem/600.
+//   TYPE — the sizes of the web: base size 16 px with line-height 1.45; h1
+//   1.75rem/700 with -0.02em tracking, h2 1rem/650 with -0.01em; buttons
+//   .92rem/600; small .85rem; notes .8rem; tags .68rem/600. The font itself
+//   is the system's: a Mac app does not bundle a web font.
 //
-//   COLOUR — one palette, dark: bg #0b0d12, panel #12151c, panel-2 #191d26,
-//   border #242936, field border #5c6479, text #e9ebf1, muted #8b92a4, and
-//   ONE green (#22b26a) that is the brand, the action colour, the ticks and
-//   "online". The web is dark only; a Mac app follows the system, so every
-//   colour here has a light counterpart with the same relationships.
+//   COLOUR — the system speaks now: the words are the label colours, the
+//   hairlines are the separators, the surfaces are the control backgrounds.
+//   ONE green (#22b26a) is left as the brand: the action colour, the ticks
+//   and "online".
 //
 //   METRICS — the rhythm of the web: 8 px steps, 8 px radii (6 for tags),
 //   fields at least 40 px tall, rows at least 48 px, icon buttons 44×44.
@@ -22,57 +24,21 @@
 
 import SwiftUI
 import AppKit
-import CoreText
 
 // MARK: - The font
 
-/// Inter, the web client's own font, bundled and registered at launch.
+/// The system font, the one macOS draws everything with.
+///
+/// The web client bundles Inter Variable (the npm `@fontsource-variable/inter`)
+/// and registers it at launch; a Mac app does not: the system's own font
+/// gives the right measures, the right weights and the right rendering, and
+/// it follows the appearance of the system. The name is kept because a few
+/// places ask for the font by name (the code blocks, the settings' own text
+/// size): it is the PostScript name of the system font, so those places draw
+/// the system font too.
 enum Cha7Font {
-    /// The family name the bundled Inter registers under.
-    static let family = "Inter Variable"
-
-    /// Whether the font is really there. When it is not (a build without the
-    /// resource), every size falls back to the system font and the app still
-    /// works — it only looks like itself.
-    nonisolated(unsafe) private(set) static var available = false
-
-    /// Registers the bundled font with the system. Called once, before the
-    /// first window: after this, `Font.custom("Inter Variable", …)` is Inter.
-    static func register() {
-        guard !available else { return }
-        guard let url = fontURL else {
-            NSLog("cha7: no font file found; the system font is used instead")
-            return
-        }
-        var error: Unmanaged<CFError>?
-        if CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
-            available = true
-        } else {
-            NSLog("cha7: the bundled font is not there (%@); the system font is used instead",
-                  String(describing: error?.takeRetainedValue()))
-        }
-    }
-
-    /// Where the font file is: the app's resources, wherever the app was put.
-    private static var fontURL: URL? {
-        let name = "InterVariable"
-        // The bundle SwiftPM builds (development, and the packaged app).
-        if let url = Bundle.module.url(forResource: name, withExtension: "ttf") { return url }
-        // The app's own resources (the .app this was packaged into).
-        if let url = Bundle.main.url(forResource: name, withExtension: "ttf") { return url }
-        // Next to the executable, and one folder up (Contents/MacOS → Contents).
-        let exe = Bundle.main.executableURL
-        if let exe {
-            for candidate in [exe.deletingLastPathComponent(),
-                              exe.deletingLastPathComponent().deletingLastPathComponent()] {
-                let url = candidate.appendingPathComponent(name + ".ttf")
-                if FileManager.default.fileExists(atPath: url.path) { return url }
-                let inResources = candidate.appendingPathComponent("Resources/" + name + ".ttf")
-                if FileManager.default.fileExists(atPath: inResources.path) { return inResources }
-            }
-        }
-        return nil
-    }
+    /// The PostScript name of the system font.
+    static let family = ".AppleSystemUIFont"
 }
 
 // MARK: - The text size
@@ -157,14 +123,12 @@ enum Cha7Type {
         font(size, weight).monospacedDigit()
     }
 
-    /// The font of a size, or the system's when Inter is not registered.
+    /// The font of a size: the system's, at the weight asked for.
     private static func font(_ size: CGFloat, _ weight: Font.Weight) -> Font {
         // The size the web would draw at this scale: the root font size is
         // 16 px times the scale, and every rem follows it.
         let scaled = size * cha7TextScale.current
-        return Cha7Font.available
-            ? .custom(Cha7Font.family, size: scaled).weight(weight)
-            : .system(size: scaled, weight: weight)
+        return .system(size: scaled, weight: weight)
     }
 }
 
@@ -172,20 +136,21 @@ enum Cha7Type {
 
 /// The palette: the web's, with a light counterpart for the light appearance.
 enum Cha7Palette {
-    /// The app's own background (the web's `--bg`).
+    /// The app's own background (the web's `--bg`): opaque, because the
+    /// document never vibrates (the list does, the open chat does not).
     static let bg = dynamic(dark: 0x0B0D12, light: 0xF4F6F8)
-    /// A card (the web's `--panel`).
-    static let panel = dynamic(dark: 0x12151C, light: 0xFFFFFF)
-    /// A raised surface inside a card (the web's `--panel-2`).
-    static let panel2 = dynamic(dark: 0x191D26, light: 0xEDF0F4)
-    /// A hairline between things (the web's `--border`).
-    static let border = dynamic(dark: 0x242936, light: 0xDCE1E9)
-    /// The edge of a field (the web's `--field-border`).
-    static let fieldBorder = dynamic(dark: 0x5C6479, light: 0xB4BBC8)
-    /// The words (the web's `--text`).
-    static let text = dynamic(dark: 0xE9EBF1, light: 0x14171D)
-    /// The words that say less (the web's `--muted`).
-    static let muted = dynamic(dark: 0x8B92A4, light: 0x626A79)
+    /// A card: the system's own control background.
+    static let panel = Color(nsColor: .controlBackgroundColor)
+    /// A raised surface inside a card: the system's own page background.
+    static let panel2 = Color(nsColor: .underPageBackgroundColor)
+    /// A hairline between things: the system's own separator.
+    static let border = Color(nsColor: .separatorColor)
+    /// The edge of a field: the system's own separator too.
+    static let fieldBorder = Color(nsColor: .separatorColor)
+    /// The words: the system's own label colour.
+    static let text = Color(nsColor: .labelColor)
+    /// The words that say less: the system's own secondary label.
+    static let muted = Color(nsColor: .secondaryLabelColor)
     /// The brand and the action colour: ONE green (the web's `--green`).
     static let accent = dynamic(dark: 0x22B26A, light: 0x17915A)
     /// The words on an accent surface (the web's `--accent-ink`).
@@ -202,6 +167,18 @@ enum Cha7Palette {
     static let bubbleOut = dynamic(dark: 0x232832, light: 0xE2ECE6)
     /// The words on a yellow surface (the web's `--attn-ink`).
     static let attentionInk = dynamic(dark: 0x1A1400, light: 0x241D00)
+
+    /// The veil over a material: the thin wash that keeps the words on top
+    /// readable, whatever is behind the window.
+    ///
+    /// The system does the same with its own vibrancy: a material alone can
+    /// leave the text on it unreadable, so a veil of the background's own
+    /// colour goes over it — dark in the dark appearance, light in the
+    /// light one.
+    static let veil = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return isDark ? NSColor(hex: 0x000000, alpha: 0.16) : NSColor(hex: 0xFFFFFF, alpha: 0.28)
+    })
 
     /// The colour of a member's name (the web's `.mc0`..`.mc7`): one per
     /// member, the same wherever their name shows.
@@ -237,6 +214,54 @@ extension NSColor {
     }
 }
 
+// MARK: - The glass
+
+/// The window's own background: the material of macOS, with the desktop
+/// behind it.
+///
+/// "Vibrating" is what an app of Mac does: the window is not opaque, so what
+/// is behind the window (the desktop) shows through the material. The
+/// material is the window's own (`underWindowBackground`), blended behind
+/// the window.
+struct GlassBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .underWindowBackground
+        view.blendingMode = .behindWindow
+        view.state = .active
+        // The window is not painted over: it is transparent, and the
+        // material is what shows the desktop through it.
+        DispatchQueue.main.async {
+            view.window?.isOpaque = false
+            view.window?.backgroundColor = .clear
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.window?.isOpaque = false
+        view.window?.backgroundColor = .clear
+    }
+}
+
+/// A translucent surface: the material of macOS with the thin veil over it
+/// that keeps the words on top readable.
+///
+/// The rules of a good glass: the background vibrates, the content does not;
+/// and the material never leaves the text unreadable, which is why the veil
+/// goes over it.
+struct Cha7Glass: View {
+    /// The material under the veil.
+    var material: Material = .ultraThinMaterial
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(material)
+            Rectangle().fill(Cha7Palette.veil)
+        }
+    }
+}
+
 // MARK: - Metrics
 
 /// The rhythm: the web's steps, its radii and its targets.
@@ -265,6 +290,11 @@ enum Cha7Metrics {
     static let tapTarget: CGFloat = 44
     /// A button's height: the web's `min-height: 40px` (app.css:432).
     static let controlHeight: CGFloat = 40
+    /// A button's height when it is the system's own button: the height of a
+    /// control of macOS, not the 40 px of the web.
+    static let systemControlHeight: CGFloat = 28
+    /// The radius of a system button: the system's own, for a small surface.
+    static let systemControlRadius: CGFloat = 6
 }
 
 // MARK: - The clock and the day
@@ -324,17 +354,22 @@ enum Cha7Day {
 
 // MARK: - The parts that are already made
 
-/// A card: the web's `.panel` — a surface, a hairline, a radius, a padding.
+/// A card: a translucent surface, a soft shadow and a hairline.
+///
+/// The card is not a panel of paint any more: it is the material of macOS
+/// with the veil over it, and it is separated from what is behind it by a
+/// shadow and a 0.5 px hairline, not by a 1 px border of its own.
 struct Cha7Card: ViewModifier {
     var padding: CGFloat = Cha7Metrics.panelPadding
 
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(Cha7Palette.panel)
+            .background(Cha7Glass())
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .strokeBorder(Cha7Palette.border, lineWidth: 1))
+                .strokeBorder(Cha7Palette.border, lineWidth: 0.5))
             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
     }
 }
 
@@ -356,7 +391,7 @@ struct Cha7Note: ViewModifier {
             // danger colour into it (12%): the note is tinted, not just edged.
             .background(tint)
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 1))
+                .strokeBorder(borderColor, lineWidth: 0.5))
             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
     }
 
@@ -393,81 +428,100 @@ struct Cha7Tag: ViewModifier {
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
             .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
-                .strokeBorder(Cha7Palette.border, lineWidth: 1))
+                .strokeBorder(Cha7Palette.border, lineWidth: 0.5))
             .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous))
     }
 }
 
-/// A button's label: the web's `button` — the brand colour, a radius, a weight.
+/// A button's label: the system button.
 ///
-/// A button that cannot be pressed says so: the web fades it to 40 %, but a
-/// pale green with white letters cannot be read, so the disabled button is
-/// quiet instead of pale.
+/// The web's button was a green rectangle drawn by hand. The system draws
+/// its own buttons (`Button(…).buttonStyle(.borderedProminent)`), and this
+/// is what they look like: the accent fill of a prominent button, the
+/// hairline of a bordered one, and the soft shadow that separates a button
+/// from the surface it sits on.
+///
+/// The style itself cannot be set from here: the buttons of the app are
+/// written with the plain style, and the style of a button is the style of
+/// the button, not of its label. What is left is the look of it — and the
+/// green of the brand, which is the accent of the system too.
 struct Cha7ButtonLabel: ViewModifier {
     enum Kind { case primary, ghost, link, danger }
     var kind: Kind = .primary
     @Environment(\.isEnabled) private var enabled
+    /// The pointer is over the button: the system button is a little brighter.
+    @State private var hovering = false
 
     func body(content: Content) -> some View {
         switch kind {
         case .primary:
-            content
-                .font(Cha7Type.button)
-                .foregroundStyle(enabled ? Cha7Palette.accentInk : Cha7Palette.muted)
-                .padding(.horizontal, 14)
-                .frame(minHeight: Cha7Metrics.controlHeight)
-                .background(enabled ? Cha7Palette.accent : Cha7Palette.panel2)
-                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            button(content,
+                   fill: enabled ? Cha7Palette.accent : Cha7Palette.panel2,
+                   ink: enabled ? Cha7Palette.accentInk : Cha7Palette.muted)
         case .danger:
-            content
-                .font(Cha7Type.button)
-                .foregroundStyle(enabled ? Cha7Palette.accentInk : Cha7Palette.muted)
-                .padding(.horizontal, 14)
-                .frame(minHeight: Cha7Metrics.controlHeight)
-                .background(enabled ? Cha7Palette.danger : Cha7Palette.panel2)
-                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            button(content,
+                   fill: enabled ? Cha7Palette.danger : Cha7Palette.panel2,
+                   ink: enabled ? Color.white : Cha7Palette.muted)
         case .ghost:
-            content
-                .font(Cha7Type.button)
-                .foregroundStyle(enabled ? Cha7Palette.text : Cha7Palette.muted)
-                .padding(.horizontal, 14)
-                .frame(minHeight: Cha7Metrics.controlHeight)
-                .background(Color.clear)
-                .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                    .strokeBorder(enabled ? Cha7Palette.fieldBorder : Cha7Palette.border, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            button(content,
+                   fill: enabled ? Color(nsColor: .controlBackgroundColor) : Color.clear,
+                   ink: enabled ? Cha7Palette.text : Cha7Palette.muted,
+                   hairline: Cha7Palette.border)
         case .link:
             content
                 .font(Cha7Type.smallMedium)
                 .foregroundStyle(enabled ? Cha7Palette.accent : Cha7Palette.muted)
         }
     }
+
+    /// The button itself: the fill, the words, the hairline and the shadow of
+    /// a button of the system.
+    ///
+    /// A button that cannot be pressed says so: the web fades it to 40 %, but
+    /// a pale green with pale letters cannot be read, so the disabled button
+    /// is quiet instead of pale.
+    private func button<C: View>(_ content: C, fill: Color, ink: Color,
+                                 hairline: Color = .clear) -> some View {
+        content
+            .font(Cha7Type.button)
+            .foregroundStyle(ink)
+            .padding(.horizontal, 12)
+            .frame(minHeight: Cha7Metrics.systemControlHeight)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: Cha7Metrics.systemControlRadius, style: .continuous)
+                        .fill(fill)
+                    // The pointer is over it: the button is a little brighter,
+                    // under the words and not over them.
+                    RoundedRectangle(cornerRadius: Cha7Metrics.systemControlRadius, style: .continuous)
+                        .fill(Color.white.opacity(hovering && enabled ? 0.12 : 0))
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.systemControlRadius, style: .continuous)
+                .strokeBorder(hairline, lineWidth: 0.5))
+            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.systemControlRadius, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+            .onHover { hovering = $0 }
+    }
 }
 
 // MARK: - The parts the web draws with CSS
 
-/// A field: the web's `input` — a raised surface, a hairline, the web's own
-/// padding (app.css:107-122).
+/// A field: the system's own rounded field.
 ///
-/// The system field is not it: macOS draws its own rounded border and its own
-/// background, and the web's field is a flat panel-2 rectangle with a 1 px
-/// field-border edge.
+/// The web's `input` was a flat panel-2 rectangle with a 1 px edge of its
+/// own; on a Mac the field is the system's: it draws its own rounded border,
+/// its own background and its own focus, and it is the same field in every
+/// app of the system.
 struct Cha7Field: ViewModifier {
     /// A field that shows digits (a PIN, a code) and keeps them still.
     var monospaced: Bool = false
 
     func body(content: Content) -> some View {
         content
-            .textFieldStyle(.plain)
+            .textFieldStyle(.roundedBorder)
             .font(monospaced ? Cha7Type.digits(16).monospaced() : Cha7Type.body)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
             .frame(minHeight: Cha7Metrics.fieldHeight)
-            .background(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .fill(Cha7Palette.panel2))
-            .overlay(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous)
-                .strokeBorder(Cha7Palette.fieldBorder, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
     }
 }
 
@@ -517,8 +571,12 @@ struct Cha7Logo: View {
     static let red = Color(red: 0xd8 / 255, green: 0x1e / 255, blue: 0x05 / 255)
 }
 
-/// A switch: the web's checkbox (app.css:456-471) — a 42×26 pill with an
-/// 18 px knob, green when it is on.
+/// A switch: the system's own, the one the admin panel already uses.
+///
+/// The web's checkbox was drawn by hand (a 42×26 pill with an 18 px knob);
+/// the system's switch is drawn by the system, with the system's animation,
+/// the system's shadow and the system's own look in both appearances. The
+/// brand's green is the accent of it, as it is of every switch of the app.
 struct Cha7Switch: View {
     @Binding var isOn: Bool
     /// The web's `disabled` checkbox: the switch cannot be turned on while
@@ -526,24 +584,12 @@ struct Cha7Switch: View {
     var disabled: Bool = false
 
     var body: some View {
-        Button {
-            isOn.toggle()
-        } label: {
-            Capsule()
-                .fill(isOn ? Cha7Palette.accent : Cha7Palette.panel2)
-                .frame(width: 42, height: 26)
-                .overlay(Capsule().strokeBorder(Cha7Palette.fieldBorder, lineWidth: 1))
-                .overlay(alignment: isOn ? .trailing : .leading) {
-                    Circle()
-                        .fill(isOn ? Cha7Palette.accentInk : Cha7Palette.muted)
-                        .frame(width: 18, height: 18)
-                        .padding(.horizontal, 3)
-                }
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.45 : 1)
-        .accessibilityValue(isOn ? "On" : "Off")
+        Toggle("", isOn: $isOn)
+            .toggleStyle(.switch)
+            .labelsHidden()
+            .tint(Cha7Palette.accent)
+            .disabled(disabled)
+            .accessibilityValue(isOn ? "On" : "Off")
     }
 }
 

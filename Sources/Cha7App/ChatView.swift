@@ -42,6 +42,9 @@ struct ChatView: View {
     @EnvironmentObject var model: AppModel
     let peer: String
 
+    /// The forward picker: the one panel that asks which chats a copy goes to.
+    @ObservedObject private var forwardPicker = ForwardPicker.shared
+
     /// Whether a file is being dragged over the chat (the web's
     /// `Drop a file to send`).
     @State private var dropping = false
@@ -179,6 +182,20 @@ struct ChatView: View {
                 }
                     .environmentObject(model)
             }
+        }
+        // The picker belongs to the chat it was opened in: another chat
+        // opens another one.
+        .onChange(of: peer) { _, _ in
+            forwardPicker.close()
+        }
+        // The forward picker: which chats a copy goes to (the web's forward
+        // panel). It is opened by a bubble's menu, by the selection bar and by
+        // an album's menu, and all three share the one picker.
+        .sheet(isPresented: Binding(
+            get: { forwardPicker.open },
+            set: { if !$0 { forwardPicker.close() } })) {
+            ForwardPickerSheet(picker: forwardPicker)
+                .environmentObject(model)
         }
         // The gallery of the chat (the web's "Media" button).
         .sheet(isPresented: $galleryOpen) {
@@ -436,20 +453,11 @@ struct ChatView: View {
         }
     }
 
-    /// Forward: the button opens the list of chats a copy could go to.
+    /// Forward: the button opens the picker, where up to three chats are
+    /// ticked (the web's forward panel).
     private var forwardPicked: some View {
-        Menu {
-            ForEach(forwardTargets) { chat in
-                Button(chat.displayName + (chat.status == .request ? " (request)" : "")) {
-                    let peer = chat.pub
-                    let rows = pickedMessages
-                    Task {
-                        for row in rows {
-                            await model.forward(row, to: peer)
-                        }
-                    }
-                }
-            }
+        Button {
+            forwardPicker.begin(pickedMessages)
         } label: {
             FaIcon("forward", size: 16)
         }
@@ -486,13 +494,6 @@ struct ChatView: View {
     /// The picked messages, in the order they are in the log.
     private var pickedMessages: [Message] {
         model.messages.filter { model.selected.contains($0.id) }
-    }
-
-    /// The chats a copy could go to. The open chat is not offered (it already
-    /// has the message), and the chats waiting for an answer are last.
-    private var forwardTargets: [Contact] {
-        let others = (model.chats + model.requests).filter { $0.pub != peer }
-        return others.filter { $0.status != .request } + others.filter { $0.status == .request }
     }
 
     /// The text of the picked messages, on the pasteboard.

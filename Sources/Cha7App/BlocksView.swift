@@ -34,6 +34,21 @@ struct MessageBlocks: View {
     /// The message is one emoji: it is drawn large, without a bubble (the
     /// web's `big`).
     var big: Bool = false
+    /// The names under which the members this message mentions may stand in
+    /// its text (the web's `mentions`, FormattedText.svelte:31). Empty in a
+    /// 1:1: there are no mentions there.
+    var mentions: [String] = []
+    /// One of the mentions is me: it stands out more (the web's `mentionsMe`).
+    var mentionsMe: Bool = false
+    /// The colour of a mention (the web's `.mention`: its green).
+    ///
+    /// The web's green is the app's accent: the same colour, the same
+    /// meaning ("this one is for you"), so the mention is drawn with
+    /// `Cha7Palette.accent` and not with a colour of its own.
+    var mentionColor: Color = Cha7Palette.accent
+    /// The colour behind the mention that names me (the web's `.mention.me`:
+    /// its `--panel-2`, which is the app's `Cha7Palette.panel2`).
+    var mentionMeColor: Color = Cha7Palette.panel2
     /// Shared for the whole bubble: one tap reveals every spoiler in it.
     var revealed: Binding<Bool> = .constant(false)
     /// What a tap on a task box does, with the number of the box (from 0, in
@@ -48,6 +63,8 @@ struct MessageBlocks: View {
         BlockFlow(revealed: revealed, blocks: blocks,
                   link: link, textColor: textColor, quiet: quiet,
                   baseSize: baseSize, align: align, big: big,
+                  mentions: mentions, mentionsMe: mentionsMe,
+                  mentionColor: mentionColor, mentionMeColor: mentionMeColor,
                   numbers: blockBoxNumbers(blocks), onTask: onTask)
             .textSelection(.enabled)
     }
@@ -95,6 +112,15 @@ private struct BlockFlow: View {
     let align: TextAlignment
     /// The message is one emoji: drawn large (the web's `.emo`).
     var big: Bool = false
+    /// The names the members this message mentions may stand under (the web's
+    /// `mentions`).
+    var mentions: [String] = []
+    /// One of the mentions is me: it stands out more (the web's `mentionsMe`).
+    var mentionsMe: Bool = false
+    /// The colour of a mention (the web's `.mention`).
+    var mentionColor: Color = Cha7Palette.accent
+    /// The colour behind the mention that names me (the web's `.mention.me`).
+    var mentionMeColor: Color = Cha7Palette.panel2
     /// The number of each task box of the tree, by the path that leads to it.
     var numbers: [String: Int] = [:]
     /// What a tap on a task box does, with the number of the box.
@@ -165,41 +191,64 @@ private struct BlockFlow: View {
             } else {
                 shown = span.text
             }
-            let text = hidden ? SPOILER_MASK : shown
-            var piece = AttributedString(text)
-            if let href = span.href, let url = URL(string: href) {
-                // The link attribute is what makes a tap open it; the colour
-                // and the rule are what make it look like one.
-                piece.link = url
-                piece.foregroundColor = link
-                // The web draws no underline on a link (text-decoration: none).
-            }
-            if span.code {
-                // The web's `.fc`: monospace, 0.88 em, on a pale chip.
-                piece.font = .custom(Cha7Font.family, size: size * 0.88).monospaced()
-                piece.backgroundColor = Color.white.opacity(0.08)
-            } else {
-                var font = Font.custom(Cha7Font.family, size: size)
-                if weight == .bold { font = font.bold() }
-                if span.b { font = font.bold() }
-                if span.i { font = font.italic() }
-                piece.font = font
-                if span.s { piece.strikethroughStyle = .single }
-            }
-            if hidden {
-                // A grey block until tapped (the spoiler's own style is not shown):
-                // the web's `.spoiler` is the muted colour on the muted colour.
-                piece.backgroundColor = quiet
-                piece.foregroundColor = quiet
-                if span.code == false {
-                    piece.font = .custom(Cha7Font.family, size: size)
+            // A mention is only drawn in plain words: a link, a code, a bold,
+            // an italic, a struck or a spoiler piece is not split (the web's
+            // `inl` snippet, FormattedText.svelte:103).
+            let plain = span.href == nil && !span.code && !span.b && !span.i
+                && !span.s && span.sp == nil
+            let parts = (plain && !mentions.isEmpty)
+                ? GroupFlow.mentionParts(shown, names: mentions)
+                : [MentionPart(text: shown)]
+            for part in parts {
+                let text = hidden ? SPOILER_MASK : part.text
+                var piece = AttributedString(text)
+                if let href = span.href, let url = URL(string: href) {
+                    // The link attribute is what makes a tap open it; the colour
+                    // and the rule are what make it look like one.
+                    piece.link = url
+                    piece.foregroundColor = link
+                    // The web draws no underline on a link (text-decoration: none).
                 }
-            } else if span.sp != nil {
-                // Tapped open: still marked as what was hidden (the web's `.shown`).
-                piece.backgroundColor = Color.white.opacity(0.1)
+                if span.code {
+                    // The web's `.fc`: monospace, 0.88 em, on a pale chip.
+                    piece.font = .custom(Cha7Font.family, size: size * 0.88).monospaced()
+                    piece.backgroundColor = Color.white.opacity(0.08)
+                } else {
+                    var font = Font.custom(Cha7Font.family, size: size)
+                    if weight == .bold { font = font.bold() }
+                    if span.b { font = font.bold() }
+                    if span.i { font = font.italic() }
+                    piece.font = font
+                    if span.s { piece.strikethroughStyle = .single }
+                }
+                if hidden {
+                    // A grey block until tapped (the spoiler's own style is not shown):
+                    // the web's `.spoiler` is the muted colour on the muted colour.
+                    piece.backgroundColor = quiet
+                    piece.foregroundColor = quiet
+                    if span.code == false {
+                        piece.font = .custom(Cha7Font.family, size: size)
+                    }
+                } else if span.sp != nil {
+                    // Tapped open: still marked as what was hidden (the web's `.shown`).
+                    piece.backgroundColor = Color.white.opacity(0.1)
+                }
+                if part.isMention {
+                    // The web's `.mention`: its green, a step heavier
+                    // (font-weight: 600). The green is the app's accent: the
+                    // same colour the web calls `--green`, so a mention reads
+                    // the same in both clients.
+                    piece.foregroundColor = mentionColor
+                    piece.font = .custom(Cha7Font.family, size: size).weight(.semibold)
+                    if mentionsMe {
+                        // The web's `.mention.me`: the one that names me stands
+                        // on the panel-2, so it is seen among the others.
+                        piece.backgroundColor = mentionMeColor
+                    }
+                }
+                if piece.foregroundColor == nil { piece.foregroundColor = textColor }
+                out += piece
             }
-            if piece.foregroundColor == nil { piece.foregroundColor = textColor }
-            out += piece
             // A `[text](address)` link shows the host the address really has,
             // small and muted after the text (the web's `.host`): a link that
             // says one thing and points to another must not look like the
@@ -265,6 +314,8 @@ private struct BlockFlow: View {
             BlockFlow(revealed: $revealed, blocks: blocks,
                       link: link, textColor: textColor, quiet: quiet,
                       baseSize: baseSize, align: align,
+                      mentions: mentions, mentionsMe: mentionsMe,
+                      mentionColor: mentionColor, mentionMeColor: mentionMeColor,
                       numbers: numbers, onTask: onTask, prefix: key)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 9)
@@ -287,6 +338,8 @@ private struct BlockFlow: View {
             BlockFlow(revealed: $revealed, blocks: item.blocks,
                       link: link, textColor: textColor, quiet: quiet,
                       baseSize: baseSize, align: align,
+                      mentions: mentions, mentionsMe: mentionsMe,
+                      mentionColor: mentionColor, mentionMeColor: mentionMeColor,
                       numbers: numbers, onTask: onTask, prefix: key)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -135,6 +135,10 @@ extension AppModel {
 /// canvas: a Mac has no canvas, and the file the person picked is already on
 /// the disk.
 ///
+/// An animated GIF is the exception: it is not re-encoded (that would keep
+/// one frame of it), it goes as the file it is, so that it still moves on
+/// the other side — the web's `prepareGif`, and its `Gif` here.
+///
 /// The bytes that go on the wire are the file's own, sealed in chunks
 /// (`MediaFile.seal`): the wire does not care what they are.
 enum MediaPrepare {
@@ -148,6 +152,22 @@ enum MediaPrepare {
         let bytes = try Data(contentsOf: url)
         guard !bytes.isEmpty, bytes.count <= maxBytes else { throw MediaSendError.tooBig }
         let type = UTType(filenameExtension: url.pathExtension.lowercased())
+
+        // An animated GIF goes as the file it is (the web's `prepareGif`):
+        // it is not re-encoded, so it still moves on the other side. The
+        // bytes on the wire are the file's own, with the type the protocol
+        // carries for a GIF (`image/gif`).
+        //
+        // A GIF that is not animated, or that is too large on screen or on
+        // the wire, is not one of these: it falls through to the photo below
+        // and is shrunk like any photo.
+        if let gif = Gif.gifDecision(bytes: bytes, maxBytes: maxBytes) {
+            return AppModel.PreparedMedia(kind: .image, mime: "image/gif", name: nil,
+                                           w: Double(gif.w), h: Double(gif.h), dur: nil,
+                                           thumb: gifThumb(bytes: bytes),
+                                           blob: try MediaFile.newRef(size: bytes.count),
+                                           bytes: bytes)
+        }
 
         // An image: its size, its preview, and a smaller copy when it is big
         // or when its type the protocol does not carry.
@@ -253,6 +273,18 @@ enum MediaPrepare {
         guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         guard let data = encode(small, as: .jpeg, quality: 0.5) else { return nil }
         return Base64URL.encode(data)
+    }
+
+    /// The 40 px preview of a GIF: its FIRST frame, as a JPEG's bytes in
+    /// base64url.
+    ///
+    /// The web client draws the first frame of the GIF onto a 40 px canvas;
+    /// here ImageIO reads the picture at index 0 (the first frame) and makes
+    /// the same thumbnail as for any photo. The preview is optional: a GIF
+    /// ImageIO can not decode goes out without one.
+    private static func gifThumb(bytes: Data) -> String {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return "" }
+        return thumbnail(source: source) ?? ""
     }
 
     /// The smaller copy: 1600 px on the long side.
@@ -362,7 +394,7 @@ extension AppModel {
     /// Remembers the album id of a row the moment it is made: `payload(for:)`
     /// rebuilds a sent row's payload from its columns, and the replayed wire
     /// has to carry the same id the original did.
-    private func rememberAlbumId(_ al: String?, peer: String, id: String) {
+    func rememberAlbumId(_ al: String?, peer: String, id: String) {
         let key = peer + "|" + id
         var cached = objc_getAssociatedObject(self, &albumIdsKey) as? [String: String?] ?? [:]
         cached[key] = al
@@ -563,6 +595,13 @@ extension AppModel {
     func uploadMedia(for row: Message, group: GroupInfo? = nil) async -> SendError? {
         guard let media = row.media else { return nil }
         guard media.uploaded != true else { return nil }
+        // A file that several chats share is uploaded ONCE: the first of its
+        // rows uploads it, and the others find it done (the web's
+        // `sharedUploaded`).
+        if let src = media.src, await sharedUploaded(src) {
+            markUploaded(row)
+            return nil
+        }
         guard let identity, let net, let mediaStore else {
             return SendError(MediaSendError.noLocalCopy.message, retry: false)
         }
@@ -578,29 +617,152 @@ extension AppModel {
         } catch {
             return SendError(MediaSendError.noLocalCopy.message, retry: false)
         }
-        // A group's file goes to MY OWN inbox, and the members of the group
-        // are its readers (the web's rule, media.ts:418): one upload for the
-        // whole group, and the members fetch it from there. The payload says
-        // whose inbox holds it (`at`).
-        let target = group == nil ? row.peer : myPub
-        let readers = group.map { Groups.otherMembers($0, me: myPub) }
+        // Where the file goes, and who reads it there.
+        //
+        // The inbox is decided by the file's own `at`: a file that says it
+        // lives in my own inbox is a shared file (a group's, or one forwarded
+        // to several chats), and it is uploaded once, to my own inbox, for
+        // everybody who is to read it. A file that does not goes to the
+        // recipient's own inbox, and nobody else reads it.
+        let destination = ForwardRules.destination(peer: row.peer, at: media.at, myPub: myPub,
+                                                   readers: media.rd, group: group, me: myPub)
         // Every chunk, oldest first, and the first refusal stops it: the
         // server keeps the chunks it has, so the retry continues where this
         // one stopped.
         let error = await BlobUpload.upload(chunks: chunks) { index, chunk, hash in
-            await net.blobPut(to: target, from: identity, cert: cert, id: media.storedId,
-                              index: index, total: chunks.count, readers: readers,
+            await net.blobPut(to: destination.to, from: identity, cert: cert, id: media.storedId,
+                              index: index, total: chunks.count, readers: destination.readers,
                               body: chunk, bodyHash: hash)
         }
-        if let error { return error }        // And now the row says the file is there. A whole-row write, with the
-        // row read again first: the flag lives inside the media record, and a
-        // copy of the row from before the upload would put it back.
-        if let store, var fresh = try? store.message(peer: row.peer, id: row.id), var meta = fresh.media {
-            meta.uploaded = true
-            fresh.media = meta
-            _ = try? store.save(fresh)
+        if let error { return error }
+        // The file is in my own inbox: the server may stop holding the chunks
+        // (the web's `blobdone`), and a shared upload is remembered so the
+        // other chats do not upload it again.
+        if destination.to == myPub {
+            await driver?.send(.blobdone(id: media.storedId))
+            if let src = media.src { await noteSharedUpload(src) }
         }
+        // And now the row says the file is there.
+        markUploaded(row)
         return nil
+    }
+
+    /// The row is told that its file is on the server.
+    ///
+    /// A whole-row write, with the row read again first: the flag lives
+    /// inside the media record, and a copy of the row from before the upload
+    /// would put it back. The readers go with it: they were only needed for
+    /// the upload itself.
+    private func markUploaded(_ row: Message) {
+        guard let store, var fresh = try? store.message(peer: row.peer, id: row.id),
+              var meta = fresh.media else { return }
+        meta.uploaded = true
+        meta.rd = nil
+        fresh.media = meta
+        _ = try? store.save(fresh)
+        if openPeer == fresh.peer,
+           let n = messages.firstIndex(where: { $0.id == fresh.id }) {
+            messages[n] = fresh
+        }
+    }
+
+    // ---------- the shared uploads ----------
+
+    /// The key the finished shared uploads are remembered under (the web's
+    /// `SHARED_UPLOADS_KEY`).
+    static let sharedUploadsKey = "sharedUploads"
+    /// How many of them are remembered (the web's `SHARED_UPLOADS_KEPT`).
+    static let sharedUploadsKept = 100
+
+    /// Was this shared upload (of a forwarded file, by its id on the server)
+    /// already finished on this device?
+    ///
+    /// A file that goes to several chats is uploaded ONCE, for all of them:
+    /// the first of its rows uploads it, and the others find it done here.
+    func sharedUploaded(_ src: String) async -> Bool {
+        guard let store else { return false }
+        guard let value = await store.get(Self.sharedUploadsKey) else { return false }
+        let list = value.arrayValue?.compactMap { $0.stringValue } ?? []
+        return list.contains(src)
+    }
+
+    /// Remembers a finished shared upload, so the messages for the other chats
+    /// do not upload it again — also after a restart.
+    func noteSharedUpload(_ src: String) async {
+        guard let store else { return }
+        let current = (await store.get(Self.sharedUploadsKey))?.arrayValue?.compactMap { $0.stringValue } ?? []
+        guard !current.contains(src) else { return }
+        var list = current + [src]
+        if list.count > Self.sharedUploadsKept {
+            list = Array(list.suffix(Self.sharedUploadsKept))
+        }
+        await store.set(Self.sharedUploadsKey, .array(list.map { .string($0) }))
+    }
+}
+
+// MARK: - Asking the other devices for a file
+
+extension AppModel {
+    /// Whether this account has another device (the web's `chats.multi`).
+    ///
+    /// The list of the account's devices comes with the hello frame; without
+    /// it there is no answer, and the offer is not made.
+    var otherDevices: Bool {
+        let state = AppModel.devicesState
+        guard state.loaded, !state.devices.isEmpty else { return false }
+        return state.devices.contains { $0.id != state.thisDeviceId }
+    }
+
+    /// Ask my other devices for a file that is not here (the web's
+    /// `askDevices`, chats.svelte.ts:1346).
+    ///
+    /// The row is marked as asked — so the screen says so and waits — and a
+    /// `want` goes to my own inbox: the other devices of the account read it
+    /// there, and one that still has the file answers with `ready`.
+    ///
+    /// Nothing happens when the file is here, when the message is gone, or
+    /// when this account has no other device: there is nobody to ask.
+    func askDevices(_ message: Message) async {
+        guard driver != nil, let store,
+              var row = try? store.message(peer: message.peer, id: message.id),
+              var media = row.media, !media.have, !row.deleted, otherDevices else { return }
+        // The asking replaces the error: the file is not broken, it is
+        // somewhere else (the web stores the row the same way).
+        media.error = nil
+        media.asked = DeviceClock.now()
+        row.media = media
+        put(row)
+        await syncWant(peer: message.peer, id: message.id)
+    }
+
+    /// Another device of mine wants this message's file: my copy goes to my
+    /// own inbox again — the same key, the same chunks — and the device that
+    /// asked is told that it is there (the web's `shareFile`,
+    /// chats.svelte.ts:1354).
+    ///
+    /// The file of a view-once message is never shared: each device has its
+    /// own copy until one of them opens it.
+    func shareFile(peer: String, id: String) async {
+        guard let store, let row = try? store.message(peer: peer, id: id),
+              let media = row.media, media.have, !row.deleted, row.once == nil,
+              let identity, let net, let mediaStore, let driver else { return }
+        // My copy, and it has to be the file the message names.
+        guard let bytes = try? mediaStore.load(media.id), bytes.count == media.size else { return }
+        guard let chunks = try? MediaFile.seal(bytes: bytes, ref: media.blob) else { return }
+        let cert = await store.get("identity")?["cert"]?.stringValue ?? ""
+        // The same upload as the one that sent it, to my own inbox: the
+        // device that asked reads it from there.
+        let error = await BlobUpload.upload(chunks: chunks) { index, chunk, hash in
+            await net.blobPut(to: identity.publicKeyB64, from: identity, cert: cert,
+                              id: media.storedId, index: index, total: chunks.count,
+                              readers: nil, body: chunk, bodyHash: hash)
+        }
+        // The server is full or busy: the device that asked can ask again.
+        if error != nil { return }
+        // This device has it: only the devices without it hold the server copy.
+        await driver.send(.blobdone(id: media.storedId))
+        // And the device that asked is told that the file is there.
+        await syncReady(peer: peer, id: id)
     }
 }
 
@@ -615,22 +777,18 @@ extension AppModel {
     func fetchMedia(_ message: Message) async {
         guard let media = message.media, !media.have else { return }
         guard let identity, let net, let mediaStore else { return }
-        // The file is in my own inbox: the message was sent to me.
-        let at = media.at ?? identity.publicKeyB64
-        var chunks: [Data] = []
-        for index in 0..<media.n {
-            let answer = await net.blobGet(me: identity, cert: "", at: at, id: media.storedId, index: index)
-            switch answer {
-            case .chunk(let data):
-                chunks.append(data)
-            case .gone:
-                // It is gone from the server: the row keeps saying that it has
-                // a file, and the screen says it is not here.
-                return
-            case .error:
-                return
-            }
+        // The file is in my own inbox: the message was sent to me. A file that
+        // lives in somebody else's inbox (a group's) is there instead.
+        let own = identity.publicKeyB64
+        let at = media.at ?? own
+        var chunks = await downloadChunks(media: media, at: at, net: net, identity: identity)
+        if chunks == nil, media.asked != nil, at != own {
+            // It is gone from the inbox it was in, and I asked my other
+            // devices for it: one of them put its copy in my own inbox (the
+            // web's `fetchMedia`).
+            chunks = await downloadChunks(media: media, at: own, net: net, identity: identity)
         }
+        guard let chunks else { return }
         let bytes: Data
         do {
             bytes = try MediaFile.open(chunks: chunks, ref: media.blob)
@@ -645,9 +803,37 @@ extension AppModel {
         // And now the row says so.
         if let store, var row = try? store.message(peer: message.peer, id: message.id), var m = row.media {
             m.have = true
+            // The file is here: there is nothing left to ask for, and nothing
+            // left to fail (the web's `fetchMedia` writes the same three).
+            m.error = nil
+            m.asked = nil
+            m.removed = nil
             row.media = m
             _ = try? store.save(row)
         }
         reload()
+    }
+
+    /// The chunks of a file, from the inbox they are in.
+    ///
+    /// nil when they are not there: the server does not have them any more, or
+    /// the answer was a refusal. The row is left as it is in that case — the
+    /// screen says that the file is not here.
+    private func downloadChunks(media: MediaMeta, at: String, net: Net, identity: Identity) async -> [Data]? {
+        var chunks: [Data] = []
+        for index in 0..<media.n {
+            let answer = await net.blobGet(me: identity, cert: "", at: at, id: media.storedId, index: index)
+            switch answer {
+            case .chunk(let data):
+                chunks.append(data)
+            case .gone:
+                // It is gone from the server: the row keeps saying that it has
+                // a file, and the screen says it is not here.
+                return nil
+            case .error:
+                return nil
+            }
+        }
+        return chunks
     }
 }
