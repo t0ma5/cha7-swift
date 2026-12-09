@@ -74,6 +74,101 @@ struct SettingsView: View {
                   nil)
         }
     }
+    // ---------- the invite ----------
+
+    /// The web's invite card: one link that creates the account of the
+    /// other person and connects the two.
+    private var inviteSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 6) {
+                FaIcon("add-user", size: 13.6)
+                    .foregroundStyle(Cha7Palette.muted)
+                Text("Invite someone")
+                    .font(Cha7Type.heading)
+                    .foregroundStyle(Cha7Palette.text)
+            }
+            Text("One link does it all: it creates their account and connects you two. Each link works once and expires in 7 days. Send it privately to one person."
+                 + (isAdmin ? "" : " You can have 3 open invites, 5 a day; the admin sees who invited whom."))
+                .font(Cha7Type.small)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if let link = invite.link {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(link.link)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.muted)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help(link.link)
+                    Button {
+                        copy(link.link, as: "Invite link")
+                    } label: {
+                        Text(copied == "Invite link" ? "Copied" : "Copy").cha7Button(.primary)
+                    }
+                    .buttonStyle(.plain)
+                    Text("Expires " + inviteExpiry(link.exp) + ". It is not stored anywhere else: copy it now.")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button {
+                makeInvite()
+            } label: {
+                Text(invite.busy ? "Creating…" : (invite.link == nil ? "Create invite link" : "Create another"))
+                    .cha7Button(.primary)
+            }
+            .buttonStyle(.plain)
+            .disabled(invite.busy)
+            if !invite.error.isEmpty {
+                Text(invite.error)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The invite is made: the link goes to one person, in private.
+    private func makeInvite() {
+        Task {
+            if case .failure(let failure) = await model.createInviteLink() {
+                InviteState.shared.error = failure.message
+            }
+        }
+    }
+
+    /// The day the invite dies, as the web writes it.
+    private func inviteExpiry(_ ms: Double) -> String {
+        Date(timeIntervalSince1970: ms / 1000).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    // ---------- the admin's screen ----------
+
+    /// The web's admin tab, in a window of its own: the settings of the
+    /// server, the members of the account and the invites nobody has used.
+    private var adminSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                Text("Admin")
+                    .font(Cha7Type.body)
+                    .foregroundStyle(Cha7Palette.text)
+                Spacer(minLength: 0)
+                Button {
+                    AdminState.shared.shown = true
+                } label: {
+                    Text("Manage\u{2026}").cha7Button(.ghost)
+                }
+                .buttonStyle(.plain)
+            }
+            notes("The settings of the server, the members of this account and the invites nobody has used yet. Only the admin's account has this.",
+                  nil)
+        }
+    }
+
     // ---------- deleting the account ----------
 
     /// The web's "Delete my account": the words, the word to type, and the
@@ -146,6 +241,11 @@ struct SettingsView: View {
     @State private var deleteError: String?
     /// The devices screen, open.
     @State private var devicesOpen = false
+    // ---------- the invite ----------
+    /// The invite card's own state (the link, the work and the refusal).
+    @ObservedObject private var invite = InviteState.shared
+    /// The admin's panel, open.
+    @ObservedObject private var admin = AdminState.shared
 
     var body: some View {
         ScrollView {
@@ -164,6 +264,12 @@ struct SettingsView: View {
                 group("This device") { deviceSection }
                 group("Delete my account") { deleteAccountSection }
                 group("Devices") { devicesSection }
+                group("Invite someone") { inviteSection }
+                    .id("invite")
+                // The web's admin tab only exists for the admin's account.
+                if isAdmin {
+                    group("Admin") { adminSection }
+                }
             }
             .padding(16)
         }
@@ -177,6 +283,12 @@ struct SettingsView: View {
         // The devices screen (the list, the link, and the log).
         .sheet(isPresented: $devicesOpen) {
             DevicesView()
+                .environmentObject(model)
+        }
+        // The admin's screen (the settings of the server, the members and
+        // the open invites).
+        .sheet(isPresented: Binding(get: { admin.shown }, set: { admin.shown = $0 })) {
+            AdminView()
                 .environmentObject(model)
         }
         // The photo editor: the square crop of a profile photo.
@@ -194,6 +306,10 @@ struct SettingsView: View {
         // the window (the web's `mePanel = 'backup'`).
         .onAppear { showBackupCard() }
         .onChange(of: reminder.showBackup) { _, _ in showBackupCard() }
+        // And a card the window is asked to scroll to (the invite one).
+        .onChange(of: account.scrollTo) { _, id in
+            if let id { scrolledTo = id }
+        }
     }
 
     // ---------- the backup group ----------

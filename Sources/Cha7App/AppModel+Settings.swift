@@ -50,6 +50,9 @@ final class SettingsState: ObservableObject {
     /// Whether this account is the admin's (the web's `me.admin`): the
     /// admin's account cannot be deleted.
     @Published var isAdmin = false
+    /// The card the window is to scroll to (its `.id`). The reminder asks
+    /// for the backup card this way; the picture asks for the invite one.
+    @Published var scrollTo: String? = nil
 }
 
 extension AppModel {

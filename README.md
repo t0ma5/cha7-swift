@@ -150,6 +150,13 @@ Two contracts, and they are not the same one:
 | `Tests/Cha7CoreTests/P2PChatTests.swift` | The P2P chat, the pure part: the quote of a message, the line that says how the last chat ended and the id of a message. |
 | `Tests/Cha7CoreTests/ShareTests.swift` | What another app shares: the text of the message it makes and the note that says what came in, with the rules of both. |
 | `Tests/Cha7AppTests/P2PChatFlowTests.swift` | The P2P chat that goes through the server, with two chats of this Mac: the offer goes, the other side joins, the two find each other, a message arrives, the tick comes back and the reaction travels. |
+| `Sources/Cha7Core/AdminConfig.swift` | The server settings the admin can change: the six groups, the label, the unit, the hint and the allowed range of each one (the web's `shared/src/config.ts` and the `cfgGroups` of its admin panel). |
+| `Sources/Cha7App/AdminView.swift` | The admin's screen: the usage of the plan, the settings of the server, the members of the account and the invites nobody has used (the web's "Me > Admin" tab). |
+| `Sources/Cha7App/AppModel+Admin.swift` | The admin panel's half of the model: the calls to the registry (the members, the invites, the settings), the removal of a member, the deletion of an invite and the names the admin gives the members (this device only). |
+| `Sources/Cha7App/AppModel+Invite.swift` | The invite link: the token is made here and never leaves (the registry only gets its hash), the proof that recognises the new member's hello is kept on this device, and the fragment carries the token and my contact (the web's `createInvite`). |
+| `Tests/Cha7CoreTests/AdminConfigTests.swift` | The catalogue of the settings: every setting the panel shows is a setting the config has, and the range it shows is the range the clamp gives. |
+| `Tests/Cha7CoreTests/AdminTransportTests.swift` | The admin's calls to the registry: the paths, the fields of the body and the signature over them (the settings, the removal of a member and the deletion of an invite). |
+| `Tests/Cha7CoreTests/InviteTests.swift` | The three values of an invite (the hash the registry stores, the redeem and the proof) are three different things, and none of them is the token. |
 | `Tests/Cha7CoreTests/GroupCallTests.swift` | The signalling of a group call: the payload, its rules and what the planner does with it (it is not a message). `
 | `Tests/Cha7CoreTests/ModelGapsTests.swift` | The model: the drafts, the selection, the pinned message, the deleted-for-you bar, the panic PIN and the rest of the gaps the web client closes. `
 | `Tests/Cha7CoreTests/Stage2BatchTests.swift` | The planner's rules, read back from the database: the dedupe (one message, one receipt), the preview and the unread count, the chat on screen (read) against the app in the background (unread, and a pop-up), a stranger (a request, no receipt, nothing said), a blocked contact (nothing at all), a receipt that only moves forward, an edit and a delete inside and outside their windows, a reaction stored and taken back, a message of a newer app (waiting only for someone trusted, for a few days, twenty per sender), a replay older than the retention, a hello with one of my own invites, and what another device of mine did (a read, a message, a sync). |
@@ -690,7 +697,10 @@ window of its own, so it needs its own capture), `call-ringing.png` and
 `call.png` (the call of two people: first the one that comes in, then the one
 that is running), `call-light.png` (the same call with the light on:
 the frame of colour around the screen), `group-call.png` (the call of a
-group) and `nearby.png` (the nearby chat). `--appearance=light|dark` picks the one to look at, because every
+group) and `nearby.png` (the nearby chat). The admin's panel is two of them
+(`admin.png` and `admin-members.png`: it is a sheet of the settings sheet,
+which is a sheet of the app) and the invite card is another
+(`settings-invite.png`). `--appearance=light|dark` picks the one to look at, because every
 colour in the app is a named one that changes with it.
 
 `ImageRenderer` cannot draw a view that AppKit backs (a `List`, a
@@ -739,6 +749,8 @@ The full list, item by item, with the size of each one, is
 | Push notifications | `lib/push.ts` (the service worker) | NOT DONE, ON PURPOSE: the user decided against it. The app shows local notifications only |
 | Groups | `lib/groups.ts`, `components/NewGroup.svelte` | done: the signed state, the planner (the state, the messages, the reactions, the receipts per member), the screens (creating a group, the panel of its members, the invitation with Join / Ignore) and the per-member ticks. The group calls (`gcall`) are in too: the mesh of WebRTC connections between the members of the call |
 | Calls | `lib/call.svelte.ts`, `lib/rtc.ts` | done: the rules are in the core (`CallRules.swift`, `CallVideo.swift`, checked against the web's own tests), the connection and the media are in `RTC.swift`, the state machine is in `Calls.swift` and the screen in `CallView.swift`. The `p2p` payload is answered, the relays are asked of the server with a signed request, and the camera can be turned on in the middle of the call |
+| The admin's panel | `components/Home.svelte` ("Me > Admin"), `shared/src/config.ts` | done: the usage of the plan, the 16 settings of the server (by groups, with their range and their default), the members (with the name the admin gives them, kept on this device) and the invites nobody has used (`AdminConfig.swift`, `AdminView.swift`, `AppModel+Admin.swift`) |
+| The invite link | `components/Home.svelte` ("Me > Invite"), `lib/api.ts` | done: the token stays on this device (the registry only gets its hash), the proof that recognises the new member's hello is kept here, and the link carries my contact (`AppModel+Invite.swift`, `Membership`) |
 | Nearby (P2P without a server) | `lib/near.ts`, `components/P2PNear.svelte` | done: the codes are the web's own (the same bytes, the same tag and the same base45, so a code made here opens in the browser), the connection asks no server at all (not even a STUN one), the chat goes over the data channel in the web's own frames, and the screen opens from the header of the chat. Left: the files over that channel |
 
 **The one deliberate difference: the emoji are old school.** A reaction is
@@ -769,26 +781,32 @@ The handover note for the next team is **[HANDOVER.md](HANDOVER.md)**.
 
 ## Not here yet
 
-The pieces of a chat that are not 1:1 text, and the files over a nearby
-chat.
+Three things, and only three.
 
-The UI is in: the chat list, the open chat, the bubbles (quotes, forwards,
-reactions, media, links, view-once), the composer (with its queue and retry
-ladder), the settings, and the lifecycle that tells the planner whether anyone
-is looking. A file goes out too: the attach button, the pending panel with its
-caption, the upload of the chunks and THEN the message that announces them.
+**The push notifications.** On purpose: the user decided against them. The app
+shows local notifications only; the web's service worker, the thing that takes
+a push while the tab is closed, has no counterpart on a Mac.
 
-What it still cannot do is the P2P chat of the web (the one that goes through
-the server, with its files over the channel), sharing the screen in a call, the
-video of the calls (it travels, but nothing of it is drawn), the files over a
-nearby chat, the screen of the starred messages, the attachments of an import
-and the share target of the web. The calls, the calls of a group and Nearby
-are in, and so are the light of the call, the speaker and the notes that say
-how a call ended. The backup of the account in a passkey is in too (the
-Keychain is the macOS stand-in for the browser's passkey, and the one-tap
-restore comes back with it), and what the upstream added last (the usage
-card's breakdown of today's rows and the shorter settings texts) is still
-missing. The full list is in **[TODO.md](TODO.md)**.
+**The passkey of the browser.** The item in the Keychain is the macOS
+stand-in for the browser's passkey, and the one-tap restore comes back with
+it. But the item needs the provisioning profile with the iCloud Keychain
+entitlement, which is the developer's own and lives outside this repository,
+so a Mac without it cannot write one.
+
+**The pieces that are the browser's.** The install prompt, the reload when
+the web client is updated and the cover of a phone's app switcher are the
+web's own and have no counterpart here. (The cover of the Mac's app switcher
+is here: `AppModel+Switcher.swift`.)
+
+Everything else of the web client is in: the chat list, the open chat, the
+bubbles (quotes, forwards, reactions, media, links, view-once), the composer
+(with its queue and retry ladder), the settings, the calls, the calls of a
+group, Nearby, the P2P chat that goes through the server (with its files over
+the channel), the screen of a call shared, the video of the calls drawn, the
+files over a nearby chat, the attachments of an import, the share target, the
+admin's panel and the invite link. The full list, item by item, is in
+**[TODO.md](TODO.md)**, and the only line still open there is the push
+notifications.
 
 The planner is in (`Batch.swift`): the contact's preview and unread count, the
 receipts, the edits and deletes with their windows, the dedupe, and the `wait`

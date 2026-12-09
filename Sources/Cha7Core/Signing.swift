@@ -75,6 +75,13 @@ public enum Membership {
         Base64URL.encode(Kdf.sha256(Data("cha7-invite-proof-v1:\(token)".utf8)))
     }
 
+    /// The value the registry stores: the SHA-256 of the redeem string, not
+    /// of the token. The token itself never goes to the server (the web's
+    /// `createInvite`).
+    public static func inviteHash(_ token: String) -> String {
+        Base64URL.encode(Kdf.sha256(Data(inviteRedeem(token).utf8)))
+    }
+
     /// `#c=<pub>.<b64url(name)>`: how a contact is handed over.
     public static func contactFragment(pub: String, name: String) -> String {
         "c=\(pub).\(Base64URL.encode(Data(Names.cleanName(name).utf8)))"

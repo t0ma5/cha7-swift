@@ -1154,6 +1154,40 @@ final class AppModel: ObservableObject {
         // The backup card, where the automatic backup lives: the picture is
         // the only proof that these rows draw.
         let okSettingsBackup = Snapshot.sheetScrolled(by: -2000, to: dir + "/settings-backup.png")
+        // The invite card, with the link it made: the picture is the proof
+        // that the card draws.
+        InviteState.shared.link = InviteLink(
+            link: "https://cha7.pages.dev/#invite=abcdefghijklmnopqrst&c=" + myPub + ".QW5h",
+            exp: Date().millisSinceEpoch + 6 * 86_400_000)
+        AppModel.settingsState.scrollTo = "invite"
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        let okSettingsInvite = Snapshot.sheet(to: dir + "/settings-invite.png")
+        // And the admin's panel: the settings of the server, the members and
+        // the invites nobody has used. It is a sheet of its own, and the
+        // picture is the only proof that it draws.
+        AdminState.shared.config = ServerConfig()
+        AdminState.shared.defaults = ServerConfig.defaultConfig
+        AdminState.shared.members = [
+            MemberRow(pub: myPub, joined: Int(Date().millisSinceEpoch - 40 * 86_400_000),
+                      admin: true, invitedBy: nil),
+            MemberRow(pub: Sample.peerAKey, joined: Int(Date().millisSinceEpoch - 21 * 86_400_000),
+                      admin: false, invitedBy: myPub),
+            MemberRow(pub: Sample.peerBKey, joined: Int(Date().millisSinceEpoch - 3 * 86_400_000),
+                      admin: false, invitedBy: Sample.peerAKey),
+        ]
+        AdminState.shared.invites = [
+            InviteRow(id: String(repeating: "i", count: 43),
+                      created: Int(Date().millisSinceEpoch - 86_400_000),
+                      exp: Int(Date().millisSinceEpoch + 6 * 86_400_000),
+                      by: Sample.peerAKey),
+        ]
+        AdminState.shared.shown = true
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okAdmin = Snapshot.nestedSheet(to: dir + "/admin.png")
+        // And the members, further down the same screen.
+        let okAdminMembers = Snapshot.nestedSheetScrolled(by: 2_400, to: dir + "/admin-members.png")
+        AdminState.shared.shown = false
+        InviteState.shared.link = nil
         // The search over the chat (the web's Ctrl/Cmd+F): its own picture,
         // because it is a screen of its own.
         AppModel.settingsState.shown = false
@@ -1262,9 +1296,9 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okShare = Snapshot.window(to: dir + "/share.png")
         AppModel.shareState.shared = nil
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare && okSettingsInvite && okAdmin && okAdminMembers
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + settings-invite.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png + admin.png + admin-members.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

@@ -57,6 +57,37 @@ enum Snapshot {
             print("snapshot: no sheet is open")
             return false
         }
+        return scroll(sheet, by: points, to: path)
+    }
+
+    /// The sheet of a sheet: the admin's panel hangs on the settings window,
+    /// so it is a window of its own on top of it.
+    @discardableResult
+    static func nestedSheet(to path: String) -> Bool {
+        guard let sheet = nestedSheetWindow() else {
+            print("snapshot: no sheet of a sheet is open")
+            return false
+        }
+        return capture(sheet, to: path)
+    }
+
+    /// The sheet of a sheet, scrolled down.
+    @discardableResult
+    static func nestedSheetScrolled(by points: CGFloat, to path: String) -> Bool {
+        guard let sheet = nestedSheetWindow() else {
+            print("snapshot: no sheet of a sheet is open")
+            return false
+        }
+        return scroll(sheet, by: points, to: path)
+    }
+
+    /// The window of the sheet that hangs on another sheet.
+    private static func nestedSheetWindow() -> NSWindow? {
+        NSApp.windows.first { $0.sheetParent?.sheetParent != nil }
+    }
+
+    /// The scroll of a sheet, and its picture.
+    private static func scroll(_ sheet: NSWindow, by points: CGFloat, to path: String) -> Bool {
         guard let scroll = firstScrollView(in: sheet.contentView) else {
             print("snapshot: the sheet has nothing to scroll")
             return false

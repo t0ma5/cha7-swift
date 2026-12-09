@@ -541,6 +541,36 @@ extension ApiRequest {
         registryAction("/api/config", by: by, ts: ts, nonce: nonce, sig: sig, extra: [("set", .string(set))])
     }
 
+    /// `/api/config`, signed here: the settings to change as the JSON the
+    /// signature covers. The string that goes in the body is the very one
+    /// that was signed (the worker hashes it verbatim), so it is built once
+    /// and used twice.
+    ///
+    /// An empty `set` reads the settings without changing them.
+    public static func serverConfig(set: String, me: Identity, ts: Int64) -> ApiRequest {
+        let nonce = Base64URL.encode(cha7RandomBytes(16))
+        let sig = Base64URL.encode(me.signature(for: adminSigningBytes(action: .config, fields: [set], ts: ts, nonce: nonce)))
+        return registryAction("/api/config", by: me.publicKeyB64, ts: ts, nonce: nonce, sig: sig,
+                              extra: [("set", .string(set))])
+    }
+
+    /// `/api/remove`: the member to remove. The key is in the body and in
+    /// the signature, as the worker's check wants.
+    public static func removeMember(target: String, me: Identity, ts: Int64) -> ApiRequest {
+        let nonce = Base64URL.encode(cha7RandomBytes(16))
+        let sig = Base64URL.encode(me.signature(for: adminSigningBytes(action: .remove, fields: [target], ts: ts, nonce: nonce)))
+        return registryAction("/api/remove", by: me.publicKeyB64, ts: ts, nonce: nonce, sig: sig,
+                              extra: [("target", .string(target))])
+    }
+
+    /// `/api/uninvite`: the open invite to delete, by its id.
+    public static func deleteInvite(id: String, me: Identity, ts: Int64) -> ApiRequest {
+        let nonce = Base64URL.encode(cha7RandomBytes(16))
+        let sig = Base64URL.encode(me.signature(for: adminSigningBytes(action: .uninvite, fields: [id], ts: ts, nonce: nonce)))
+        return registryAction("/api/uninvite", by: me.publicKeyB64, ts: ts, nonce: nonce, sig: sig,
+                              extra: [("id", .string(id))])
+    }
+
     /// `/api/usage`: how much of the Free plan is used today (the admin's
     /// own view). `fresh` asks for numbers that are not older than half a
     /// minute; the answer is reused for five minutes otherwise.

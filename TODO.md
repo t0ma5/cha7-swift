@@ -11,12 +11,12 @@ line points at a file that exists in `web/` or `shared/`.
 Mark a box when it is done, and delete the line when it is. The README's
 "Where the 1:1 stands" section is the summary of this file.
 
-**State: 2026-12-08.** The web client is the upstream commit `ba6e956`,
+**State: 2026-12-09.** The web client is the upstream commit `ba6e956`,
 merged into this branch: the list below is measured against it, and every
-line points at a file that is really there. Everything in sections 1 and 2 is
-done, except the items marked as such below. Sections 3 and 4 are what is
-left, and they are a stage of their own. The handover note is
-**[HANDOVER.md](HANDOVER.md)**.
+line points at a file that is really there. Everything in sections 1, 2 and 3
+is done, and the debts of section 4 are settled. The only line still open is
+the push notifications, and it is open on purpose: the user decided against
+them. The handover note is **[HANDOVER.md](HANDOVER.md)**.
 
 **The one difference with the web, on purpose: the emoji are old school.** The
 app never draws a colour emoji in a reaction: a reaction is drawn as its text
@@ -722,14 +722,43 @@ for), and the usage card grew a breakdown of today's rows
   - Privacidad: la extension le pasa el archivo a la app, que lo sube
     cifrado; el servidor nunca ve el archivo en claro.
 
-- [ ] **El panel de admin del web (los ajustes del servidor y los miembros).**
-  - Web: las pantallas de administracion del servidor (los ajustes y la
-    lista de miembros).
-  - Native: no estan. La app tiene la tarjeta de uso (que es de solo
-    lectura) y nada mas de lo de admin.
-  - Nota: la tarjeta de uso y el resto del trabajo de admin del web estan
-    hechos; lo que falta es la pantalla con la que se cambian los ajustes
-    del servidor y se ve quien es miembro de el.
+- [x] **El panel de admin del web (los ajustes del servidor, los miembros y las invitaciones abiertas).**
+  - Web: la pestana "Me > Admin" de `web/src/components/Home.svelte`, con
+    los 16 ajustes y sus rangos en `shared/src/config.ts` y las llamadas
+    `serverConfig`, `listMembers`, `removeMember`, `listInvites` y
+    `deleteInvite` de `web/src/lib/api.ts`.
+  - Native: hecho. `Cha7Core/AdminConfig.swift` es el catalogo (los seis
+    grupos, las etiquetas, las unidades, las pistas y el rango de cada
+    ajuste, y el rango que el panel muestra es el que el clamp de
+    `ServerConfig.parse` da). `Cha7App/AdminView.swift` es la pantalla (la
+    tarjeta de uso, los ajustes, los miembros y las invitaciones
+    pendientes) y `Cha7App/AppModel+Admin.swift` esta detras (las llamadas
+    al registro, los nombres que el admin da a los miembros y lo que se
+    guarda en este equipo). La entrada es la tarjeta "Admin" de Ajustes,
+    que solo sale para la cuenta del admin, como en el web.
+  - Adaptacion: en el web la pantalla es una pestana mas de "Me"; aqui es
+    una ventana propia, como la de los dispositivos, porque el panel lleva
+    16 ajustes, la lista de miembros y la de invitaciones.
+  - Privacidad: los nombres que el admin da a los miembros se quedan en
+    este equipo (la fila "memberLabels" de la base local), como en el web;
+    el servidor solo ve claves.
+
+- [x] **El enlace de invitacion del web ("Me > Invite").**
+  - Web: la pestana "Invite someone" de `web/src/components/Home.svelte` y
+    `createInvite` de `web/src/lib/api.ts`, con `inviteRedeem` e
+    `inviteProof` de `shared/src/membership.ts`.
+  - Native: hecho. `Cha7App/AppModel+Invite.swift` hace el enlace: el token
+    se genera aqui y nunca sale (el registro solo recibe su hash, con
+    `Membership.inviteHash`), la prueba que reconoce el "hola" del miembro
+    nuevo se guarda en la fila "myInvites" (la misma del web, y la que el
+    planificador ya mira), y el fragmento lleva el token y mi contacto
+    (`Membership.inviteFragment`). La tarjeta "Invite someone" de Ajustes
+    lo crea, lo muestra y lo copia.
+  - Adaptacion: el enlace apunta al servidor que la app tiene configurado
+    (el mismo origen que usa el enlace de contacto), que es donde vive el
+    cliente web; un Mac no puede registrar un manejador de URL, asi que el
+    enlace se abre en el navegador o se pega en la app.
+  - Privacidad: al servidor solo va el hash del token, nunca el token.
 
 ## 4. Debts — not features
 

@@ -153,4 +153,74 @@ public struct ServerConfig: Sendable, Equatable {
     }
 
     public static let defaultConfig = ServerConfig()
+
+    // MARK: - The panel's view of the settings
+
+    /// The value of one numeric setting, by its key (nil for a switch or
+    /// for a key that is not a setting).
+    public func intValue(for key: String) -> Int? {
+        switch key {
+        case "inboxDailyReads": return inboxDailyReads
+        case "registryDailyReads": return registryDailyReads
+        case "senderReadShare": return senderReadShare
+        case "connectsPerMinute": return connectsPerMinute
+        case "sendsPerMinute": return sendsPerMinute
+        case "strangerMessages": return strangerMessages
+        case "retentionDays": return retentionDays
+        case "maxFileMB": return maxFileMB
+        case "strangerFileMB": return strangerFileMB
+        case "maxGroupSize": return maxGroupSize
+        case "inviteDays": return inviteDays
+        case "memberOpenInvites": return memberOpenInvites
+        case "memberInvitesPerDay": return memberInvitesPerDay
+        case "deviceForgetDays": return deviceForgetDays
+        default: return nil
+        }
+    }
+
+    /// Sets one numeric setting, clamped to the range the panel allows: a
+    /// value the server would refuse never leaves the app.
+    public mutating func setInt(_ value: Int, for key: String) {
+        let clamped: Int
+        if let range = AdminConfig.range(key) {
+            clamped = min(range.hi, max(range.lo, value))
+        } else {
+            clamped = value
+        }
+        switch key {
+        case "inboxDailyReads": inboxDailyReads = clamped
+        case "registryDailyReads": registryDailyReads = clamped
+        case "senderReadShare": senderReadShare = clamped
+        case "connectsPerMinute": connectsPerMinute = clamped
+        case "sendsPerMinute": sendsPerMinute = clamped
+        case "strangerMessages": strangerMessages = clamped
+        case "retentionDays": retentionDays = clamped
+        case "maxFileMB": maxFileMB = clamped
+        case "strangerFileMB": strangerFileMB = clamped
+        case "maxGroupSize": maxGroupSize = clamped
+        case "inviteDays": inviteDays = clamped
+        case "memberOpenInvites": memberOpenInvites = clamped
+        case "memberInvitesPerDay": memberInvitesPerDay = clamped
+        case "deviceForgetDays": deviceForgetDays = clamped
+        default: break
+        }
+    }
+
+    /// The value of one switch (nil for a number or an unknown key).
+    public func boolValue(for key: String) -> Bool? {
+        switch key {
+        case "membersCanInvite": return membersCanInvite
+        case "joinsPaused": return joinsPaused
+        default: return nil
+        }
+    }
+
+    /// Sets one switch.
+    public mutating func setBool(_ value: Bool, for key: String) {
+        switch key {
+        case "membersCanInvite": membersCanInvite = value
+        case "joinsPaused": joinsPaused = value
+        default: break
+        }
+    }
 }
