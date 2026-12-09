@@ -117,7 +117,12 @@ extension AppModel {
         AppModel.appObservers = [
             center.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.setBackground(false) }
+                Task { @MainActor in
+                    self?.setBackground(false)
+                    // A share that came in while the app was running waits
+                    // for a chat to be picked (the web's `takeShared`).
+                    self?.takeShareIfAny()
+                }
             },
             center.addObserver(forName: NSApplication.didResignActiveNotification,
                                object: nil, queue: .main) { [weak self] _ in

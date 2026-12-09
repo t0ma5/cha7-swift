@@ -47,6 +47,20 @@ else
   exit 1
 fi
 
+# The share extension: another app can share a photo (or a file, or a
+# text) into cha7. It travels inside the app, in Contents/PlugIns, and the
+# system runs it when the share happens.
+EXT_BIN="$(swift build -c release --show-bin-path)/Cha7Share"
+if [ -x "$EXT_BIN" ]; then
+  EXT="$APP/Contents/PlugIns/cha7-share.appex"
+  rm -rf "$EXT"
+  mkdir -p "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
+  cp "$EXT_BIN" "$EXT/Contents/MacOS/cha7-share"
+  cp Resources/Share-Info.plist "$EXT/Contents/Info.plist"
+else
+  echo "warning: no Cha7Share binary: the app will not take shares" >&2
+fi
+
 # The icon: the web client's icon is the app's icon too (the same file, the
 # same picture). macOS wants an .icns for the Dock, and `Resources/cha7.icns`
 # is that file — made from the web client's 512px PNG with `sips` and
@@ -115,6 +129,19 @@ if command -v codesign >/dev/null 2>&1; then
       "$APP/Contents/Frameworks/WebRTC.framework" >/dev/null 2>&1 \
       || echo "warning: the WebRTC framework could not be signed" >&2
   fi
+  # The extension is signed before the app: the app's signature covers
+# it, and the system refuses a bundle whose extension is not signed.
+if [ -d "$APP/Contents/PlugIns/cha7-share.appex" ]; then
+  if [ -n "$SIGN_IDENTITY" ]; then
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none \
+      "$APP/Contents/PlugIns/cha7-share.appex" >/dev/null 2>&1 \
+      || echo "warning: the share extension could not be signed" >&2
+  else
+    codesign --force --sign - --timestamp=none \
+      "$APP/Contents/PlugIns/cha7-share.appex" >/dev/null 2>&1 \
+      || echo "warning: the share extension could not be signed" >&2
+  fi
+fi
   if [ -n "$SIGN_IDENTITY" ]; then
     if [ "$USE_GROUP" = "1" ]; then
       codesign --force --sign "$SIGN_IDENTITY" --timestamp=none \

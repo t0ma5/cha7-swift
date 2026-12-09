@@ -291,7 +291,7 @@ extension AppModel {
 
     /// The draft, saved (or taken away when it is empty: the web's
     /// `kvDel`).
-    private func saveDraft(_ text: String, for peer: String) async {
+    func saveDraft(_ text: String, for peer: String) async {
         guard let store else { return }
         if text.isEmpty {
             await store.del("draft:" + peer)

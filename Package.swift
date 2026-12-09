@@ -48,6 +48,10 @@ let package = Package(
                           // licence travels with it in Resources/).
                           resources: [.copy("Resources/InterVariable.ttf"),
                                      .copy("Resources/Inter-OFL.txt")]),
+        // The share extension: another app can share a photo (or a file,
+        // or a text) into cha7. The system runs it when the share happens, and
+        // it leaves what was shared in the folder the app reads.
+        .executableTarget(name: "Cha7Share", dependencies: ["Cha7Core"]),
         .testTarget(name: "Cha7CoreTests", dependencies: ["Cha7Core"]),
         // The app's own pieces that can be checked without a window: the
         // backup file, which is sealed with a key the automatic backup keeps.

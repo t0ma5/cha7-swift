@@ -770,6 +770,10 @@ final class AppModel: ObservableObject {
             // so the wipe is local only.
             Task { await forgetThisDevice(tellServer: false) }
         }
+        // Something shared into cha7 from another app waits for a chat to be
+        // picked (the web's `takeShared`). Nothing of it is sent before the
+        // person picks the chat and taps Send there.
+        takeShareIfAny()
     }
 
     /// The web's status word for a socket state (`chats.status`).
@@ -1249,9 +1253,18 @@ final class AppModel: ObservableObject {
         p2p.messages = []
         p2p.session = nil
         AppModel.p2pState.peer = nil
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat
+        // What another app shared into cha7 waits for a chat to be picked: the
+        // panel of the chats it can go to.
+        AppModel.shareState.shared = SharedIn(files: [SharedFile(name: "sunset.png",
+                                                                  mime: "image/png",
+                                                                  path: "/tmp/sunset.png")],
+                                              text: "A photo to send")
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okShare = Snapshot.window(to: dir + "/share.png")
+        AppModel.shareState.shared = nil
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

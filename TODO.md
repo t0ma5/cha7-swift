@@ -680,13 +680,16 @@ for), and the usage card grew a breakdown of today's rows
   - Privacidad: la estrella es de este equipo; el web tampoco la envia al
     servidor (la lista esta solo en la base local).
 
-- [ ] **Los adjuntos de una importacion.**
+- [x] **Los adjuntos de una importacion.**
   - Web: `lib/importer.ts`.
-  - Native: se importan los mensajes, pero los ficheros del zip no se
-    adjuntan (no hay camino para subirlos), y un mensaje importado no
-    lleva el campo `imported`, asi que editar o borrar uno mio llegaria
-    al servidor por un mensaje que el servidor nunca vio.
-  - Privacidad: los ficheros se subirian al buzon cifrado como cualquier
+  - Native: hecho. Las fotos y los audios que estan en el zip se guardan: el
+    archivo se escribe en la carpeta de medios de este equipo y la fila es
+    una de medios (`Importer.importedMedia` en `Cha7Core/Importer.swift`).
+    El video y el resto se quedan como una nota que dice lo que el export
+    dejo fuera, como el web. Un mensaje importado lleva el campo `imported`
+    (con el nombre de la fuente), asi que editar o borrar uno mio no
+    llega al servidor por un mensaje que el servidor nunca vio. Con tests.
+  - Privacidad: los ficheros se suben al buzon cifrado como cualquier
     adjunto; el servidor solo guarda el cifrado.
 
 - [x] **El video de las llamadas no se dibuja.**
@@ -700,12 +703,33 @@ for), and the usage card grew a breakdown of today's rows
   - Privacidad: el video va por el canal de la llamada, que WebRTC cifra
     punto a punto; en un Mac no sale nada de la pantalla.
 
-- [ ] **El destino de compartir.**
+- [x] **El destino de compartir.**
   - Web: `lib/sharein.ts` y el `share_target` del manifiesto: otra
     aplicacion puede mandar una foto a cha7.
-  - Native: en un Mac eso es una extension de compartir, no una pagina.
+  - Native: hecho. `Cha7Share` es la extension de compartir (un target
+    nuevo, con su `Info.plist` y su `NSExtension`): recibe los archivos, el
+    texto y el enlace, los deja en la carpeta que la app y la extension
+    comparten, y abre la app. `Cha7Core/Share.swift` es la parte pura (el
+    texto del mensaje y la nota del share, con sus reglas) y
+    `Cha7App/AppModel+Share.swift` con `Cha7App/ShareInView.swift` son la
+    parte de la app: lo que se compartio espera a que se elija un chat, y
+    ahi el texto es el mensaje y los archivos los que estan esperando, sin
+    que se envie nada hasta que se pulse Send (el web's `ShareTo`).
+  - Adaptacion: la carpeta compartida es la de la app cuando la firma no
+    lleva el permiso del grupo (`group.com.cha7.shared`), que necesita un
+    perfil de provisioning; con el perfil, es el grupo de los dos. Sin ese
+    perfil la extension no se puede probar aqui.
   - Privacidad: la extension le pasa el archivo a la app, que lo sube
     cifrado; el servidor nunca ve el archivo en claro.
+
+- [ ] **El panel de admin del web (los ajustes del servidor y los miembros).**
+  - Web: las pantallas de administracion del servidor (los ajustes y la
+    lista de miembros).
+  - Native: no estan. La app tiene la tarjeta de uso (que es de solo
+    lectura) y nada mas de lo de admin.
+  - Nota: la tarjeta de uso y el resto del trabajo de admin del web estan
+    hechos; lo que falta es la pantalla con la que se cambian los ajustes
+    del servidor y se ve quien es miembro de el.
 
 ## 4. Debts — not features
 

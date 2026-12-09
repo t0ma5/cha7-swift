@@ -108,6 +108,9 @@ struct Cha7App: App {
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     @State private var addingContact = false
+    /// The share that is waiting for a chat to be picked (the web's
+    /// `ShareTo`).
+    @ObservedObject private var share = AppModel.shareState
 
     var body: some View {
         GeometryReader { geo in
@@ -118,6 +121,16 @@ struct RootView: View {
                 ZStack {
                     split
                         .environment(\.cha7WindowWidth, geo.size.width)
+                    // What another app shared into cha7 waits here for a chat
+                    // to be picked (the web's `ShareTo`).
+                    if let shared = share.shared {
+                        ShareInView(shared: shared, onPick: { peer in
+                            share.shared = nil
+                            Task { await model.shareTo(peer, shared: shared) }
+                        }, onCancel: {
+                            share.shared = nil
+                        })
+                    }
                     // The cover of the app switcher: while cha7 is in the
                     // background, the system keeps no picture of its chats.
                     if SwitcherState.shared.covered {

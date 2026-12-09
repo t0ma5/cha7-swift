@@ -101,6 +101,9 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7App/NearFiles.swift` | The files over the channel of Nearby: the file is prepared, cut into 16 KB pieces and sent, and the other side puts it back together. |
 | `Sources/Cha7App/P2PChat.swift` | The P2P chat that goes through the server: the offer and the answer travel as sealed envelopes (the server only tells the two devices that the other one is there), the channel of the data opens straight between them, and the messages, the reactions, the quotes and the files go by it. Nothing is stored. The port of the web's `lib/p2p.svelte.ts`. |
 | `Sources/Cha7App/P2PChatView.swift` | The screen of a P2P chat: the page of the contact (start, join, decline, the privacy of the relay and the way to Nearby) and the chat itself, with the bubbles, the quotes, the reactions and the files (the web's `P2PInfo.svelte` and `P2PChat.svelte`). |
+| `Sources/Cha7App/AppModel+Share.swift` | What another app shared into cha7: it is taken out of the folder it waited in, and it goes to the chat that is picked (the text is the message, the files are the ones waiting to be sent). |
+| `Sources/Cha7App/ShareInView.swift` | "Send to…": what another app shared waits here for a chat to be picked (the web's `ShareTo.svelte`). |
+| `Sources/Cha7Share/ShareViewController.swift` | The share extension: it receives what another app shares (the files, the text, the link), leaves it where the app will find it and opens the app. |
 | `Sources/Cha7App/Solo.swift` | One sound at a time: the list of the players that are on screen, and the one that starts stops the others (the web's `lib/solo.ts`). |
 | `Sources/Cha7App/SVGPath.swift` | The reader of the language of the paths of SVG: the whole grammar (moveto, lineto, horizontal and vertical, curveto, the smooth ones, the quadratic ones, the arcs and closepath), the arcs turned into cubics the way the browser turns them, and the box the path draws in. Foundation only. |
 | `Sources/Cha7App/FA.swift` | The 86 icons of the web: the box of each one and its path, written by `scripts/fa-gen/gen.mjs` from the web's own `fa.ts` (Font Awesome Free — icons: CC BY 4.0, Fonticons, Inc., https://fontawesome.com/license/free). |
@@ -138,12 +141,14 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Nearwire.swift` | The codes of Nearby, the pure part: the compact description of a session, the bytes it travels in, the tag that says who made it for whom, and the alphabet it is written in (base45). The port of the web's `lib/nearwire.ts`, byte for byte: a code made in the app opens in the browser. |
 | `Sources/Cha7Core/P2PWire.swift` | The frames on the data channel of a P2P chat: a message, the arrival of one, a reaction and the end. The port of the web's `lib/p2pwire.ts`. |
 | `Sources/Cha7Core/P2PChat.swift` | The P2P chat, the pure part: where the chat stands, why the last one ended and the words of that line, and the quote of a message (the web's `lib/p2p.svelte.ts`). |
+| `Sources/Cha7Core/Share.swift` | What another app shares into cha7: the folder where it waits, the text of the message it makes and the note that says what came in (the web's `lib/sharein.ts`). |
 | `Sources/Cha7App/Nearwire.swift` | The app's half of Nearby: the codes as they are made and taken, and the chat over the channel. No server is asked for, not even a STUN one. |
 | `Sources/Cha7App/NearbyView.swift` | The screen of Nearby: the code on the screen, the camera that reads the other one's, and the chat that opens when the two find each other. |
 | `Sources/Cha7App/AppModel+Nearby.swift` | The key a nearby chat with a contact uses: the key the two accounts share. |
 | `Tests/Cha7CoreTests/NearwireTests.swift` | The codes of Nearby, against the vectors of the web's own format: the same description makes the same code and the same SDP there and here, and a code is read only by the contact it was made for. |
 | `Tests/Cha7AppTests/NearwireTests.swift` | Nearby, with two chats of this Mac: the codes go back and forth, the two find each other over the local network with no server at all, and a message arrives on the other side. |
 | `Tests/Cha7CoreTests/P2PChatTests.swift` | The P2P chat, the pure part: the quote of a message, the line that says how the last chat ended and the id of a message. |
+| `Tests/Cha7CoreTests/ShareTests.swift` | What another app shares: the text of the message it makes and the note that says what came in, with the rules of both. |
 | `Tests/Cha7AppTests/P2PChatFlowTests.swift` | The P2P chat that goes through the server, with two chats of this Mac: the offer goes, the other side joins, the two find each other, a message arrives, the tick comes back and the reaction travels. |
 | `Tests/Cha7CoreTests/GroupCallTests.swift` | The signalling of a group call: the payload, its rules and what the planner does with it (it is not a message). `
 | `Tests/Cha7CoreTests/ModelGapsTests.swift` | The model: the drafts, the selection, the pinned message, the deleted-for-you bar, the panic PIN and the rest of the gaps the web client closes. `
@@ -854,15 +859,9 @@ web file each gap points at):
   here; the list that shows them is not. The web has no such screen either
   (`starred(peer)` is not called by any of its own components), so there is
   nothing to copy: a list of starred messages would be a feature of more.
-- **The attachments of an import.** The messages of a WhatsApp or Telegram
-  export come in, with the mark that says where they came from. The photos
-  and the audio that are in the zip are kept: the file is written in the
-  folder of the media of this device and the bubble is a media one. The
-  video and the rest stay a note that says what the export left out (the
-  web's `importHistory`).
-- **The share target.** On the web another application can send a photo to
-  cha7 (`lib/sharein.ts` and the manifest's `share_target`). On a Mac that
-  is a share extension, not a page.
+- **The admin panel of the web.** The app has the usage card (read only)
+  and nothing else of the admin: the screen that changes the server's
+  settings, and the one that shows who is a member of it, are not here.
 
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are
