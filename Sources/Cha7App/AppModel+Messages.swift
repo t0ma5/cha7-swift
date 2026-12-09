@@ -49,6 +49,10 @@ final class ComposerDraft: ObservableObject {
     /// side once, and then deleted from both sides. It applies to one message
     /// only, and then switches itself off (the web's `onceOn`).
     @Published var onceArmed = false
+    /// The todo switch is armed: the NEXT message of the notes chat sends every
+    /// line typed as a task. It applies to one message only, and then switches
+    /// itself off (the web's `todoOn`).
+    @Published var todoArmed = false
 
     /// Answering and rewriting are never both: the web's `startReply` and
     /// `startEdit` each clear the other.
@@ -67,6 +71,7 @@ final class ComposerDraft: ObservableObject {
         reply = nil
         editing = nil
         onceArmed = false
+        todoArmed = false
     }
 }
 
@@ -257,7 +262,16 @@ extension AppModel {
     /// A view-once message is never edited: what was sent is what was shown,
     /// once.
     func canEdit(_ message: Message) -> Bool {
-        message.out && !message.deleted && message.once == nil
+        // An imported message is never edited: the server never saw it, and
+        // an edit would ask the server to change a message it does not know
+        // (the web's `canEdit`).
+        guard message.imported == nil else { return false }
+        // My notes: for ever. Nobody else has a copy, and my devices take the
+        // edit whenever it comes (the web's `canEdit`).
+        if isNotes(message.peer) {
+            return message.out && !message.deleted && message.once == nil
+        }
+        return message.out && !message.deleted && message.once == nil
             && DeviceClock.now() - message.ts <= Cha7Protocol.editWindowMs
             // A frozen chat: nothing can be changed in it (the web's
             // `frozen` — a blocked contact, or a group I am out of).
@@ -267,7 +281,13 @@ extension AppModel {
     /// Deleted for everyone: their app hides it, and if they already saw it or
     /// saved a copy, that cannot be undone. The web says so before it asks.
     func canDeleteForAll(_ message: Message) -> Bool {
-        message.out && !message.deleted
+        // My notes have no "everyone": a delete there goes to all my devices
+        // anyway (the web's `canDeleteForAll`, which says no in the notes).
+        if isNotes(message.peer) { return false }
+        // An imported message is only here: the server never saw it, so
+        // there is no one to ask (the web's `canDeleteForAll`).
+        guard message.imported == nil else { return false }
+        return message.out && !message.deleted
             && DeviceClock.now() - message.ts <= Cha7Protocol.deleteWindowMs
             // A frozen chat: nothing can be changed in it.
             && !isFrozen(message.peer)
@@ -629,7 +649,10 @@ extension AppModel {
     /// again and drop whatever the person had scrolled back to, and a reaction
     /// to a message that is already there should not move the window. Only a row
     /// that is genuinely new is worth a reload, and that is what appends.
-    private func put(_ row: Message) {
+    /// The row goes to the database and, when its chat is the one on screen,
+    /// onto the screen too. Not private: the notes chat writes its rows here
+    /// too (`AppModel+Notes.swift`).
+    func put(_ row: Message) {
         guard let store else { return }
         _ = try? store.save(row)
         guard openPeer == row.peer else { return }

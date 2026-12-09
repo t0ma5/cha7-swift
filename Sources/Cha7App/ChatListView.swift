@@ -38,6 +38,12 @@ struct ChatListView: View {
     @EnvironmentObject var model: AppModel
     /// The group whose panel is open.
     @ObservedObject private var panel = AppModel.groupPanelState
+    /// The "No backup yet" reminder at the top of the list (the web's
+    /// `backupDue` note, Home.svelte:821).
+    @ObservedObject private var note = AppModel.backupReminderState
+    /// The account's devices: the reminder needs to know whether this Mac is
+    /// the only one (the web's `oneDevice`).
+    @ObservedObject private var devices = AppModel.devicesState
 
     /// The chat a "Delete chat" is waiting to be confirmed. Deleting is the one
     /// action here that no menu item undoes — the history and the contact are
@@ -74,6 +80,7 @@ struct ChatListView: View {
     var body: some View {
         VStack(spacing: 0) {
             brand
+            backupReminder
             filter
             if tabsShown { tabPills }
             rows
@@ -115,6 +122,102 @@ struct ChatListView: View {
             GroupPanelView(gid: target.gid)
                 .environmentObject(model)
         }
+        // The reminder's rules are read once the app knows the account's
+        // devices: the list comes with the hello frame, and the reminder is
+        // only for an account that has this one device.
+        .task {
+            await model.ensureDeviceList()
+            await model.refreshBackupReminder()
+        }
+        .onChange(of: devices.loaded) { _, _ in
+            Task { await model.refreshBackupReminder() }
+        }
+    }
+
+    // ---------- the backup reminder ----------
+
+    /// The yellow bar above the list (the web's `.note warn` above the chat
+    /// list, Home.svelte:821-835).
+    ///
+    /// It is here when the account is only in this Mac and there is no backup
+    /// to get it back with: no passkey backup that works, and no backup file
+    /// for thirty days (the web's `backupDue`).
+    @ViewBuilder
+    private var backupReminder: some View {
+        if note.due {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(reminderText)
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.text)
+                HStack(spacing: 8) {
+                    // The web's own two buttons: the passkey first, then the
+                    // file (Home.svelte:831-832).
+                    if note.passkeyCanSave {
+                        Button(action: savePasskeyBackup) {
+                            Text("Save to passkey").cha7Button(.ghost)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button(action: openBackup) {
+                        Text("Backup file").cha7Button(.ghost)
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
+                    Button(action: putAwayReminder) {
+                        FaIcon("close", size: 13.6)
+                            .foregroundStyle(Cha7Palette.muted)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Dismiss for 30 days")
+                    .accessibilityLabel("Dismiss for 30 days")
+                }
+                if let error = note.errorText {
+                    Text(error)
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.danger)
+                }
+            }
+            .cha7Note(tone: .warn)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 6)
+        }
+    }
+
+    /// The bar's own words (the web's, Home.svelte:825-829): the Mac in place
+    /// of the browser.
+    private var reminderText: String {
+        guard let days = note.days else {
+            return "No backup yet. Lose this Mac, lose the account."
+        }
+        return "Last backup \(days) days ago. Contacts added since aren't in it."
+    }
+
+    /// The bar's "Backup file": the settings window, on the backup card (the
+    /// web's `show('me'); mePanel = 'backup'`).
+    private func openBackup() {
+        note.showBackup = true
+        AppModel.settingsState.shown = true
+    }
+
+    /// The bar's "Save to passkey": the passkey is made and the account's data
+    /// goes up (the web's `pkFromNote`).
+    private func savePasskeyBackup() {
+        Task {
+            do {
+                _ = try await model.savePasskeyBackup()
+                note.errorText = nil
+            } catch {
+                note.errorText = (error as? PasskeyFailure)?.message
+                    ?? "The passkey backup could not be saved."
+            }
+            await model.refreshBackupReminder()
+        }
+    }
+
+    /// The bar is put away for thirty days (the web's `hideBackupNote`).
+    private func putAwayReminder() {
+        note.putAway()
+        Task { await model.refreshBackupReminder() }
     }
 
     // ---------- the brand ----------
@@ -491,9 +594,16 @@ struct ChatListView: View {
         // what was said: a request reads "Message request", a chat "New
         // message" (the model's own wording).
         if model.hidePreviews { return model.previewText(for: chat) }
-        if chat.status == .request { return chat.lastText }
+        if chat.status == .request { return shown(chat.lastText) }
         if chat.lastText.isEmpty { return "No messages yet" }
-        return chat.lastOut ? "You: \(chat.lastText)" : chat.lastText
+        return chat.lastOut ? "You: \(shown(chat.lastText))" : shown(chat.lastText)
+    }
+
+    /// The last message's line with its links drawn short, as in a bubble
+    /// (the web's `lastShown`). The stored line is cut at 120 characters,
+    /// and a link that runs to its end may then be half an address.
+    private func shown(_ line: String) -> String {
+        TextLinks.shortLinks(line, cut: line.utf16.count >= 120)
     }
 
     /// The menu of one chat, built once for both places it appears.

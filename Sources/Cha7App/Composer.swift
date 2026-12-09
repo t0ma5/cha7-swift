@@ -196,6 +196,12 @@ struct ComposerView: View {
                         if canOnce {
                             onceButton
                         }
+                        // My notes: where other chats have "View once", the
+                        // "Todo list" switch: on send, every line typed becomes
+                        // a task (the web's `todoOn`).
+                        if canTodo {
+                            todoButton
+                        }
                     }
                     field
                     sendButton
@@ -1001,10 +1007,36 @@ struct ComposerView: View {
     }
 
     /// Whether the view-once toggle may be shown at all (the web's `canOnce`):
-    /// the chat is not frozen and my account is not gone. There is no Saved
-    /// Messages chat in this port yet, so that third rule cannot bite.
+    /// the chat is not frozen and my account is not gone. The notes chat has no
+    /// view once (the web's rule: a view-once message is for someone else).
     private var canOnce: Bool {
-        !model.isFrozen(peer) && !AppModel.settingsState.forgotten
+        !model.isFrozen(peer) && !AppModel.settingsState.forgotten && !model.isNotes(peer)
+    }
+
+    /// Whether the todo switch may be shown: only in the chat with myself (the
+    /// web's `todoOn`, which is a switch of the notes chat alone).
+    private var canTodo: Bool {
+        model.isNotes(peer) && !model.isFrozen(peer) && !AppModel.settingsState.forgotten
+    }
+
+    /// The todo switch: a box with a check, and the switch's own state.
+    private var todoButton: some View {
+        Button {
+            model.draft.todoArmed.toggle()
+        } label: {
+            ZStack(alignment: .bottomTrailing) {
+                FaIcon("box-done", size: 18)
+                    .foregroundStyle(model.draft.todoArmed ? Cha7Palette.accentInk : Cha7Palette.muted)
+                    .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+                    .background(Circle().fill(model.draft.todoArmed ? Cha7Palette.accent : .clear))
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
+        .contentShape(Circle())
+        .help(model.draft.todoArmed
+              ? "Todo list: every line typed becomes a task"
+              : "Todo list is on for the next message")
     }
 
     // ---------- the keys ----------

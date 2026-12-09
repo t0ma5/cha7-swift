@@ -110,8 +110,19 @@ struct CallScreen: View {
                     }
                 }
                 Spacer()
-                FaIcon("phone", size: 34)
-                    .foregroundStyle(Cha7Palette.accent)
+                // The video, when there is one: their camera big and mine
+                // small in the corner (the web's `CallScreen.svelte`).
+                if let peer = model.calls.conn,
+                   peer.remoteVideoTrack != nil || peer.localVideoTrack != nil {
+                    CallVideoStage(remote: peer.remoteVideoTrack,
+                                   local: peer.localVideoTrack,
+                                   peerScreen: model.calls.peerScreen)
+                        .frame(maxWidth: 420, maxHeight: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                } else {
+                    FaIcon("phone", size: 34)
+                        .foregroundStyle(Cha7Palette.accent)
+                }
                 Text(model.contactName(call.peer))
                     .font(Cha7Type.title)
                     .foregroundStyle(Cha7Palette.text)
@@ -193,6 +204,22 @@ struct CallScreen: View {
             .buttonStyle(.bordered)
             .disabled(!model.calls.canVideo)
             .help("Turn the camera on or off")
+            // The screen (the web's button, which is only on a computer:
+            // this is one).
+            Button {
+                Task { await model.calls.toggleScreen() }
+            } label: {
+                Label {
+                    Text(model.calls.sharing ? "Stop sharing" : "Share screen")
+                } icon: {
+                    FaIcon("screen", size: 13.6)
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(!model.calls.canVideo)
+            .help(model.calls.sharing
+                  ? "Stop sharing this Mac's screen"
+                  : "Share this Mac's screen with the other side")
             Button {
                 model.calls.end()
             } label: {

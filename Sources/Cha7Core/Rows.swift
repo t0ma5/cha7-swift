@@ -323,6 +323,11 @@ public struct Message: Sendable, Equatable {
     /// `loc`). The row has no text either.
     public var loc: Payload.LocInfo?
 
+    /// An imported message: where it came from ("whatsapp" or "telegram").
+    /// The bubble says so next to its time (the web's `imported`), and an
+    /// imported message has no time of its own edit.
+    public var imported: String?
+
     /// A group chat, my message: how far it got with each member it went to
     /// (the web's `mem`, `db.ts:218`). The row's `status` is the summary of
     /// it (`Groups.groupStatus`).
@@ -350,7 +355,7 @@ public struct Message: Sendable, Equatable {
                 card: Payload.CardInfo? = nil, loc: Payload.LocInfo? = nil,
                 mem: [String: MemberState]? = nil, reacts: [String: String]? = nil,
                 sys: Groups.SysLine? = nil, mentions: [String]? = nil,
-                rc: ReceiptTimes? = nil) {
+                rc: ReceiptTimes? = nil, imported: String? = nil) {
         self.peer = peer; self.id = id; self.out = out; self.sender = sender; self.ts = ts
         self.sts = sts; self.rcv = rcv; self.status = status; self.type = type; self.kind = kind
         self.text = text; self.media = media; self.reply = reply; self.once = once; self.edited = edited
@@ -359,7 +364,7 @@ public struct Message: Sendable, Equatable {
         self.ttl = ttl; self.exp = exp
         self.card = card; self.loc = loc
         self.mem = mem; self.reacts = reacts; self.sys = sys; self.mentions = mentions
-        self.rc = rc
+        self.rc = rc; self.imported = imported
     }
 
     /// Is this a line a chat window draws? Rows the app keeps for other reasons

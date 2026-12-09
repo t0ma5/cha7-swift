@@ -293,6 +293,30 @@ final class TextLinksTests: XCTestCase {
         XCTAssertEqual(TextLinks.shownLink("read this", href: "https://youtu.be/dQw4w9WgXcQ"), "YouTube · video")
     }
 
+    // MARK: - Links drawn short in one plain line
+
+    /// A link in a plain line is drawn as in a bubble (the web's `shortLinks`).
+    func testShortLinks() {
+        XCTAssertEqual(TextLinks.shortLinks("see https://www.example.com/a now"), "see example.com/a now")
+        XCTAssertEqual(TextLinks.shortLinks("https://www.youtube.com/watch?v=abc123 !"), "YouTube · video !")
+        XCTAssertEqual(TextLinks.shortLinks("just words. more words"), "just words. more words")
+        XCTAssertEqual(TextLinks.shortLinks(""), "")
+    }
+
+    /// A line that may have been cut: the link that runs to its end gets no
+    /// label, only the short form.
+    func testShortLinksOfACutLine() {
+        XCTAssertEqual(TextLinks.shortLinks("x https://youtu.be/abc", cut: true), "x youtu.be/abc")
+        XCTAssertEqual(TextLinks.shortLinks("x https://youtu.be/abc"), "x YouTube · video")
+        XCTAssertEqual(TextLinks.shortLinks("https://9gag.com/gag/a…"), "9gag.com/gag/a…")
+    }
+
+    /// A long link is cut in the middle.
+    func testShortLinksCutsALongLink() {
+        let shown = TextLinks.shortLinks("https://example.com/very/long/path/to/some/article-name-here-ok")
+        XCTAssertLessThanOrEqual(shown.utf16.count, TextLinks.linkMax)
+    }
+
     // MARK: - The helper
 
     /// One label, compared with what it has to be.

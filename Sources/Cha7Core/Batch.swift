@@ -1357,6 +1357,11 @@ public func messagePreview(_ m: Message) -> String {
     case .file:
         return m.media?.fname.map { "File: \($0)" } ?? "File"
     case .text:
+        // A checklist: how far it is, and what it is ("✓ 3/5 · Packing list").
+        if let todo = taskSummary(m.text) {
+            let tail = todo.first.isEmpty ? "" : " · \(todo.first)"
+            return "\(BOX_DONE) \(todo.done)/\(todo.total)\(tail)"
+        }
         return plainText(m.text)
     case nil:
         return ""

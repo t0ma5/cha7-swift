@@ -374,7 +374,9 @@ final class Stage2StoreTests: XCTestCase {
                                // members' reactions and who it mentions.
                                "mem", "sys", "reacts", "mentions",
                                // When the receipts of a message of mine came.
-                               "rc"])
+                               "rc",
+                               // Where an imported message came from.
+                               "imported"])
         XCTAssertEqual(Store.contactColumns.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) },
                        ["pub", "name", "alias", "status", "added", "last_ts", "last_text", "last_out",
                         "unread", "pinned", "muted", "verified", "archived",

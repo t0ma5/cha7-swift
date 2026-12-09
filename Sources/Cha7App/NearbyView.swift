@@ -39,6 +39,8 @@ struct NearbyView: View {
     @State private var copied = false
     /// What is being written.
     @State private var draft = ""
+    /// Whether a file is being read and prepared.
+    @State private var preparing = false
 
     @MainActor
     init(peer: String, peerName: String, key: Data, myPub: String, onClose: @escaping () -> Void = {}) {
@@ -347,6 +349,17 @@ struct NearbyView: View {
                     .foregroundStyle(Cha7Palette.muted)
             }
             HStack(spacing: 8) {
+                Button {
+                    pick()
+                } label: {
+                    FaIcon("attach", size: 14.7)
+                        .foregroundStyle(Cha7Palette.muted)
+                        .frame(width: 26, height: Cha7Metrics.controlHeight)
+                }
+                .buttonStyle(.plain)
+                .help("Photo, video, audio or file (up to 25 MB)")
+                .accessibilityLabel("Attach a photo, a video, an audio or a file")
+                .disabled(preparing || chat.state != .open)
                 TextField("Message", text: $draft)
                     .cha7Field()
                     .onChange(of: draft) { _, _ in
@@ -366,6 +379,11 @@ struct NearbyView: View {
                 .buttonStyle(.plain)
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            if preparing {
+                Text("Preparing the file…")
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+            }
         }
     }
 
@@ -374,14 +392,18 @@ struct NearbyView: View {
         HStack {
             if message.mine { Spacer(minLength: 0) }
             VStack(alignment: message.mine ? .trailing : .leading, spacing: 2) {
-                Text(message.text)
-                    .font(Cha7Type.bubble)
-                    .foregroundStyle(Cha7Palette.text)
-                    .padding(.horizontal, Cha7Metrics.bubblePaddingH)
-                    .padding(.vertical, Cha7Metrics.bubblePaddingV)
-                    .background(message.mine ? Cha7Palette.bubbleOut : Cha7Palette.bubbleIn)
-                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
-                    .fixedSize(horizontal: false, vertical: true)
+                if let file = message.file {
+                    fileBubble(file, mine: message.mine)
+                } else {
+                    Text(message.text)
+                        .font(Cha7Type.bubble)
+                        .foregroundStyle(Cha7Palette.text)
+                        .padding(.horizontal, Cha7Metrics.bubblePaddingH)
+                        .padding(.vertical, Cha7Metrics.bubblePaddingV)
+                        .background(message.mine ? Cha7Palette.bubbleOut : Cha7Palette.bubbleIn)
+                        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let reaction = message.reaction {
                     // Old school: the reaction is drawn as its text emoticon.
                     Text(TextEmoji.emoticon(forEmoji: reaction) ?? reaction)
@@ -389,6 +411,119 @@ struct NearbyView: View {
                 }
             }
             if !message.mine { Spacer(minLength: 0) }
+        }
+    }
+
+    /// The file of a message, as the web draws it (the file bubbles of
+    /// P2PChat.svelte): a picture for a photo, the first frame for a video,
+    /// the player for an audio, and a row with the name for anything else.
+    @ViewBuilder
+    private func fileBubble(_ file: NearFile, mine: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if file.gone {
+                fileRow(icon: "file", name: file.name, meta: "no longer kept", mine: mine)
+            } else if let bytes = file.bytes {
+                switch file.kind {
+                case .image:
+                    if let image = NSImage(data: bytes) {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 220, maxHeight: 220)
+                            .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                            .accessibilityLabel("Photo")
+                    } else {
+                        fileRow(icon: "image", name: file.name, meta: nearSizeText(file.size), mine: mine)
+                    }
+                case .video:
+                    videoBubble(file)
+                case .audio:
+                    VoicePlayerView(bytes: bytes, dur: Double(file.dur ?? 0), wave: file.wave)
+                    if file.wave == nil {
+                        Text("\(file.name) · \(nearSizeText(file.size))")
+                            .font(Cha7Type.note)
+                            .foregroundStyle(Cha7Palette.muted)
+                    }
+                case .file:
+                    fileRow(icon: "file", name: file.name, meta: nearSizeText(file.size), mine: mine)
+                }
+            } else {
+                fileRow(icon: nearIcon(file.kind), name: file.name, meta: nearSizeText(file.size), mine: mine)
+            }
+            if file.failed {
+                Label {
+                    Text(mine ? "Not sent" : "Not received")
+                } icon: {
+                    FaIcon("warn", size: 12.8)
+                }
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.yellow)
+            } else if file.done < file.size {
+                // The web's own line: the bar, and how much has gone.
+                VStack(alignment: .leading, spacing: 2) {
+                    ProgressView(value: Double(file.done), total: Double(max(1, file.size)))
+                        .progressViewStyle(.linear)
+                    Text("\(mine ? "Sending" : "Receiving") \(file.done * 100 / max(1, file.size))%")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+            }
+        }
+    }
+
+    /// A video: its first frame, and what is known of it (the web draws the
+    /// video itself, with its own controls).
+    @ViewBuilder
+    private func videoBubble(_ file: NearFile) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let poster = file.poster, let image = NSImage(data: poster) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 220, maxHeight: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+                    .accessibilityLabel("Video")
+            } else {
+                Rectangle()
+                    .fill(Cha7Palette.panel2)
+                    .frame(width: 220, height: 140)
+                    .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+            }
+            Text(["Video", file.dur.map { nearDurText($0) }, nearSizeText(file.size)]
+                .compactMap { $0 }
+                .joined(separator: " · "))
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
+        }
+    }
+
+    /// The row of a file: its icon, its name and what is known of it.
+    private func fileRow(icon: String, name: String, meta: String, mine: Bool) -> some View {
+        HStack(spacing: 6) {
+            FaIcon(icon, size: 13.6)
+                .foregroundStyle(Cha7Palette.muted)
+            Text(name)
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text(meta)
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
+        }
+        .padding(.horizontal, Cha7Metrics.bubblePaddingH)
+        .padding(.vertical, Cha7Metrics.bubblePaddingV)
+        .background(mine ? Cha7Palette.bubbleOut : Cha7Palette.bubbleIn)
+        .clipShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
+    }
+
+    /// The icon of a kind of file (the web's own).
+    private func nearIcon(_ kind: MediaKind) -> String {
+        switch kind {
+        case .image: return "image"
+        case .audio: return "music"
+        case .video: return "video"
+        case .file: return "file"
         }
     }
 
@@ -482,6 +617,24 @@ struct NearbyView: View {
         let text = draft
         guard chat.send(text) else { return }
         draft = ""
+    }
+
+    /// A file is picked: it goes to the chat, which shows it at once and
+    /// sends it in the background (the web's attach button).
+    private func pick() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Send"
+        panel.begin { response in
+            guard response == .OK, let url = panel.urls.first else { return }
+            preparing = true
+            Task {
+                await chat.sendFile(url)
+                preparing = false
+            }
+        }
     }
 }
 

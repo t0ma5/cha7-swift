@@ -34,6 +34,10 @@ struct AvatarEdit: Identifiable {
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var account = AppModel.settingsState
+    /// The "No backup yet" reminder: it asks for the backup card to be shown.
+    @ObservedObject private var reminder = AppModel.backupReminderState
+    /// The card the window is scrolled to (the reminder's "Backup file").
+    @State private var scrolledTo: String?
 
     /// What is typed in the two editable rows, until it is saved. Drafts stay
     /// here and not in the model: a half-typed address is not the server.
@@ -147,7 +151,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 group("Account") { accountSection }
-                group("Backup") { BackupSection() }
+                group("Backup") { backupSection }
                 group("Notifications") { notificationsSection }
                 group("Privacy") { privacySection }
                 group("Text size") { textSizeSection }
@@ -163,6 +167,8 @@ struct SettingsView: View {
             }
             .padding(16)
         }
+        // The card the reminder asked for (the web's `mePanel = 'backup'`).
+        .scrollPosition(id: $scrolledTo, anchor: .top)
         .background(Cha7Palette.bg)
         // The sheet is the size of its content, up to a window that fits the
         // screen: the cards scroll when there is more than that.
@@ -184,6 +190,36 @@ struct SettingsView: View {
                            },
                            onCancel: { editingAvatar = nil })
         }
+        // The reminder's "Backup file": the backup card is shown, not just
+        // the window (the web's `mePanel = 'backup'`).
+        .onAppear { showBackupCard() }
+        .onChange(of: reminder.showBackup) { _, _ in showBackupCard() }
+    }
+
+    // ---------- the backup group ----------
+
+    /// The web's own paragraph above the backup cards (Home.svelte:979-982)
+    /// and the cards themselves.
+    ///
+    /// The paragraph is the web's: the account is only on this device, and a
+    /// backup is the only way back — and the best backup is both ways, a
+    /// passkey and a file.
+    private var backupSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Your account exists only on this device. If cha7 data is cleared or the Mac is lost, a backup is the only way back. Save one, ideally both: a passkey in your Keychain, and a file. Nobody can recover it.")
+                .font(Cha7Type.small)
+                .lineSpacing(3)
+                .foregroundStyle(Cha7Palette.muted)
+            BackupSection()
+        }
+        .id("backup")
+    }
+
+    /// Shows the backup card: the reminder's "Backup file" button asks for it.
+    private func showBackupCard() {
+        guard reminder.showBackup else { return }
+        reminder.showBackup = false
+        scrolledTo = "backup"
     }
 
     // ---------- the cards ----------
@@ -263,6 +299,9 @@ struct SettingsView: View {
             // The profile photo: a small square that everybody who knows me
             // sees. The web has it in the same place.
             avatarRow
+            // The photo's own note (the web's, Home.svelte:1026).
+            notes("Shared only with your contacts, end-to-end encrypted, like a message; the server never sees it.",
+                  nil)
             notes("The name is what other people see, on their screen. It is kept to \(Names.maxNameChars) characters with no line breaks and it travels inside every message, so a name the protocol cannot say is refused here rather than in someone's chat.",
                   nameNote)
         }
@@ -365,7 +404,10 @@ struct SettingsView: View {
                 Cha7Switch(isOn: $model.notifyPreview)
                     .disabled(!model.notifyEnabled)
             }
-            notes("Works while cha7 is open (also minimized). When the app is fully closed, nothing arrives until you open it. Text preview is off by default because notifications show on the lock screen.",
+            // The web's own note (Home.svelte:1094-1097), and it is the
+            // shorter one: what the lock screen has to do with it is the
+            // system's business, not this setting's.
+            notes("Works while cha7 is open (also minimized). When the app is fully closed, nothing arrives until you open it. Text preview is off by default.",
                   notifyNote)
         }
     }
@@ -1042,6 +1084,9 @@ private struct Cha7LifecycleModifier: ViewModifier {
                     Task {
                         await model.runAutoBackup()
                         await model.refreshPasskeyBackup()
+                        // The automatic backup may have just written a
+                        // backup: the reminder reads that row.
+                        await model.refreshBackupReminder()
                     }
                 }
                 // Auto-lock: the web's onHidden/onShown, after the flag that

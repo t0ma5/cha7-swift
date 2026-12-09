@@ -246,6 +246,10 @@ struct MediaView: View {
             revealed = true
         } else if !media.have {
             load()
+        } else if let image = fileImage(media) {
+            // The photo is here: it opens on the screen, big, with the time
+            // and the ticks of its message under it (the web's `viewer`).
+            model.openPhoto(message, image)
         }
     }
 

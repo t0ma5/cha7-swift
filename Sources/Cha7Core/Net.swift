@@ -388,9 +388,11 @@ extension Net {
         public var own: UsageOwn
         /// What the inboxes hold, asked from each (nil: none answered).
         public var store: UsageStore?
+        /// Today's rows written, by who and by hour (nil: the server sent no breakdown).
+        public var rows: UsageRows?
 
         public init(setup: Bool, at: Int64, lines: [UsageLine], parts: UsageParts, turn: UsageTurn,
-                    own: UsageOwn, store: UsageStore? = nil) {
+                    own: UsageOwn, store: UsageStore? = nil, rows: UsageRows? = nil) {
             self.setup = setup
             self.at = at
             self.lines = lines
@@ -398,6 +400,7 @@ extension Net {
             self.turn = turn
             self.own = own
             self.store = store
+            self.rows = rows
         }
 
         /// The whole answer; a missing/garbled field is a null, never a crash.
@@ -452,7 +455,8 @@ extension Net {
             let own = UsageOwn(members: ownInt("members"),
                                registryReads: ownInt("registryReads"),
                                registryReadLimit: ownInt("registryReadLimit"),
-                               inboxReadLimit: ownInt("inboxReadLimit"))
+                               inboxReadLimit: ownInt("inboxReadLimit"),
+                               deviceForgetDays: ownInt("deviceForgetDays"))
             let store: UsageStore? = {
                 guard case .object(let kv)? = get("store") else { return nil }
                 func n(_ name: String) -> Int { int(kv.first(where: { $0.0 == name })?.1) ?? 0 }
@@ -462,7 +466,8 @@ extension Net {
                                   oldest: oldest, idle: n("idle"),
                                   asked: n("asked"), answered: n("answered"))
             }()
-            return TodayUsage(setup: setup, at: at, lines: lines, parts: parts, turn: turn, own: own, store: store)
+            let rows: UsageRows? = get("rows").flatMap { UsageRows.parse($0) }
+            return TodayUsage(setup: setup, at: at, lines: lines, parts: parts, turn: turn, own: own, store: store, rows: rows)
         }
     }
 

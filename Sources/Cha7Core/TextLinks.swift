@@ -242,6 +242,35 @@ public enum TextLinks {
         siteLabel(href) ?? cutLink(shortLink(text))
     }
 
+    /// `shortLinks`: one plain line (a reply quote, the chat list) with its
+    /// links drawn as in a bubble (`shownLink`).
+    ///
+    /// `cut`: the line may have been cut short; a link that runs to its end
+    /// may then be half an address, so it gets no site label, only the short
+    /// form. Only what is drawn: the stored line stays whole.
+    public static func shortLinks(_ line: String, cut: Bool = false) -> String {
+        guard line.contains(".") else { return line }
+        let parts = MessageText.parts(of: line)
+        var out = ""
+        for (i, part) in parts.enumerated() {
+            guard let href = part.href else {
+                out += part.text
+                continue
+            }
+            // A link in the middle of the line is drawn as in a bubble.
+            if i < parts.count - 1 || (!cut && !part.text.hasSuffix("…")) {
+                out += shownLink(part.text, href: href)
+            } else {
+                // A link that runs to the end of a line that may have been
+                // cut: no label, only the short form, and the ellipsis.
+                let dots = part.text.hasSuffix("…") ? "…" : ""
+                let body = dots.isEmpty ? part.text : String(part.text.dropLast())
+                out += cutLink(shortLink(body)) + dots
+            }
+        }
+        return out
+    }
+
     // MARK: - The names a path may bring into a label
 
     /// `/^[A-Za-z0-9._-]{1,30}$/`: the name a label may show.

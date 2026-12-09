@@ -564,6 +564,8 @@ extension AppModel {
         }
         await store.set("identity", newRow)
         await loadAccountFacts()
+        // The backup is in: the reminder has nothing to say.
+        await refreshBackupReminder()
         return "Backup saved to \(url.path) — \(contacts.count) contacts, \(messages.count) messages, no files."
     }
 
@@ -660,6 +662,9 @@ extension AppModel {
         AppModel.settingsState.backedUpAtMs = backedUpAt
         await restart()
         await loadAccountFacts()
+        // The account is back and the file was a backup: the reminder reads
+        // that row too.
+        await refreshBackupReminder()
         return "Restored \(restored.contacts.count) contacts, \(restored.messages.count) messages. Files are not in the backup — chats show them as \"not on this device\"."
     }
 
@@ -725,5 +730,109 @@ extension AppModel {
         panel.allowsMultipleSelection = false
         panel.prompt = "Open"
         return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+// MARK: - The "No backup yet" reminder
+
+/// The reminder the web puts above the chat list (Home.svelte:821-835) and
+/// the rules that decide whether it is due (the web's `backupDue`,
+/// Home.svelte:242).
+///
+/// One device, no passkey backup that works and no backup file for thirty
+/// days: then the account is only in this Mac, and the app says so. Put
+/// away, it stays away for thirty days (the web's `backupNoteHidden`).
+@MainActor
+final class BackupReminderState: ObservableObject {
+    static let shared = BackupReminderState()
+
+    /// Whether the reminder is due right now.
+    @Published var due = false
+    /// How many days ago the last backup was (nil: there was none).
+    @Published var days: Int? = nil
+    /// Whether a passkey backup can be saved from here (the web's `pkCan`:
+    /// the browser can keep a passkey; here the Keychain can carry one to
+    /// the other Macs).
+    @Published var passkeyCanSave = false
+    /// Until when the reminder stays away (0: it was never put away).
+    @Published var hiddenUntilMs: Double = 0
+    /// What the last try said, when it failed.
+    @Published var errorText: String? = nil
+    /// The settings window is asked to show the backup card (the web's
+    /// `mePanel = 'backup'`).
+    @Published var showBackup = false
+
+    /// Where "put away until" is kept (the web's `backupNoteHidden`).
+    static let key = "cha7-backup-note-hidden"
+    /// How long the reminder stays away (the web's `BACKUP_EVERY_MS`).
+    static let everyMs = 30 * 24 * 3600_000.0
+
+    private init() {
+        // 0 when it was never put away: the same as the web's own default.
+        hiddenUntilMs = UserDefaults.standard.double(forKey: Self.key)
+    }
+
+    /// The reminder is put away for thirty days (the web's `hideBackupNote`).
+    func putAway() {
+        hiddenUntilMs = Date().millisSinceEpoch + Self.everyMs
+        UserDefaults.standard.set(hiddenUntilMs, forKey: Self.key)
+    }
+}
+
+// MARK: - The reminder's rules
+
+@MainActor
+extension AppModel {
+    /// The reminder's state (the web's `backupDue` and its two texts).
+    static var backupReminderState: BackupReminderState { BackupReminderState.shared }
+
+    /// The account's device list, if the app does not have it yet.
+    ///
+    /// The list comes with the hello frame — the first frame of every
+    /// connection — so it is here only after a connection. The app asks for
+    /// it once the socket is there: the driver is replaced when there was no
+    /// list yet, which is what the devices screen does (the web reads the
+    /// same list off its own hello).
+    func ensureDeviceList() async {
+        for _ in 0..<100 {
+            if driver != nil { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        await watchDevices()
+        guard cha7Devices.snapshot().devices.isEmpty else { return }
+        await driver?.replace(now: true)
+    }
+
+    /// Whether this account has only this device (the web's `oneDevice`).
+    private var oneDeviceOnly: Bool {
+        let state = AppModel.devicesState
+        guard state.loaded, !state.devices.isEmpty else { return false }
+        return !state.devices.contains { $0.id != state.thisDeviceId }
+    }
+
+    /// The reminder's rules (the web's `backupDue`, Home.svelte:242).
+    ///
+    /// The last backup comes from the identity row (the web's
+    /// `me.backedUpAt`), not from the settings' copy of it: the automatic
+    /// backup writes that row without telling the settings, and a backup
+    /// that is not counted is a reminder that is wrong.
+    func refreshBackupReminder() async {
+        let state = AppModel.backupReminderState
+        let now = Date().millisSinceEpoch
+        let row = await store?.get("identity")
+        let backedUpAt = row?["backedUpAt"]?.numberValue
+        state.days = backedUpAt.map { Int((now - $0) / 86_400_000) }
+        // A passkey backup that works is the way back: no reminder (the
+        // web's `passkeyOk`). A passkey that stays on this Mac is no backup,
+        // so the Keychain has to be able to carry it (the web's `pkCan`).
+        let ok = PasskeyState.ok(await passkeyState())
+        state.passkeyCanSave = PasskeyStore.backupLine(for: AppModel.passkeyVault()).isEmpty
+        // No backup at all is a backup that is due; one that is old enough is
+        // due too (the web's `everyMs`).
+        let stale = backedUpAt.map { now - $0 > BackupReminderState.everyMs } ?? true
+        state.due = oneDeviceOnly
+            && !ok
+            && now >= state.hiddenUntilMs
+            && stale
     }
 }

@@ -51,14 +51,18 @@ public struct NearMessage: Sendable, Identifiable, Equatable {
     public var reaction: String?
     /// Whether the other side said it arrived.
     public var delivered: Bool
+    /// The file of the message, when it carries one (the web's P2pMessage.file).
+    public var file: NearFile?
 
-    public init(id: String, text: String, mine: Bool, at: Date, reaction: String? = nil, delivered: Bool = false) {
+    public init(id: String, text: String, mine: Bool, at: Date, reaction: String? = nil,
+                delivered: Bool = false, file: NearFile? = nil) {
         self.id = id
         self.text = text
         self.mine = mine
         self.at = at
         self.reaction = reaction
         self.delivered = delivered
+        self.file = file
     }
 }
 
@@ -136,6 +140,12 @@ public final class NearChat: ObservableObject {
     private var theirOffer: Data?
     /// The wait for the code to be scanned (the web five minutes).
     private var waitTask: Task<Void, Never>?
+    /// The channel of the data, with what a file transfer needs of it.
+    private var channel: NearChannel?
+    /// The file that is coming in, and the message it is in.
+    private var incoming: (asm: P2pFileAssembler, id: String)?
+    /// The files going out: one at a time per side.
+    private var sending: Task<Void, Never>?
 
     /// - Parameters:
     ///   - peer: the contact public key (base64url).
@@ -245,6 +255,7 @@ public final class NearChat: ObservableObject {
         waitTask = nil
         pc?.close()
         pc = nil
+        channel = nil
         myOffer = nil
         theirOffer = nil
         code = nil
@@ -294,6 +305,182 @@ public final class NearChat: ObservableObject {
         peer.send(frame)
     }
 
+    // MARK: The files
+
+    /// Sends a file: it shows at once and goes out after the files already on
+    /// their way (the web's sendFile).
+    ///
+    /// - Parameter url: the file that was picked.
+    public func sendFile(_ url: URL) async {
+        guard let peer = pc, peer.isChannelOpen else {
+            error = "Not connected."
+            return
+        }
+        let prepared: NearPreparedFile
+        do {
+            prepared = try await nearPrepareFile(at: url)
+        } catch let e as NearFileError {
+            error = e.message
+            return
+        } catch {
+            self.error = NearFileError.unreadable.message
+            return
+        }
+        let id = Base64URL.encode(cha7RandomBytes(16))
+        let head = P2pFileHead(id: id, kind: prepared.kind, mime: prepared.mime,
+                               size: prepared.bytes.count, name: prepared.name,
+                               w: prepared.w, h: prepared.h, dur: prepared.dur)
+        guard let frame = p2pEncodeFrame(.file(head)) else {
+            error = "That file can't be sent."
+            return
+        }
+        // The memory of the files that are here has to fit before this one.
+        makeRoom(head.size)
+        let file = NearFile(kind: head.kind, mime: head.mime, size: head.size, name: head.name,
+                            w: head.w, h: head.h, dur: head.dur, done: 0, bytes: prepared.bytes)
+        messages.append(NearMessage(id: id, text: "", mine: true, at: Date(), file: file))
+        if head.kind == .video { setThePoster(id, prepared.bytes) }
+        // One file at a time per side: the next one waits for this one.
+        let before = sending
+        sending = Task { [weak self] in
+            await before?.value
+            await self?.pump(frame: frame, bytes: prepared.bytes, id: id)
+        }
+    }
+
+    /// The header, then the bytes in 16 KB frames, never more than about 1 MB
+    /// waiting in the channel (the web's pump).
+    private func pump(frame: String, bytes: Data, id: String) async {
+        guard let channel, channel.isOpen else {
+            failFile(id)
+            return
+        }
+        channel.send(text: frame)
+        var at = 0
+        while at < bytes.count {
+            // Too much is waiting: the channel is given a moment to send it.
+            while channel.isOpen && channel.buffered > nearSendHighBytes {
+                await waitForDrain(channel)
+            }
+            guard channel.isOpen else {
+                failFile(id)
+                return
+            }
+            let end = min(at + p2pChunkBytes, bytes.count)
+            guard channel.send(binary: bytes[at..<end]) else {
+                failFile(id)
+                return
+            }
+            at = end
+            setFileDone(id, at)
+        }
+    }
+
+    /// Waits until the channel has sent most of what was waiting (the web's
+    /// `drained`: the low mark, or a second, whichever comes first).
+    private func waitForDrain(_ channel: NearChannel) async {
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline {
+            if channel.buffered <= nearSendLowBytes { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// A file starts coming in. One that was still coming is broken off: its
+    /// bytes can not be told apart any more (the web's onFileHead).
+    private func onFileHead(_ head: P2pFileHead) {
+        failIncoming()
+        makeRoom(head.size)
+        guard let asm = P2pFileAssembler(head: head) else { return }
+        let file = NearFile(kind: head.kind, mime: head.mime, size: head.size, name: head.name,
+                            w: head.w, h: head.h, dur: head.dur, wave: head.wave, done: 0, bytes: nil)
+        messages.append(NearMessage(id: head.id, text: "", mine: false, at: Date(), file: file))
+        incoming = (asm, head.id)
+    }
+
+    /// The bytes of the file that is coming in (the web's onBytes).
+    private func onBytes(_ data: Data) {
+        guard let incoming else { return }
+        switch incoming.asm.add(data) {
+        case .bad:
+            failIncoming()
+        case .more:
+            setFileDone(incoming.id, incoming.asm.got)
+        case .done:
+            self.incoming = nil
+            setFileBytes(incoming.id, incoming.asm.data)
+            if incoming.asm.head.kind == .video { setThePoster(incoming.id, incoming.asm.data) }
+            // The other side is told the whole file arrived.
+            if let ack = p2pEncodeFrame(.ack(id: incoming.id)) { pc?.send(ack) }
+        }
+    }
+
+    /// The file that was coming is dropped (the web's failIncoming).
+    private func failIncoming() {
+        if let incoming { failFile(incoming.id) }
+        incoming = nil
+    }
+
+    /// Before another `size` bytes are held: the oldest files go until all
+    /// fit under the limit (the web's makeRoom).
+    private func makeRoom(_ size: Int) {
+        var total = size
+        for message in messages {
+            if let file = message.file, !file.gone, !file.failed { total += file.size }
+        }
+        for at in messages.indices {
+            if total <= nearMaxHeldBytes { return }
+            guard var file = messages[at].file else { continue }
+            // A file that is still on its way is not let go.
+            if file.done < file.size { continue }
+            total -= file.size
+            file.bytes = nil
+            file.gone = true
+            messages[at].file = file
+        }
+    }
+
+    /// How much of the file has gone (mine) or come (theirs).
+    private func setFileDone(_ id: String, _ done: Int) {
+        guard let at = messages.firstIndex(where: { $0.id == id }),
+              var file = messages[at].file
+        else { return }
+        file.done = done
+        messages[at].file = file
+    }
+
+    /// The whole file is here.
+    private func setFileBytes(_ id: String, _ bytes: Data) {
+        guard let at = messages.firstIndex(where: { $0.id == id }),
+              var file = messages[at].file
+        else { return }
+        file.bytes = bytes
+        file.done = file.size
+        messages[at].file = file
+    }
+
+    /// The transfer broke off.
+    private func failFile(_ id: String) {
+        guard let at = messages.firstIndex(where: { $0.id == id }),
+              var file = messages[at].file
+        else { return }
+        file.failed = true
+        messages[at].file = file
+    }
+
+    /// The first frame of a video, so the screen can draw it.
+    private func setThePoster(_ id: String, _ bytes: Data) {
+        Task { [weak self] in
+            let poster = await nearVideoPoster(bytes)
+            guard let poster,
+                  let at = self?.messages.firstIndex(where: { $0.id == id }),
+                  var file = self?.messages[at].file
+            else { return }
+            file.poster = poster
+            self?.messages[at].file = file
+        }
+    }
+
     /// The chat ends.
     public func close() {
         if let peer = pc, peer.isChannelOpen, let frame = p2pEncodeFrame(.end) {
@@ -301,8 +488,20 @@ public final class NearChat: ObservableObject {
         }
         waitTask?.cancel()
         waitTask = nil
+        sending?.cancel()
+        sending = nil
+        incoming = nil
+        // The files go with the chat: they were never on the disk, and they
+        // are not kept in the memory either (the web's clearMessages).
+        for at in messages.indices {
+            guard var file = messages[at].file else { continue }
+            file.bytes = nil
+            file.gone = true
+            messages[at].file = file
+        }
         pc?.close()
         pc = nil
+        channel = nil
         state = .closed
     }
 
@@ -320,20 +519,35 @@ public final class NearChat: ObservableObject {
         peer.onState = { [weak self] state in
             Task { @MainActor in self?.onState(state) }
         }
+        channel = NearChannel(peer: peer)
         return peer
     }
 
     /// What came over the channel.
+    ///
+    /// The frames are text and the bytes of a file are not: a frame is read
+    /// first, and what is left is the bytes of the file that is coming in.
+    /// (The web tells the two apart with the binary flag of the channel; the
+    /// app's channel hands over only the bytes.)
     private func receive(_ data: Data) {
-        guard let text = String(data: data, encoding: .utf8),
-              let frame = p2pParseFrame(text)
-        else { return }
+        if let text = String(data: data, encoding: .utf8), text.first == "{",
+           let frame = p2pParseFrame(text) {
+            handle(frame)
+            return
+        }
+        onBytes(data)
+    }
+
+    /// One frame that arrived.
+    private func handle(_ frame: P2pFrame) {
         switch frame {
         case .message(let id, let body, let ts, _):
             let at = Date(timeIntervalSince1970: Double(ts) / 1000)
             messages.append(NearMessage(id: id, text: body, mine: false, at: at))
             // The other side is told it arrived.
             if let ack = p2pEncodeFrame(.ack(id: id)) { pc?.send(ack) }
+        case .file(let head):
+            onFileHead(head)
         case .ack(let id):
             markDelivered(id)
         case .react(let id, let e):

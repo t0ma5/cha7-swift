@@ -65,14 +65,68 @@ public struct UsageOwn: Equatable, Sendable {
     public var registryReadLimit: Int
     /// SQL rows each inbox may read a day (a server setting).
     public var inboxReadLimit: Int
+    /// Days after which a device that never connected again is forgotten (a server setting).
+    public var deviceForgetDays: Int
 
-    public init(members: Int, registryReads: Int, registryReadLimit: Int, inboxReadLimit: Int) {
+    // The days default to 0 (the server always sends them; the default keeps
+    // the call sites that do not know about them compiling).
+    public init(members: Int, registryReads: Int, registryReadLimit: Int, inboxReadLimit: Int,
+                deviceForgetDays: Int = 0) {
         self.members = members
         self.registryReads = registryReads
         self.registryReadLimit = registryReadLimit
         self.inboxReadLimit = inboxReadLimit
+        self.deviceForgetDays = deviceForgetDays
     }
 }
+
+/// One inbox's rows: the member's account key and what that inbox wrote.
+public struct UsageRowsInbox: Equatable, Sendable {
+    public var pub: String
+    public var written: Int
+
+    public init(pub: String, written: Int) {
+        self.pub = pub
+        self.written = written
+    }
+}
+
+/// One hour's rows: the start of the hour (epoch ms, UTC) and what was written.
+public struct UsageRowsHour: Equatable, Sendable {
+    public var at: Int64
+    public var written: Int
+
+    public init(at: Int64, written: Int) {
+        self.at = at
+        self.written = written
+    }
+}
+
+/// Who wrote today's rows: the registry, the inboxes (and the busiest of
+/// them, by account key), and Durable Objects that are neither (an inbox of a
+/// removed member, or another project's). `hours`: rows written per UTC hour
+/// of today, start of the hour in ms, in order; hours without rows left out.
+public struct UsageRows: Equatable, Sendable {
+    public var registry: Int
+    public var inboxes: Int
+    public var other: Int
+    /// The busiest inboxes, busiest first (at most MAX_USAGE_INBOXES).
+    public var busiest: [UsageRowsInbox]
+    /// The rows written per hour, in order.
+    public var hours: [UsageRowsHour]
+
+    public init(registry: Int, inboxes: Int, other: Int,
+                busiest: [UsageRowsInbox] = [], hours: [UsageRowsHour] = []) {
+        self.registry = registry
+        self.inboxes = inboxes
+        self.other = other
+        self.busiest = busiest
+        self.hours = hours
+    }
+}
+
+/// The busiest inboxes listed under rows written.
+public let MAX_USAGE_INBOXES = 3
 
 /// One Pages project's Functions today, by the name Cloudflare runs them
 /// under ("pages-worker--<id>-production").
@@ -189,6 +243,49 @@ public struct UsageTurn: Equatable, Sendable {
     }
 }
 
+/// The breakdown of today's rows the server sends: the registry's rows, the
+/// inboxes' rows, the rows of Durable Objects that are neither, the busiest
+/// inboxes and the rows per hour.
+///
+/// A missing or garbled field is nil, never a crash: the card then draws
+/// nothing of the breakdown, as the web does when the server sends no rows.
+public extension UsageRows {
+    static func parse(_ json: JSONValue) -> UsageRows? {
+        guard let kv = asObject(json) else { return nil }
+        guard let registry = count(lookup(kv, "registry")),
+              let inboxes = count(lookup(kv, "inboxes")),
+              let other = count(lookup(kv, "other")),
+              case .array(let busy)? = lookup(kv, "busiest"),
+              case .array(let hourList)? = lookup(kv, "hours") else { return nil }
+        var busiest: [UsageRowsInbox] = []
+        for row in busy {
+            guard let rowKV = asObject(row),
+                  case .string(let pub)? = lookup(rowKV, "pub"),
+                  let written = count(lookup(rowKV, "written")) else { return nil }
+            busiest.append(UsageRowsInbox(pub: pub, written: written))
+        }
+        var hours: [UsageRowsHour] = []
+        for row in hourList {
+            guard let rowKV = asObject(row),
+                  let at = lookup(rowKV, "at")?.intValue,
+                  let written = count(lookup(rowKV, "written")) else { return nil }
+            hours.append(UsageRowsHour(at: at, written: written))
+        }
+        // Busiest first; the web's sort is stable, so a tie keeps the order they came in.
+        var listed: [(i: Int, s: UsageRowsInbox)] = []
+        for (i, inbox) in busiest.enumerated() {
+            listed.append((i: i, s: inbox))
+        }
+        listed.sort { a, b in
+            if a.s.written != b.s.written { return a.s.written > b.s.written }
+            return a.i < b.i
+        }
+        return UsageRows(registry: registry, inboxes: inboxes, other: other,
+                         busiest: listed.map { $0.s }.prefix(MAX_USAGE_INBOXES).map { $0 },
+                         hours: hours.sorted { $0.at < $1.at })
+    }
+}
+
 /// A Cloudflare account id: 32 hex characters.
 public let ACCOUNT_ID_RE = "^[0-9a-f]{32}$"
 
@@ -197,7 +294,7 @@ public func isAccountId(_ s: String) -> Bool {
 }
 
 public enum UsageQuery: String, CaseIterable, Sendable, Equatable {
-    case workers, pages, pagesScripts, doRequests, rows, sqlStorage, kvStorage, turn
+    case workers, pages, pagesScripts, doRequests, rows, rowsBy, sqlStorage, kvStorage, turn
 }
 
 public enum UsageError: Error, Equatable {
@@ -233,6 +330,8 @@ public func usageQueries(accountTag: String, now: Int64) throws -> [UsageQuery: 
         .pagesScripts: q("pagesFunctionsInvocationsAdaptiveGroups", since, "sum { requests } dimensions { scriptName }"),
         .doRequests: q("durableObjectsInvocationsAdaptiveGroups", "date_geq: \"\(day)\"", "sum { requests }"),
         .rows: q("durableObjectsPeriodicGroups", "date_geq: \"\(day)\"", "sum { rowsRead rowsWritten }"),
+        // Rows written by Durable Object and hour, a query of its own: should Cloudflare not know a field, only the breakdown is missing.
+        .rowsBy: q("durableObjectsPeriodicGroups", "date_geq: \"\(day)\"", "sum { rowsWritten } dimensions { objectId datetimeHour }"),
         .sqlStorage: q("durableObjectsSqlStorageGroups", "date_geq: \"\(yesterday)\"", "max { storedBytes }"),
         .kvStorage: q("durableObjectsStorageGroups", "date_geq: \"\(yesterday)\"", "max { storedBytes }"),
         .turn: try turnMonthQuery(accountTag: accountTag, now: now),

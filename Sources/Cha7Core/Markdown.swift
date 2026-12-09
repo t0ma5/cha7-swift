@@ -1170,7 +1170,10 @@ private func plainSpans(_ spans: [Span]) -> String {
     return out
 }
 
-private func plainBlocks(_ blocks: [Block], _ out: inout [String]) {
+/// The blocks as plain lines (the same text plainText gives, for a tree that
+/// is already parsed). Public so the checklist rules of the notes chat can
+/// use it, like the web's plainBlocks does.
+public func plainBlocks(_ blocks: [Block], _ out: inout [String]) {
     for b in blocks {
         switch b {
         case .p(let spans), .h(_, let spans):

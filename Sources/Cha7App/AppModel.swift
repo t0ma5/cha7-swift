@@ -119,6 +119,11 @@ final class AppModel: ObservableObject {
     /// The message whose menu is open (the `…` button's own panel). nil when
     /// no menu is open.
     @Published var menuFor: String?
+
+    /// The photo that is open on the screen (the web's `viewer`). The chat
+    /// draws it over itself, and the time and the ticks of the message it
+    /// belongs to go under the picture (the web's `ImageViewer`).
+    @Published var photoViewer: PhotoViewerState?
     /// Whether a pop-up says what the message says (the web's
     /// `notify.preview`). Off by default: the text would sit on the lock
     /// screen in plain sight.
@@ -129,10 +134,10 @@ final class AppModel: ObservableObject {
         }
     }
     /// Whether read receipts go out — and theirs are shown (the web's
-    /// `readReceipts`). On by default, like the web's; off, the other side
+    /// `readReceipts`). OFF by default, like the web's; off, the other side
     /// sees "delivered" and never "read", and this side sees no "read"
     /// either.
-    @Published var readReceipts: Bool = true {
+    @Published var readReceipts: Bool = false {
         didSet {
             guard readReceipts != oldValue, !loadingSettings else { return }
             Task { await saveSetting("readReceipts", .bool(readReceipts)) }
@@ -336,6 +341,9 @@ final class AppModel: ObservableObject {
         // `requests` (chats.svelte.ts:430).
         let list = (try? store.chatList()) ?? []
         chats = list.filter { $0.group?.invite == nil }
+        // The order the app shows: pinned first, my notes first among the
+        // pinned, then by what arrived last (the web's `sorted`).
+        chats.sort { chatListOrder($0, $1, myPub) }
         var waiting = (try? store.requestList()) ?? []
         waiting += list.filter { $0.group?.invite != nil }
         waiting.sort { ($0.group?.invite?.at ?? $0.lastTs) > ($1.group?.invite?.at ?? $1.lastTs) }
@@ -554,6 +562,10 @@ final class AppModel: ObservableObject {
             self.identity = identity
             myPub = identity.publicKeyB64
             myName = name
+            // The chat with myself exists as soon as the account does (the
+            // web's `ensureNotes`): it is pinned, so it is the first among the
+            // pinned chats.
+            ensureNotes()
             try await continueAfterIdentity(store, identity: identity, name: name)
         } catch {
             errorText = "Could not open the app's database: \(error)"
@@ -847,10 +859,14 @@ final class AppModel: ObservableObject {
     /// message that could not go out says so.
     func send(_ text: String) async {
         guard let peer = openPeer, let store else { return }
+        // A todo list (my notes): every line typed becomes a task, and the
+        // switch is off again after this message (the web's `todoText`).
+        let typed = draft.todoArmed ? todoDraft(text) : text
+        draft.todoArmed = false
         // The links lose their trackers and their AMP wrappers before the
         // text is sealed (the web client's `send` does `cleanLinks` first), so
         // the text that travels is the same one the web client sends.
-        let body = LinkClean.cleanLinks(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        let body = LinkClean.cleanLinks(typed.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !body.isEmpty else { return }
         // View once: the toggle is for the NEXT message only, and then it is
         // off again.
@@ -877,6 +893,18 @@ final class AppModel: ObservableObject {
                           ttl: ttl > 0 ? ttl : nil, exp: exp)
         _ = try? store.save(row)
         loadMessages()
+        // My notes: the note never goes to the server. It is done at once, and
+        // my other devices get the sync copy (the web's `enqueue` in the
+        // notes: the row is stored with the status "sent" and nothing is
+        // queued for anybody).
+        if isNotes(peer) {
+            row.status = .sent
+            _ = try? store.save(row)
+            loadMessages()
+            await syncOutgoing(row: row, text: body, al: nil)
+            refreshLast(peer)
+            return
+        }
         // A message of mine in a group goes out once per member: the same
         // envelope, sealed for each one.
         if let group = groupInfo(of: peer) {

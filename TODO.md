@@ -326,72 +326,84 @@ was redrawn (5a06913), the account can now be saved in a passkey
 for), and the usage card grew a breakdown of today's rows
 (ba6e956, 74da58d, bdb9cdc, d9a591b). What that adds:
 
-- [ ] **La tarjeta de uso (admin): el reparto de las filas escritas.**
+- [x] **La tarjeta de uso (admin): el reparto de las filas escritas.**
   - Web: `web/src/components/Usage.svelte` (las barras por hora, las tres
     bandejas mas ocupadas con su nombre, la hora mas ocupada, la nota de
     "other") y `shared/src/usage.ts` (`UsageRows`, `parseRowsBy`,
     `MAX_USAGE_INBOXES`).
-  - Native: no. `Cha7Core/Usage.swift` sabe leer `rowsRead`/`rowsWritten`
-    como totales, pero no hay `rows` en la respuesta (el reparto
-    registro/buzones/otros), ni `busiest`, ni las barras por hora. La
-    consulta `rowsBy` la hace el registro, no el cliente: al nativo solo le
-    toca leer la respuesta nueva.
+  - Native: hecho. `Cha7Core/Usage.swift` tiene `UsageRows` (el reparto
+    registro/buzones/otros, las tres bandejas mas ocupadas y las barras por
+    hora), `MAX_USAGE_INBOXES` y `UsageQuery.rowsBy` (la consulta del
+    web). `Net.TodayUsage.rows` lo lee de la respuesta del servidor, y
+    `UsageView.swift` lo dibuja con las palabras del web ("Registry N ·
+    inboxes N · other N", "Busiest hour 09–10 (your time)", la nota de
+    "other"). Con tests.
 
-- [ ] **La nota de lo que espera: los dias de olvido reales.**
+- [x] **La nota de lo que espera: los dias de olvido reales.**
   - Web: `web/src/components/Usage.svelte` ("until the server forgets it
     after N days", con `usage.own.deviceForgetDays`) y
     `shared/src/usage.ts` (`UsageOwn.deviceForgetDays`).
-  - Native: la nota sigue con el texto viejo ("until its owner forgets it
-    in Settings > Devices or Server settings > Devices (below) does") y
-    `Cha7Core/Usage.swift` (`UsageOwn`) no lee `deviceForgetDays`.
+  - Native: hecho. `UsageOwn.deviceForgetDays` se lee de la respuesta y la
+    nota dice "...or the server forgets it after N days (Server settings,
+    below)", con N de verdad.
 
-- [ ] **Los textos de Ajustes (d9a591b).**
+- [x] **Los textos de Ajustes (d9a591b).**
   - Web: `web/src/components/Home.svelte` (la tarjeta de respaldo abre con
     por que importa un respaldo: "Save one, ideally both: a passkey in your
     password manager, and a file"; la foto de perfil y las notificaciones
     con su nota mas corta) y `web/src/components/Backup.svelte` (la tarjeta
     del archivo se titula "File backup", con la linea de la passphrase
     arriba y sin el boton "Later").
-  - Native: el texto de la tarjeta de respaldo es el viejo (habla solo del
-    archivo) y la del archivo no se titula "File backup".
+  - Native: hecho. La tarjeta de respaldo abre con por que importa un
+    respaldo ("Save one, ideally both: a passkey in your password manager,
+    and a file"), la del archivo se titula "File backup" con la linea de la
+    passphrase arriba y sin "Later", y las notas de la foto y de las
+    notificaciones son mas cortas. El boton "Later" se quita.
 
-- [ ] **El chat de Notes (lo que era "Saved Messages").**
+- [x] **El chat de Notes (lo que era "Saved Messages").**
   - Web: `web/src/lib/chats.svelte.ts` (`NOTES_NAME`, `isNotes`, `ensureNotes`) y
     `web/src/components/ChatView.svelte` (las reglas de editar y de borrar).
-  - Native: no hay nada: ni el chat consigo mismo, ni su nombre, ni que
-    vaya primero entre los fijados, ni que se pueda editar para siempre,
-    ni que el borrado viaje a los otros dispositivos.
+  - Native: hecho. `Cha7Core/Notes.swift` (el nombre, el cambio del nombre
+    viejo, el orden: primero entre los fijados) y `AppModel+Notes.swift` (el
+    chat consigo mismo, que se crea al arrancar; se edita para siempre; el
+    borrado va a los otros dispositivos; las casillas de las listas se
+    tocan). El menu del mensaje dice "Copy" y un solo "Delete" en las
+    notas, y la barra de lo borrado dice "Deleted".
 
-- [ ] **Las listas de tareas (el interruptor "Todo list").**
+- [x] **Las listas de tareas (el interruptor "Todo list").**
   - Web: `web/src/lib/markdown.ts` (`todoText`, `toggleTask`, `taskSummary`), `web/src/components/ChatView.svelte` (el
     interruptor y el "Todo list: one item per line") y
     `web/src/components/FormattedText.svelte` (las casillas que se tocan).
-  - Native: el texto ya se entiende (`Cha7Core/Markdown.swift` sabe leer
-    `- [ ]`), pero las casillas no se pueden tocar, el compositor no tiene
-    el interruptor, y la lista de chats no lleva el "✓ 3/5 · ...".
+  - Native: hecho. `Cha7Core/Checklist.swift` es el port de `todoText`,
+    `toggleTask` y `taskSummary` (con tests); el compositor tiene el
+    interruptor "Todo list" (solo en las notas) y el mensaje sale con cada
+    linea como una tarea; las casillas se tocan (el mensaje mio de las
+    notas se reescribe, y el cambio va a mis otros dispositivos); y la
+    lista de chats lleva el "✓ 3/5 · ..." (`Cha7Core/Batch.swift`).
 
-- [ ] **El chat dibujado de otra manera (5a06913, 9d03312 y ad3ac04).**
+- [x] **El chat dibujado de otra manera (5a06913, 9d03312 y ad3ac04).**
   - Web: `web/src/components/ChatView.svelte` (la burbuja y el menu),
     `web/src/components/MsgMenu.svelte` (el menu de dos columnas), `web/src/components/Reacts.svelte` (las
     reacciones) y `web/src/lib/chats.svelte.ts` (los recibos).
-  - Native: hay que rehacerlo. Lo que ya esta bien: la regla de la
-    corrida (la hora y los ticks solo en la ultima burbuja de una tanda) y
-    el contador de "esperando para enviar" (solo el del chat abierto).
-  - Lo que falta:
-    - La hora y los ticks **dentro** de la burbuja, y un lapiz para lo
-      editado (el nativo los tiene fuera de la burbuja).
-    - Las fotos y los videos **sin burbuja ni hora** (solo el reloj mientras
-      se mandan, un "!" rojo si fallan, y la hora en el visor de fotos: el
-      nativo no tiene visor a pantalla completa).
-    - El menu de dos columnas, ajustado a lo que mide, con "42 min" en
-      Edit (el nativo es una columna de ancho fijo).
-    - Las reacciones abajo a la izquierda en los dos lados.
-    - "Copy" en vez de "Copy text", y fuera la nota de "Su app lo
-      oculta" y los tiempos de su mensaje.
-    - Los recibos de lectura **apagados de fabrica** (ahora estan
-      encendidos).
-    - Los enlaces cortos en las citas y en la lista de chats
-      (`shortLinks`).
+  - Native: hecho. La hora y los ticks van **dentro** de la burbuja, con un
+    lapiz para lo editado (el tiempo de la edicion, al puntero), y un "!"
+    rojo cuando el mensaje no fue. Las fotos y los videos que van solos
+    se dibujan **sin burbuja ni hora**, con el reloj mientras se mandan y
+    el "!" si fallan; y la hora y los ticks de un foto salen en el visor
+    (`PhotoViewer.swift`, que es el `ImageViewer` del web). El menu es de
+    **dos columnas**, del ancho de sus entradas, con "42 min" en Edit;
+    "Copy" en vez de "Copy text"; sin la nota de "Su app lo oculta" ni los
+    tiempos de su mensaje. Las reacciones van abajo a la **izquierda** en
+    los dos lados. Los recibos de lectura estan **apagados de fabrica**. Y
+    los enlaces cortos (`TextLinks.shortLinks`, con tests) salen en las
+    citas y en la lista de chats.
+  - Lo que es adaptacion de plataforma y no cambio:
+    - La hora y los ticks son una linea propia al final de la burbuja, no
+      el final de la ultima linea del texto: el texto lo dibuja el motor
+      del nucleo (el mismo `MessageBlocks` de siempre) y no admite que se
+      le meta un=inline una pieza al final.
+    - El menu del album sigue siendo el menu del sistema (no un panel de
+      dos columnas), como lo era antes.
 - [x] **El respaldo de la cuenta en una passkey.**
   - Web: `web/src/lib/passkey.ts` (el flujo), `web/src/lib/passkeycrypto.ts` (la
     criptografia), `web/src/lib/webauthn.ts` (las partes de PRF),
@@ -458,10 +470,14 @@ for), and the usage card grew a breakdown of today's rows
     restaurar: la cuenta, la cadena de claves, los contactos y los grupos;
     los mensajes y las fotos no vienen, como en el web).
 
-- [ ] **El aviso "No backup yet"** (`web/src/components/Home.svelte`: la
+- [x] **El aviso "No backup yet"** (`web/src/components/Home.svelte`: la
     barra amarilla que ofrece guardar un respaldo y desaparece al
     confirmarlo).
-  - Native: no. Solo hay una fila con la fecha del ultimo respaldo.
+  - Native: hecho. La barra amarilla esta encima de la lista de chats:
+    "No backup yet. Lose this Mac, lose the account." (el web dice
+    "Lose this browser"), el boton "Save to passkey", el boton "Backup
+    file" y la cruz, que la esconde por treinta dias. Solo sale cuando la
+    cuenta esta solo en este Mac (`AppModel+Backup.swift`).
 
 - [x] **Group chats.** — DONE.
   - Web: `lib/groups.ts`, `components/NewGroup.svelte`, the group half of
@@ -569,25 +585,32 @@ for), and the usage card grew a breakdown of today's rows
   - Privacidad: el servidor solo avisa; los mensajes y los archivos no
     pasan por el.
 
-- [ ] **Los archivos por el canal P2P (y por el de Nearby).**
+- [x] **Los archivos por el canal P2P (y por el de Nearby).**
   - Web: `lib/p2pwire.ts` (el fotograma `file`, los trozos binarios de
     16 KB y el conjunto del archivo), hasta 25 MB.
-  - Native: no. `P2PWire.swift` lleva los fotogramas de texto, el recibido, la
-    reaccion y el fin, pero no el fotograma `file` ni los trozos: el cable de los
-    archivos falta entero. Las reglas de nombre y de tipo ya estan
-    (`Names.cleanFileName` y los mimes del protocolo), asi que lo que falta es el
-    fotograma, el troceado, el conjunto del archivo, y la decision de
-    donde se guarda y cuanto vive.
+  - Native: hecho. `Cha7Core/P2PWire.swift` tiene el fotograma `file`, el
+    troceado de 16 KB y el conjunto del archivo (`P2PFileAdd`), con los
+    limites del web (25 MB). `Cha7App/NearFiles.swift` lo lleva por el
+    canal de datos: el archivo se prepara, se trocea y se manda, y al otro
+    lado se vuelve a armar. Los archivos se guardan en la carpeta de medios
+    de este equipo y no pasan por el servidor. Con tests.
   - Privacidad: los trozos van por el canal de datos de la llamada, que
     WebRTC cifra; el archivo se arma en este equipo y no pasa por el
     servidor.
 
-- [ ] **Compartir la pantalla en una llamada.**
+- [x] **Compartir la pantalla en una llamada.**
   - Web: `components/CallScreen.svelte` (el boton, solo en computadora) y
     `lib/callvideo.ts` (los limites de lo que se puede compartir).
-  - Native: los limites estan (`CallVideo.swift`: `screenCapDirect` y
-    `screenCapRelayed`) y el fotograma tambien (`.cam(on:screen:)`), pero
-    no hay boton ni captura de la pantalla.
+  - Native: hecho. `Cha7App/ScreenShare.swift` captura la pantalla del
+    sistema (ScreenCaptureKit) y la mete en la pista de video de la
+    llamada, en el lugar de la camara (`RTC.swift`: `startScreenShare` y
+    `stopScreenShare`); el boton "Share screen" esta en la pantalla de la
+    llamada, y el otro lado ve la pantalla marcada con "Screen" (el
+    fotograma `.cam(on:screen:)`). Los limites son los del web (1080p a 15
+    pictures por segundo, 720p a 5 por un relay).
+  - Lo que no se ha podido comprobar aqui: el permiso de "grabacion de
+    pantalla" de macOS, que el sistema pide la primera vez y que este
+    entorno no puede dar.
   - Privacidad: la pantalla va solo al otro lado de la llamada, por el
     mismo canal de video; el boton se apaga al terminar.
 
@@ -648,12 +671,14 @@ for), and the usage card grew a breakdown of today's rows
   - Privacidad: los ficheros se subirian al buzon cifrado como cualquier
     adjunto; el servidor solo guarda el cifrado.
 
-- [ ] **El video de las llamadas no se dibuja.**
+- [x] **El video de las llamadas no se dibuja.**
   - Web: `components/CallScreen.svelte` (su camara grande, la mia
     pequena en una esquina, y el boton de compartir la pantalla).
-  - Native: la camara se enciende y se manda, y la app sabe si el otro la
-    tiene encendida (`peerCam`), pero no hay ninguna vista de video:
-    ni la de ellos ni la mia. En el codigo no hay ni una vista de WebRTC.
+  - Native: hecho. `Cha7App/CallVideoViews.swift` dibuja la pista de video
+    con el renderer del framework (`RTCMTLNSVideoView`): la de ellos grande
+    y la mia en una esquina, como el web. `RTC.swift` expone las dos
+    pistas (`localVideoTrack` y `remoteVideoTrack`) y la pantalla de la
+    llamada las dibuja (`CallView.swift`).
   - Privacidad: el video va por el canal de la llamada, que WebRTC cifra
     punto a punto; en un Mac no sale nada de la pantalla.
 

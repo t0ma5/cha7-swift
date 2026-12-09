@@ -159,6 +159,16 @@ struct ChatView: View {
                     .padding()
             }
         }
+        // The photo that is open: it goes over the chat, as in the web (the
+        // web's `ImageViewer`).
+        .overlay {
+            if let viewer = model.photoViewer {
+                PhotoViewer(state: viewer) {
+                    model.closePhoto()
+                }
+                    .environmentObject(model)
+            }
+        }
         // The gallery of the chat (the web's "Media" button).
         .sheet(isPresented: $galleryOpen) {
             ChatGalleryView(peer: peer, onShow: { id in
@@ -523,7 +533,10 @@ struct ChatView: View {
         HStack(spacing: 8) {
             FaIcon("trash", size: 12.8)
                 .foregroundStyle(Cha7Palette.muted)
-            Text(ids.count == 1 ? "Deleted for you" : "\(ids.count) messages deleted")
+            // My notes: the message was only ever on my devices, so there is
+            // nobody else to say it was deleted for (the web's `undo`).
+            Text(ids.count == 1 ? (model.isNotes(peer) ? "Deleted" : "Deleted for you")
+                 : "\(ids.count) messages deleted")
                 .font(Cha7Type.small)
                 .foregroundStyle(Cha7Palette.text)
             Spacer(minLength: 0)

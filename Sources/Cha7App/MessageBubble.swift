@@ -163,17 +163,17 @@ struct MessageBubble: View {
         return min(logWidth * 0.85, 620)
     }
 
-    /// The bubble, its reactions and its time line, stacked and pulled to the
-    /// side the row belongs to.
+    /// The bubble, its reactions and what may be under it, stacked and pulled
+    /// to the side the row belongs to.
+    ///
+    /// The time and the ticks are INSIDE the bubble now (the web's `meta`),
+    /// so under the bubble there is only what needs a line of its own: not
+    /// sent, who it did not reach, and whose copy still waits.
     private var column: some View {
         VStack(alignment: message.out ? .trailing : .leading, spacing: 2) {
             bubble
             reactionPill
-            // The time line belongs to the LAST bubble of a run (the web's
-            // `endsRun`); a status that has to be seen at once keeps it.
-            if showsFooter {
-                footer
-            }
+            underNotes
         }
         // The hint of the swipe, drawn where the bubble was: the bubble goes
         // over it (the web's `.swipe-hint`, which is before the bubble in
@@ -183,10 +183,10 @@ struct MessageBubble: View {
         }
     }
 
-    /// Whether the time line is drawn under this bubble: on the last bubble of
-    /// a run, or when a status has to be visible at all times (the web's
-    /// `needsMeta`: mine still sending, or failed).
-    private var showsFooter: Bool {
+    /// Whether the time and the ticks are drawn inside this bubble: on the
+    /// last bubble of a run, or when a status has to be visible at all times
+    /// (the web's `needsMeta`: mine still sending, or failed).
+    private var showsMeta: Bool {
         if isLastOfRun { return true }
         guard message.out else { return false }
         return message.status == .sending || message.status == .failed
@@ -247,6 +247,13 @@ struct MessageBubble: View {
                     }
                 }
                 content
+                // The time and the ticks, inside the bubble (the web's
+                // `meta`). The web puts them at the end of the last line of
+                // the text; here they are a line of their own, at the
+                // bubble's trailing edge.
+                if showsMeta, !bareMedia {
+                    metaRow
+                }
             }
             .padding(.horizontal, bareBubble ? 2 : Cha7Metrics.bubblePaddingH)
             .padding(.vertical, bareBubble ? 4 : Cha7Metrics.bubblePaddingV)
@@ -506,6 +513,15 @@ struct MessageBubble: View {
             BubbleMedia(message: shown, palette: palette, folder: mediaFolder,
                         load: { Task { await model.fetchMedia(shown) } },
                         revealed: $revealedSpoilers)
+                // On a picture that stands alone there is only what waits
+                // (the web's `picStat`): a clock while it is sending, a red
+                // "!" if it did not go, and the timer of a message that
+                // disappears.
+                .overlay(alignment: .bottomTrailing) {
+                    if bareMedia {
+                        picStat
+                    }
+                }
         } else if let card = message.card {
             // A shared contact: a card with the name and the key, and an
             // "Add" button that never adds anyone by itself (the web's
@@ -534,8 +550,22 @@ struct MessageBubble: View {
         MessageBlocks(text: string, link: palette.link,
                       textColor: palette.text, quiet: palette.quiet,
                       out: message.out, big: bigEmoji,
-                      revealed: $revealedSpoilers)
+                      revealed: $revealedSpoilers,
+                      onTask: taskTap)
             .textSelection(.enabled)
+    }
+
+    /// What a tap on a task box does (nil: the boxes are only drawn).
+    ///
+    /// Only in my notes, and only on a message of mine that may still be
+    /// rewritten: the web's `taskTap`.
+    private var taskTap: ((Int) -> Void)? {
+        guard model.isNotes(message.peer), message.out, !message.deleted,
+              model.canEdit(message) else { return nil }
+        return { n in
+            let peer = message.peer, id = message.id
+            Task { await model.tickTask(peer: peer, id: id, box: n) }
+        }
     }
 
     /// What a row that is not a message says: the chat talking about itself
@@ -550,9 +580,48 @@ struct MessageBubble: View {
     }
 
     /// The bubble is not drawn: a message of one emoji stands on its own (the
-    /// web's `.bare`).
+    /// web's `.bare`), and so does a photo or a video that is alone (the web's
+    /// `bareMedia`).
     private var bareBubble: Bool {
-        bigEmoji && message.reply == nil && !message.fwd
+        (bigEmoji && message.reply == nil && !message.fwd) || bareMedia
+    }
+
+    /// A photo or a video by itself is drawn with no bubble, no time and no
+    /// ticks (the web's `bareMedia`): the full-screen view shows them, and on
+    /// the picture itself there is only what waits.
+    private var bareMedia: Bool {
+        guard let media = message.media else { return false }
+        guard media.kind == .image || media.kind == .video else { return false }
+        return !message.deleted && message.once == nil
+            && message.text.isEmpty && message.reply == nil && !message.fwd
+    }
+
+    /// What waits, drawn on a picture that stands alone (the web's
+    /// `picStat`): a clock while it is sending, a red "!" if it did not go,
+    /// and the timer of a message that disappears.
+    @ViewBuilder
+    private var picStat: some View {
+        let failed = shownStatus == .failed
+        let sending = shownStatus == .sending
+        if failed || sending || message.exp != nil {
+            HStack(spacing: 4) {
+                if message.exp != nil {
+                    FaIcon("timer", size: 11.2)
+                }
+                if failed {
+                    Text("!")
+                        .font(Cha7Type.digits(11.2).weight(.bold))
+                        .foregroundStyle(Cha7Palette.danger)
+                } else if sending {
+                    FaIcon("clock", size: 11.2)
+                }
+            }
+                .foregroundStyle(Cha7Palette.muted)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Cha7Palette.bg.opacity(0.6)))
+                .padding(6)
+        }
     }
 
     /// The web's `bigOf`: a message that is only one emoji is drawn large and
@@ -600,10 +669,13 @@ struct MessageBubble: View {
                 .background(Capsule().fill(Cha7Palette.panel))
                 .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
                 // The pill overlaps the bubble's edge (the web's
-                // `margin: -8px 0 0 8px`), on the side the bubble is on.
+                // `margin: -8px 0 0 8px`), at the bubble's LEFT corner:
+                // the time and the ticks are at the right, so the reactions
+                // are on the same side for mine and for theirs (the web's
+                // `align-self`).
                 .padding(.top, -8)
-                .padding(.leading, message.out ? 0 : 8)
-                .padding(.trailing, message.out ? 8 : 0)
+                .padding(.leading, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
             // The row is inert when I have no reaction to take back, and in a
@@ -624,47 +696,90 @@ struct MessageBubble: View {
         return message.reactMe != nil ? base + ". Tap to remove yours" : base
     }
 
-    /// Under the bubble: when, whether it was edited, and how far one of mine
-    /// got (`3.5). Outside the bubble, on the window's own colour, where the
-    /// muted colour reads in either appearance.
+    /// Inside the bubble, at its trailing edge: the time, the ticks and the
+    /// marks of a message that was changed or that disappears (the web's
+    /// `meta`).
     @ViewBuilder
-    private var footer: some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            HStack(spacing: 6) {
+    private var metaRow: some View {
+        HStack(spacing: 6) {
+            // A pencil for a message that was changed: the pointer says when
+            // (the web's `edited`).
+            if let edited = message.edited, !message.deleted {
+                FaIcon("edit", size: 11.2)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .help(editedText(edited))
+                    .accessibilityLabel(editedText(edited))
+            }
+            // The timer of a message that disappears.
+            if message.exp != nil {
+                FaIcon("timer", size: 11.2)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .help("Disappearing message")
+                    .accessibilityLabel("Disappearing message")
+            }
+            // A voice message shows no time (the web's `noTime`).
+            if !noTime {
                 Text(clock(message.ts))
                     .font(Cha7Type.digits(11.2))
-                // A deleted row keeps nothing else of the time line: no "edited", no
-                // ticks. The placeholder is the news.
-                if !message.deleted {
-                    if let edited = message.edited {
-                        Text("edited " + clock(edited))
-                            .font(Cha7Type.digits(11.2))
-                    }
-                    if message.out {
-                        // A message that did not go has no glyph: the web puts the
-                        // words in its place, because the thing to say is what to do.
-                        if shownStatus == .failed {
-                            retryLink
-                        } else {
-                            // The ticks know two things the model holds: whether the
-                            // line is up (a sending message waits for it) and
-                            // whether my read receipts are on (a read is then drawn
-                            // as a delivered).
-                            BubbleTicks(status: shownStatus,
-                                        online: model.online,
-                                        readReceipts: showRead,
-                                        words: tickWords)
-                        }
-                    }
+            }
+            // Where an imported message came from.
+            if let imported = message.imported {
+                Text("· " + (imported == "whatsapp" ? "WhatsApp" : "Telegram"))
+                    .font(Cha7Type.digits(11.2))
+            }
+            // My own marks: the ticks. Theirs has none, and neither has a
+            // message of my notes (the web's `shown`).
+            if message.out, !message.deleted, message.imported == nil, !model.isNotes(message.peer) {
+                if shownStatus == .failed {
+                    // A message that did not go says so with a mark of its own
+                    // (the web's `!`); the words under the bubble say what to
+                    // do about it.
+                    Text("!")
+                        .font(Cha7Type.digits(11.2).weight(.bold))
+                        .foregroundStyle(Cha7Palette.danger)
+                        .help("Not sent")
+                        .accessibilityLabel("Not sent")
+                } else {
+                    // The ticks know two things the model holds: whether the
+                    // line is up (a sending message waits for it) and
+                    // whether my read receipts are on (a read is then drawn
+                    // as a delivered).
+                    BubbleTicks(status: shownStatus,
+                                online: model.online,
+                                readReceipts: showRead,
+                                words: tickWords)
                 }
             }
-            // A group message of mine: who it did not reach, and whose copy is
-            // still waiting (the web's two lines under the ticks).
-            groupNotes
         }
         .foregroundStyle(Cha7Palette.muted)
-        // The web's `.time` has a little room at its edges.
-        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    /// What the pencil of a changed message says: when it was changed, and
+    /// only "edited" for an imported one, which has no time of its own.
+    private func editedText(_ edited: Double) -> String {
+        message.imported != nil ? "edited" : "edited " + clock(edited)
+    }
+
+    /// A voice message shows no time (the web's `noTime`).
+    private var noTime: Bool {
+        message.media?.kind == .audio && !message.deleted
+    }
+
+    /// Under the bubble: what needs a line of its own (the web's `.under`): a
+    /// message that did not go, one that did not reach everybody, and a copy
+    /// that still waits.
+    @ViewBuilder
+    private var underNotes: some View {
+        if message.out, !message.deleted {
+            if shownStatus == .failed {
+                retryLink
+            } else {
+                // A group message of mine: who it did not reach, and whose copy is
+                // still waiting (the web's two lines under the bubble).
+                groupNotes
+            }
+        }
     }
 
     // ---------- the ticks of a group message ----------
@@ -796,24 +911,14 @@ struct MessageBubble: View {
             MessageMenuPanel(message: message,
                              frozen: chatFrozen,
                              pinned: model.pinnedMessageId == message.id,
-                             stamps: deliveryStamps,
                              confirmingDeleteForAll: $confirmingDeleteForAll,
                              close: { model.menuFor = nil })
                 .environmentObject(model)
         }
     }
 
-    /// The delivery stamps (the web's `stamps`): theirs only, and only once
-    /// the message has been received. Two times when the server held it less
-    /// than two seconds, three when it held it longer.
-    private var deliveryStamps: String? {
-        guard !message.out, let rcv = message.rcv else { return nil }
-        let sent = clock(message.sts ?? message.ts)
-        if rcv - message.ts < 2_000 {
-            return "Sent \(sent) · here \(clock(rcv))"
-        }
-        return "Sent \(sent) · waited on the server from \(clock(message.ts)) · here \(clock(rcv))"
-    }
+    /// The delivery stamps (the web's `stamps`) are gone: the menu of THEIR
+    /// message does not list the times any more (the upstream's `ad3ac04`).
 
     /// Everything a message can be asked to do, in the web's order: react, then
     /// Edit for mine and Reply for theirs, then the rest.
@@ -864,7 +969,7 @@ struct MessageBubble: View {
                 model.copyText(of: message)
             } label: {
                 Label {
-                    Text("Copy text")
+                    Text("Copy")
                 } icon: {
                     FaIcon("copy", size: 13.6)
                 }
@@ -916,17 +1021,28 @@ struct MessageBubble: View {
                 }
             }
         }
-        if let stamps = deliveryStamps {
-            Text(stamps)
-        }
         Divider()
-        Button(role: .destructive) {
-            model.deleteForMe(ids: [message.id])
-        } label: {
-            Label {
-                Text("Delete for me")
-            } icon: {
-                FaIcon("trash", size: 13.6)
+        if model.isNotes(message.peer) {
+            // My notes: nobody else has it. One Delete, on all my devices.
+            Button(role: .destructive) {
+                let id = message.id
+                Task { await model.deleteNote(id: id) }
+            } label: {
+                Label {
+                    Text("Delete")
+                } icon: {
+                    FaIcon("trash", size: 13.6)
+                }
+            }
+        } else {
+            Button(role: .destructive) {
+                model.deleteForMe(ids: [message.id])
+            } label: {
+                Label {
+                    Text("Delete for me")
+                } icon: {
+                    FaIcon("trash", size: 13.6)
+                }
             }
         }
         if model.canDeleteForAll(message) {
@@ -1017,9 +1133,7 @@ struct MessageMenuPanel: View {
     let frozen: Bool
     /// This message is the one the chat has pinned.
     let pinned: Bool
-    /// The delivery stamps (theirs only, and only once received).
-    let stamps: String?
-    /// The two-step of "delete for everyone": the first tap arms it.
+    /// The last step of "delete for everyone": the first tap arms it.
     @Binding var confirmingDeleteForAll: Bool
     /// Puts the panel away: a popover on a Mac does not close itself when a
     /// button inside it is pressed.
@@ -1028,6 +1142,9 @@ struct MessageMenuPanel: View {
     @EnvironmentObject private var model: AppModel
     /// The forward list is open (the web's forward panel).
     @State private var forwarding = false
+    /// "Delete…" was tapped: the two choices are shown apart (the web's
+    /// `delAsk`).
+    @State private var askingDelete = false
 
     var body: some View {
         Group {
@@ -1038,7 +1155,9 @@ struct MessageMenuPanel: View {
             }
         }
         .padding(6)
-        .frame(width: 268)
+        // The panel is only as wide as its entries need (the web's
+        // `width: max-content`), and never wider than the window.
+        .fixedSize(horizontal: false, vertical: true)
         // The panel's own background: the popover's is the system's, which in a
         // Mac in light mode is white, and the text here is the app's own
         // colour (light on dark).
@@ -1050,50 +1169,17 @@ struct MessageMenuPanel: View {
     @ViewBuilder
     private var items: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 1. The reaction row: the six emoji, side by side.
+            // 1. The reaction row: the six emoji, side by side (the whole
+            // width of the panel).
             if !message.deleted && !frozen {
                 reactionRow
                 Divider().padding(.vertical, 4)
             }
-            // 2. Reply.
-            if !message.deleted && !frozen {
-                item("Reply", "reply") { model.beginReply(message) }
+            // 2. The entries, two to a row (the web's grid).
+            if !entries.isEmpty {
+                entryGrid
             }
-            // 3. Copy text.
-            if !message.deleted && !message.text.isEmpty && message.once == nil {
-                item("Copy text", "copy") { model.copyText(of: message) }
-            }
-            // 4. Forward.
-            if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
-                // The panel stays: the forward list is inside it.
-                item("Forward", "forward", closes: false) { forwarding = true }
-            }
-            // 5. Edit (or Edit caption).
-            if model.canEdit(message) {
-                item(message.media != nil ? "Edit caption" : "Edit", "edit") {
-                    model.beginEdit(message)
-                }
-            }
-            // 6. Select.
-            item("Select", "check") {
-                model.startSelect()
-                model.toggleSelect(message.id)
-            }
-            // 7. Pin (one per chat).
-            if pinned {
-                item("Unpin", "pin") { model.unpinMessage() }
-            } else if canPin {
-                item("Pin", "pin") { model.pinMessage(id: message.id) }
-            }
-            // 8. The delivery stamps: a read-only line.
-            if let stamps {
-                Text(stamps)
-                    .font(Cha7Type.note)
-                    .foregroundStyle(Cha7Palette.muted)
-                    .padding(.horizontal, 8)
-                    .padding(.top, 4)
-            }
-            // 8b. A group message of mine: how many got it and read it, and
+            // 3. A group message of mine: how many got it and read it, and
             // then each member with the time (the web's `groupTally` and its
             // per-member lines).
             ForEach(groupLines, id: \.self) { line in
@@ -1105,30 +1191,162 @@ struct MessageMenuPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Divider().padding(.vertical, 4)
-            // 9. Delete for me.
-            item("Delete for me", "trash", destructive: true) {
-                model.deleteForMe(ids: [message.id])
+            // 4. The delete entries, over the whole width.
+            ForEach(Array(deleteEntries.enumerated()), id: \.offset) { _, entry in
+                line(entry)
             }
-            // 10. Delete for everyone: last, and apart. The first tap arms it.
-            if model.canDeleteForAll(message) {
-                if confirmingDeleteForAll {
-                    item("Yes, delete for everyone", "trash", destructive: true) {
-                        let peer = message.peer, id = message.id
-                        Task { await model.delete(to: peer, id: id) }
+        }
+    }
+
+    /// One entry of the menu: its words, its icon, and what it does.
+    private struct Entry {
+        let title: String
+        let icon: String?
+        /// A note at the end of the entry's row ("42 min" on Edit).
+        var note: String? = nil
+        var destructive: Bool = false
+        /// The panel stays open after the entry is used (one step of two).
+        var closes: Bool = true
+        let action: () -> Void
+    }
+
+    /// The entries the message offers, in the web's order: Reply, Copy,
+    /// Forward, Edit, Select, Pin. An entry that is missing leaves no hole:
+    /// the rest move up (the web's two columns).
+    private var entries: [Entry] {
+        var out: [Entry] = []
+        if !message.deleted && !frozen {
+            out.append(Entry(title: "Reply", icon: "reply") { model.beginReply(message) })
+        }
+        if !message.deleted && !message.text.isEmpty && message.once == nil {
+            out.append(Entry(title: "Copy", icon: "copy") { model.copyText(of: message) })
+        }
+        if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
+            // The panel stays: the forward list is inside it.
+            out.append(Entry(title: "Forward", icon: "forward", closes: false) { forwarding = true })
+        }
+        if model.canEdit(message) {
+            out.append(Entry(title: message.media != nil ? "Edit caption" : "Edit",
+                             icon: "edit", note: editNote) {
+                model.beginEdit(message)
+            })
+        }
+        out.append(Entry(title: "Select", icon: "check") {
+            model.startSelect()
+            model.toggleSelect(message.id)
+        })
+        if pinned {
+            out.append(Entry(title: "Unpin", icon: "pin") { model.unpinMessage() })
+        } else if canPin {
+            out.append(Entry(title: "Pin", icon: "pin") { model.pinMessage(id: message.id) })
+        }
+        return out
+    }
+
+    /// The entries, in rows of two (the web's `grid-template-columns`).
+    private var entryRows: [[Entry]] {
+        let all = entries
+        return stride(from: 0, to: all.count, by: 2).map { start in
+            Array(all[start..<min(start + 2, all.count)])
+        }
+    }
+
+    /// The entries, two to a row: the web's grid. The panel is as wide as
+    /// these entries need and not as wide as a long bubble.
+    private var entryGrid: some View {
+        Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 2) {
+            ForEach(Array(entryRows.enumerated()), id: \.offset) { _, row in
+                GridRow {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, entry in
+                        line(entry)
                     }
-                    Text("Their app hides it. If they already saw it or saved a copy, that can't be undone.")
-                        .font(Cha7Type.note)
-                        .foregroundStyle(Cha7Palette.muted)
-                        .padding(.horizontal, 8)
-                        .padding(.top, 2)
-                    item("Cancel", nil, closes: false) { confirmingDeleteForAll = false }
-                } else {
-                    item("Delete for everyone", "trash", destructive: true, closes: false) {
-                        confirmingDeleteForAll = true
+                    if row.count == 1 {
+                        Color.clear.frame(width: 0, height: 0)
                     }
                 }
             }
         }
+    }
+
+    /// The minutes the edit window has left ("42 min"). My notes have no
+    /// window to run out (the web's `editLeft`).
+    private var editNote: String? {
+        guard !model.isNotes(message.peer) else { return nil }
+        let left = max(1, Int(ceil((message.ts + Cha7Protocol.editWindowMs - DeviceClock.now()) / 60_000)))
+        return "\(left) min"
+    }
+
+    /// The delete entries (the web's `delAsk`): one "Delete" in my notes,
+    /// "Delete for me" when nobody else has the message, and "Delete…" that
+    /// asks which one it is when both are possible.
+    private var deleteEntries: [Entry] {
+        if model.isNotes(message.peer) {
+            // My notes: nobody else has it. One Delete, on all my devices.
+            return [Entry(title: "Delete", icon: "trash", destructive: true) {
+                let id = message.id
+                Task { await model.deleteNote(id: id) }
+            }]
+        }
+        if !model.canDeleteForAll(message) {
+            return [Entry(title: "Delete for me", icon: "trash", destructive: true) {
+                model.deleteForMe(ids: [message.id])
+            }]
+        }
+        if askingDelete {
+            // The two choices, apart, so they cannot be mixed up.
+            return [
+                Entry(title: "Delete for me", icon: "trash", destructive: true) {
+                    model.deleteForMe(ids: [message.id])
+                },
+                Entry(title: "Delete for everyone", icon: "trash", destructive: true) {
+                    confirmingDeleteForAll = true
+                },
+                Entry(title: "Cancel", icon: nil, closes: false) { askingDelete = false },
+            ]
+        }
+        if confirmingDeleteForAll {
+            return [
+                Entry(title: "Yes, delete for everyone", icon: "trash", destructive: true) {
+                    let peer = message.peer, id = message.id
+                    Task { await model.delete(to: peer, id: id) }
+                },
+                Entry(title: "Cancel", icon: nil, closes: false) { confirmingDeleteForAll = false },
+            ]
+        }
+        return [Entry(title: "Delete…", icon: "trash", destructive: true, closes: false) {
+            askingDelete = true
+        }]
+    }
+
+    /// One line of the grid. The panel goes away after the line is used,
+    /// unless the line is one step of the two-step (the first tap of
+    /// "delete for everyone" and its Cancel).
+    private func line(_ entry: Entry) -> some View {
+        Button {
+            entry.action()
+            if entry.closes { close() }
+        } label: {
+            HStack(spacing: 8) {
+                if let icon = entry.icon {
+                    FaIcon(icon, size: 13.6)
+                        .frame(width: 16)
+                }
+                Text(entry.title)
+                Spacer(minLength: 0)
+                // A note at the end of the entry's row ("42 min" on Edit).
+                if let note = entry.note {
+                    Text(note)
+                        .font(Cha7Type.digits(9.6))
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+            }
+                .font(Cha7Type.small)
+                .foregroundStyle(entry.destructive ? Cha7Palette.danger : Cha7Palette.text)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// The lines of a group message of mine: the count, and then each member

@@ -139,15 +139,15 @@ struct AlbumGrid: View {
         VStack(alignment: lead.out ? .trailing : .leading, spacing: 2) {
             bubble
             reactionPill
-            if showsFooter {
-                footer
-            }
+            // Under the grid there is only what needs a line of its own (the
+            // web's `.under`): the album that did not go.
+            underNotes
         }
     }
 
-    /// Whether the time line is drawn under the grid: on the last row of a
-    /// run, or when a status has to be visible at all times.
-    private var showsFooter: Bool {
+    /// Whether the time and the ticks are drawn inside the bubble: on the
+    /// last row of a run, or when a status has to be visible at all times.
+    private var showsMeta: Bool {
         if isLastOfRun { return true }
         guard lead.out else { return false }
         return albumStatus == .sending || albumStatus == .failed
@@ -159,12 +159,15 @@ struct AlbumGrid: View {
         // a word stays a word selection.
         ZStack(alignment: .topLeading) {
             let corners = run.corners(mine: lead.out)
+            // An album without a caption stands on its own: no bubble around
+            // it (the web's `bareAlbum`). The shape is still there, so the
+            // double click on the space around the grid keeps working.
             UnevenRoundedRectangle(topLeadingRadius: corners.topLeading,
                                    bottomLeadingRadius: corners.bottomLeading,
                                    bottomTrailingRadius: corners.bottomTrailing,
                                    topTrailingRadius: corners.topTrailing,
                                    style: .continuous)
-                .fill(palette.background)
+                .fill(bareAlbum ? .clear : palette.background)
                 .contentShape(RoundedRectangle(cornerRadius: Cha7Metrics.radius, style: .continuous))
                 .onTapGesture(count: 2) { doubleTapReply() }
             VStack(alignment: .leading, spacing: 4) {
@@ -189,6 +192,12 @@ struct AlbumGrid: View {
                 }
                 grid
                 caption
+                // The time of the last photo, the lead's "edited" and the one
+                // status for the whole album, inside the bubble (the web's
+                // `meta`).
+                if showsMeta {
+                    metaRow
+                }
             }
             .padding(.horizontal, Cha7Metrics.bubblePaddingH)
             .padding(.vertical, Cha7Metrics.bubblePaddingV)
@@ -293,6 +302,10 @@ struct AlbumGrid: View {
                 .padding(.vertical, 1)
                 .background(Capsule().fill(Cha7Palette.panel))
                 .overlay(Capsule().strokeBorder(Cha7Palette.border, lineWidth: 1))
+                // The pill is at the bubble's LEFT corner, for mine and for
+                // theirs alike (the web's `align-self`).
+                .padding(.leading, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
             .disabled(lead.reactMe == nil)
@@ -300,49 +313,70 @@ struct AlbumGrid: View {
         }
     }
 
-    /// Under the grid: the time of the LAST photo, the lead's "edited", and the
-    /// one status for the whole album.
+    /// Inside the bubble, at its trailing edge: the time of the LAST photo,
+    /// the lead's "edited" and the one status for the whole album (the web's
+    /// `meta`).
     @ViewBuilder
-    private var footer: some View {
+    private var metaRow: some View {
         HStack(spacing: 6) {
+            if !lead.deleted, let edited = lead.edited {
+                FaIcon("edit", size: 11.2)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .help(lead.imported != nil ? "edited" : "edited " + clock(edited))
+                    .accessibilityLabel(lead.imported != nil ? "edited" : "edited " + clock(edited))
+            }
             Text(clock(tail.ts))
-                .font(Cha7Type.digits(13.6))
-            if !lead.deleted {
-                if let edited = lead.edited {
-                    Text("edited " + clock(edited))
-                        .font(Cha7Type.digits(13.6))
-                }
-                if lead.out {
-                    let shown = albumStatus
-                    if shown == .failed {
-                        Button {
-                            Task {
-                                for row in messages where row.status == .failed {
-                                    await model.retry(message: row)
-                                }
-                            }
-                        } label: {
-                            Label {
-                                Text("Not sent · retry")
-                            } icon: {
-                                FaIcon("warn", size: 13.6)
-                            }
-                                .font(Cha7Type.smallMedium)
-                                .foregroundStyle(Cha7Palette.danger)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Not sent. Retry sending the photos of this album.")
-                    } else {
-                        // The ticks know two things the model holds: whether the
-                        // line is up, and whether my read receipts are on.
-                        BubbleTicks(status: shown,
-                                    online: model.online,
-                                    readReceipts: model.readReceipts)
-                    }
+                .font(Cha7Type.digits(11.2))
+            if lead.out, !lead.deleted {
+                let shown = albumStatus
+                if shown == .failed {
+                    Text("!")
+                        .font(Cha7Type.digits(11.2).weight(.bold))
+                        .foregroundStyle(Cha7Palette.danger)
+                        .help("Not sent")
+                        .accessibilityLabel("Not sent")
+                } else {
+                    // The ticks know two things the model holds: whether the
+                    // line is up, and whether my read receipts are on.
+                    BubbleTicks(status: shown,
+                                online: model.online,
+                                readReceipts: model.readReceipts)
                 }
             }
         }
         .foregroundStyle(Cha7Palette.muted)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    /// Under the grid: only what needs a line of its own (the web's
+    /// `.under`): the album that did not go.
+    @ViewBuilder
+    private var underNotes: some View {
+        if lead.out, !lead.deleted, albumStatus == .failed {
+            Button {
+                Task {
+                    for row in messages where row.status == .failed {
+                        await model.retry(message: row)
+                    }
+                }
+            } label: {
+                Label {
+                    Text("Not sent · retry")
+                } icon: {
+                    FaIcon("warn", size: 13.6)
+                }
+                    .font(Cha7Type.smallMedium)
+                    .foregroundStyle(Cha7Palette.danger)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Not sent. Retry sending the photos of this album.")
+        }
+    }
+
+    /// An album without a caption stands on its own, with no bubble around it
+    /// (the web's `bareAlbum`).
+    private var bareAlbum: Bool {
+        lead.text.isEmpty && lead.reply == nil
     }
 
     /// The one status for the album: the furthest-behind of its photos —

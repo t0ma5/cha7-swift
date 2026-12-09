@@ -1,6 +1,11 @@
 // The backup section of the settings window: the two buttons and the outcome
 // line. The web client asks for a passphrase twice (create) and once (restore);
 // a Mac does the same, and the file goes to the path the user picks.
+//
+// The card is the web's `Backup.svelte`: it is called "File backup", it
+// carries the download icon, and the passphrase line comes first — the web
+// asks for the passphrase and repeats it, and only then says what the file
+// is and what the buttons do.
 
 import SwiftUI
 import Cha7Core
@@ -25,11 +30,16 @@ struct BackupSection: View {
     /// the notes. The card and its name are the settings screen's job.
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Your account exists only on this device. If cha7 data is cleared — or the Mac is lost — the backup file is the only way back. Nobody can recover it.")
-                .font(Cha7Type.small)
-                .lineSpacing(3)
-                .foregroundStyle(Cha7Palette.muted)
-            SecureField("Passphrase (12+ characters)", text: $passphrase)
+            // The card's own name (the web's `Backup.svelte`: the heading is
+            // a download icon and "File backup").
+            HStack(spacing: 6) {
+                FaIcon("download", size: 14)
+                Text("File backup")
+                    .font(Cha7Type.bodyMedium)
+                    .foregroundStyle(Cha7Palette.text)
+            }
+            // The passphrase line comes first, with the web's own label.
+            SecureField("Passphrase (12+ characters, a few random words work well)", text: $passphrase)
                 .cha7Field()
                 .disabled(busy)
                 .onChange(of: passphrase) { _, _ in errorText = nil; outcome = nil }
@@ -71,7 +81,10 @@ struct BackupSection: View {
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
                 .multilineTextAlignment(.leading)
-            Text("Forgetting the passphrase makes the file useless.")
+            // The web's own line about the passphrase (Backup.svelte: "Choose
+            // a passphrase to encrypt the file. Forgetting it makes the file
+            // useless.").
+            Text("Choose a passphrase to encrypt the file. Forgetting it makes the file useless.")
                 .font(Cha7Type.note)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)

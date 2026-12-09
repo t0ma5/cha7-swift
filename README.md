@@ -54,6 +54,9 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Swipe.swift` | The swipe of a bubble: the slop, the two distances and the decision table (to the right mine is edited and theirs is answered, to the left mine is deleted). The port of the web's `lib/swipe.ts`. |
 | `Sources/Cha7Core/HTMLTree.swift` | The reader of the HTML of the clipboard, with no dependencies: the tags, the attributes, the void and the raw tags, the closing that is left out, and the entities (the ones with a semicolon and the ones without). |
 | `Sources/Cha7Core/Usage.swift` | "Usage today" for the admin: the GraphQL queries, reading the answers, the thresholds, TURN, the Pages projects and what the inboxes hold (shared/src/usage.ts). `
+| `Sources/Cha7Core/Checklist.swift` | The todo lists of the notes: every line of the draft becomes a task (`todoText`), a box that is tapped ticks its line (`toggleTask`) and the summary of a list ("3/5", and the name of the first task). The port of the web's `markdown.ts`. |
+| `Sources/Cha7Core/Notes.swift` | The rules of the chat of Notes: its name, the old name it had, and the order of the list (it is the first among the pinned ones). |
+| `Sources/Cha7Core/TextLinks.swift` | How a link is drawn: the short address, the long one cut in the middle, and the label of a well-known site. The port of the shown half of the web's `text.ts`. |
 | `Sources/Cha7Core/Clock.swift` | The device clock and the correction that makes it agree with the server's: the estimate (how far off, learned from the answers the app gets anyway), the refusal counter, the pace, and `DeviceClock` — the clock everything is signed with. The port of `shared/src/clock.ts` and of the app's half of `web/src/lib/clock.ts`. |
 | `Sources/Cha7Core/Safety.swift` | The safety number: the sixty digits that two people compare out loud (SHA-512 over the two account keys, twelve groups of five), the text the QR code carries (`cha7-safety-v1:` plus the sixty digits) and what a scanned code says about my own number (the web's `safety.ts` and `safetyqr.ts`). The two keys are ordered by their base64url TEXT, the way the browser sorts, not by their bytes. |
 | `Sources/Cha7Core/Account.swift` | The account and where its seed lives: `SeedKeeping` (the seed's home), `SeedGate` and `SeedGrant` (what has to say yes before the seed is read, and what the answer is), `KeychainSeeds` (the system's item: unlocked with the login keychain, never on another Mac), `MemorySeeds` (the tests', and the picture's), `SeedLost` (this device had an account and its key can no longer be read) and `Account` (load, adopt, and the row that keeps only what is not secret). |
@@ -92,6 +95,10 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/VideoPlan.swift` | How a video is re-encoded so that it fits the size limit: the tiers of the picture, the bitrate, the frames a second and the words of the "too long" line. The port of the web's `lib/videoplan.ts`. |
 | `Sources/Cha7Core/Id3.swift` | The tags of an mp3 (the artist, the album, the cover art, the comments): the ID3v2 block at the start and the ID3v1 block at the end go. The port of the web's `stripId3`. |
 | `Sources/Cha7App/MediaConvert.swift` | The re-encoding of the files that go out, with AVFoundation: the reader reads the file and the writer writes a new one with only the picture and the sound, so the metadata of the original does not travel. |
+| `Sources/Cha7App/PhotoViewer.swift` | The photo on the screen, big: the time of its message and, for mine, its ticks under its bottom right corner (the web's `ImageViewer.svelte`). |
+| `Sources/Cha7App/CallVideoViews.swift` | The video of the call: their camera big and mine small in the corner, drawn by the framework's own renderer (the web's `CallScreen.svelte`). |
+| `Sources/Cha7App/ScreenShare.swift` | The screen of this Mac shared with the other side of a call: ScreenCaptureKit gives the frames and they go into the track of the video, in the place of the camera. |
+| `Sources/Cha7App/NearFiles.swift` | The files over the channel of Nearby: the file is prepared, cut into 16 KB pieces and sent, and the other side puts it back together. |
 | `Sources/Cha7App/Solo.swift` | One sound at a time: the list of the players that are on screen, and the one that starts stops the others (the web's `lib/solo.ts`). |
 | `Sources/Cha7App/SVGPath.swift` | The reader of the language of the paths of SVG: the whole grammar (moveto, lineto, horizontal and vertical, curveto, the smooth ones, the quadratic ones, the arcs and closepath), the arcs turned into cubics the way the browser turns them, and the box the path draws in. Foundation only. |
 | `Sources/Cha7App/FA.swift` | The 86 icons of the web: the box of each one and its path, written by `scripts/fa-gen/gen.mjs` from the web's own `fa.ts` (Font Awesome Free — icons: CC BY 4.0, Fonticons, Inc., https://fontawesome.com/license/free). |
@@ -834,31 +841,24 @@ signed with, and that certificate does not change from build to build, so
 the Mac is not asked for its password after every change of the code
 (`make-app.sh` signs with a real identity when this Mac has one).
 
-And what upstream added after this app was written, which the native does not
-have yet:
+And what the web has that this app still does not have, measured against the
+upstream commit `ba6e956` (the list is in **[TODO.md](TODO.md)**, with the
+web file each gap points at):
 
-- **The calls.** The web has voice calls with a camera, screen sharing, and
-  group calls (up to four people, a mesh of six connections). All of it needs
-  WebRTC, which the browser had for free and a Mac app does not: it is a
-  dependency (stage 5 says "WebRTC through SPM"), plus the camera and the
-  microphone permissions. The signalling is already here: the `p2p` payload
-  is in, and the group call's `gcall` payload is understood and dropped —
-  which means a call that rings while this device is elsewhere leaves no trace
-  here (the web shows it as a missed call).
-- **Nearby.** The web's newest: a P2P chat with no server at all, set up by
-  two QR codes on the same network (the QR decoder, the compact SDP and the
-  sealing with the two account keys). It is in: the codes are the web's own, so
-  a code made here opens in the browser, and the connection asks no server at
-  all. What is not in is the files over that channel.
-- **The voice note’s waveform.** It is in: the web’s media payload carries `wave`
-  (48 bars, one character each), the native records a note and sends it with its
-  own wave (`Cha7Wave.swift`).
-- **The share target.** The web can be a target to share a photo into; on a
-  Mac that is a share extension, not a web page.
-- **The profile photo.** It is in: the photo is picked, cropped in a square,
-  encoded and sent to every accepted contact (`AvatarEncoder.swift`,
-  `AppModel+Avatar.swift`). Only a contact’s photo is kept: this app has no chat
-  with itself, so the photo another of my own devices changed is dropped.
+- **The P2P chat that goes through the server.** The native has Nearby, which
+  asks no server at all, set up by two QR codes. The web also has a P2P chat
+  where the server only tells the two devices that the other one is there
+  (`p2p.svelte.ts`, `P2PChat.svelte`, `P2PInfo.svelte`). The frames of that
+  channel are already ported (`P2PWire.swift`); the transport and the two
+  screens are not.
+- **The screen of the starred messages.** The column and the payload are
+  here; the list that shows them is not.
+- **The attachments of an import.** The messages of a WhatsApp or Telegram
+  export come in, with the mark that says where they came from; the files of
+  the zip do not, because there is no path to upload them yet.
+- **The share target.** On the web another application can send a photo to
+  cha7 (`lib/sharein.ts` and the manifest's `share_target`). On a Mac that
+  is a share extension, not a page.
 
 `Package.swift` has no dependencies on purpose
 — XChaCha20-Poly1305, the Edwards→Montgomery conversion and (later) scrypt are

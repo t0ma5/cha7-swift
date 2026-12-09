@@ -36,15 +36,52 @@ struct MessageBlocks: View {
     var big: Bool = false
     /// Shared for the whole bubble: one tap reveals every spoiler in it.
     var revealed: Binding<Bool> = .constant(false)
+    /// What a tap on a task box does, with the number of the box (from 0, in
+    /// reading order). Nil when the boxes can not be ticked here (the web's
+    /// `onTask`).
+    var onTask: ((Int) -> Void)? = nil
 
     private var align: TextAlignment { out ? .trailing : .leading }
 
     var body: some View {
-        BlockFlow(revealed: revealed, blocks: shownBlocks(text),
+        let blocks = shownBlocks(text)
+        BlockFlow(revealed: revealed, blocks: blocks,
                   link: link, textColor: textColor, quiet: quiet,
-                  baseSize: baseSize, align: align, big: big)
+                  baseSize: baseSize, align: align, big: big,
+                  numbers: blockBoxNumbers(blocks), onTask: onTask)
             .textSelection(.enabled)
     }
+}
+
+/// The number of each task box of a tree, in reading order: the key of the
+/// box is the path that leads to it (the block's place in the tree and the
+/// item's place in the list). The web's `boxesOf` walk, kept in the same
+/// order: a box of a list item comes before the boxes inside that item.
+func blockBoxNumbers(_ blocks: [Block]) -> [String: Int] {
+    var out: [String: Int] = [:]
+    var n = 0
+    func walk(_ list: [Block], _ prefix: String) {
+        for (i, b) in list.enumerated() {
+            let key = prefix + "/" + String(i)
+            switch b {
+            case .quote(let inner):
+                walk(inner, key)
+            case .list(_, let items):
+                for (j, item) in items.enumerated() {
+                    let ikey = key + "/" + String(j)
+                    if item.box != nil {
+                        out[ikey] = n
+                        n += 1
+                    }
+                    walk(item.blocks, ikey)
+                }
+            default:
+                break
+            }
+        }
+    }
+    walk(blocks, "")
+    return out
 }
 
 /// One block tree, drawn recursively (quotes and list items nest).
@@ -58,17 +95,24 @@ private struct BlockFlow: View {
     let align: TextAlignment
     /// The message is one emoji: drawn large (the web's `.emo`).
     var big: Bool = false
+    /// The number of each task box of the tree, by the path that leads to it.
+    var numbers: [String: Int] = [:]
+    /// What a tap on a task box does, with the number of the box.
+    var onTask: ((Int) -> Void)? = nil
+    /// Where this tree sits in the message's tree: the path of the block that
+    /// holds it (empty for the message itself).
+    var prefix: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                blockView(block)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
+                blockView(block, key: prefix + "/" + String(i))
             }
         }
     }
 
     @ViewBuilder
-    private func blockView(_ block: Block) -> some View {
+    private func blockView(_ block: Block, key: String) -> some View {
         switch block {
         case .p(let spans):
             // A message of one emoji is drawn 2.2 times the text, with the
@@ -84,9 +128,9 @@ private struct BlockFlow: View {
                 .fill(textColor.opacity(0.25))
                 .frame(height: 1)
         case .quote(let blocks):
-            quoteView(blocks)
+            quoteView(blocks, key)
         case .list(let ordered, let items):
-            listView(ordered, items)
+            listView(ordered, items, key)
         case .table(let aligns, let head, let rows):
             tableView(aligns, head, rows)
         }
@@ -211,7 +255,7 @@ private struct BlockFlow: View {
 
     // ---- quotes ----
 
-    private func quoteView(_ blocks: [Block]) -> some View {
+    private func quoteView(_ blocks: [Block], _ key: String) -> some View {
         HStack(alignment: .top, spacing: 0) {
             // The web's `.fq`: a flat bar on the left, and the text 9 px in.
             Rectangle()
@@ -220,7 +264,8 @@ private struct BlockFlow: View {
                 .frame(maxHeight: .infinity)
             BlockFlow(revealed: $revealed, blocks: blocks,
                       link: link, textColor: textColor, quiet: quiet,
-                      baseSize: baseSize, align: align)
+                      baseSize: baseSize, align: align,
+                      numbers: numbers, onTask: onTask, prefix: key)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 9)
         }
@@ -228,26 +273,27 @@ private struct BlockFlow: View {
 
     // ---- lists ----
 
-    private func listView(_ ordered: Bool, _ items: [Item]) -> some View {
+    private func listView(_ ordered: Bool, _ items: [Item], _ key: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                listItemView(ordered, item)
+            ForEach(Array(items.enumerated()), id: \.offset) { j, item in
+                listItemView(ordered, item, key + "/" + String(j))
             }
         }
     }
 
-    private func listItemView(_ ordered: Bool, _ item: Item) -> some View {
+    private func listItemView(_ ordered: Bool, _ item: Item, _ key: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            listMarker(ordered, item)
+            listMarker(ordered, item, key)
             BlockFlow(revealed: $revealed, blocks: item.blocks,
                       link: link, textColor: textColor, quiet: quiet,
-                      baseSize: baseSize, align: align)
+                      baseSize: baseSize, align: align,
+                      numbers: numbers, onTask: onTask, prefix: key)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     /// The marker hangs left of the text, so a long item wraps under its own text.
-    private func listMarker(_ ordered: Bool, _ item: Item) -> some View {
+    private func listMarker(_ ordered: Bool, _ item: Item, _ key: String) -> some View {
         let base = Font.custom(Cha7Font.family, size: baseSize)
         return Group {
             if ordered, let num = item.num {
@@ -256,9 +302,26 @@ private struct BlockFlow: View {
                     .foregroundStyle(quiet)
             }
             if let box = item.box {
-                Text(box == .done ? BOX_DONE : BOX_OPEN)
-                    .font(base)
-                    .foregroundStyle(box == .done ? Cha7Palette.accent : quiet)
+                // A box that can be ticked is a button (the web's `.box.tap`):
+                // one tap on it switches it, and the message is rewritten.
+                let number = numbers[key]
+                let label = box == .done ? "Done. Tap to untick" : "To do. Tap to tick"
+                if let number, let onTask {
+                    Button {
+                        onTask(number)
+                    } label: {
+                        Text(box == .done ? BOX_DONE : BOX_OPEN)
+                            .font(base)
+                            .foregroundStyle(box == .done ? Cha7Palette.accent : quiet)
+                    }
+                    .buttonStyle(.plain)
+                    .help(label)
+                    .accessibilityLabel(label)
+                } else {
+                    Text(box == .done ? BOX_DONE : BOX_OPEN)
+                        .font(base)
+                        .foregroundStyle(box == .done ? Cha7Palette.accent : quiet)
+                }
             }
             if !ordered && item.box == nil {
                 Text("•")

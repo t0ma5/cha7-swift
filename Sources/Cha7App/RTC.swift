@@ -76,7 +76,7 @@ public final class RTCPeer: NSObject, @unchecked Sendable {
     ///
     /// It is not Sendable (the framework is not), and it is only used from
     /// the app's own thread: the calls are made there.
-    private nonisolated(unsafe) static let factory = RTCPeerConnectionFactory()
+    nonisolated(unsafe) static let factory = RTCPeerConnectionFactory()
 
     /// Whether the candidates are all in.
     private var gathered = false
@@ -105,6 +105,8 @@ public final class RTCPeer: NSObject, @unchecked Sendable {
     private var videoSender: RTCRtpSender?
     /// The camera behind it.
     private var capture: RTCCameraVideoCapturer?
+    /// The capture of the shared screen, when it is on.
+    private var screen: ScreenShare?
 
     public init(label: String = "cha7", relay: CallRelay = .direct, relays: [RTCIceServer] = [], media: RTCMedia = .data,
                 stun: Bool = true) {
@@ -139,6 +141,15 @@ public final class RTCPeer: NSObject, @unchecked Sendable {
 
     /// Whether my camera is on.
     public var hasLocalVideo: Bool { videoTrack != nil }
+
+    /// My camera, or my shared screen: the track the call screen draws small
+    /// (the web's `calls.preview`). While the screen is shared, it is the
+    /// screen that goes out and that is drawn.
+    public var localVideoTrack: RTCVideoTrack? { screen?.track ?? videoTrack }
+
+    /// Their camera: the track that arrived, so the call screen can draw it
+    /// big (the web's `calls.video`).
+    public private(set) var remoteVideoTrack: RTCVideoTrack?
 
     // ---------- the offer and the answer ----------
 
@@ -245,11 +256,48 @@ public final class RTCPeer: NSObject, @unchecked Sendable {
         startCamera(capturer)
     }
 
+    /// The screen goes out in place of the camera (the web's
+    /// `toggleScreen`).
+    ///
+    /// The capture is made by the caller (the system asks for the
+    /// permission), and its track is what the connection sends from now on.
+    func startScreenShare(_ share: ScreenShare) {
+        screen = share
+        if let videoSender {
+            // The camera is already in the connection: its track is swapped
+            // for the screen's, and no new line goes out.
+            videoSender.track = share.track
+        } else if let connection {
+            // There was no camera: the screen is a new line, and the offer
+            // that carries it is made by the caller.
+            videoSender = connection.add(share.track, streamIds: ["cha7"])
+        }
+    }
+
+    /// The screen goes away: the camera takes its place again, if it was on.
+    func stopScreenShare() {
+        screen?.stop()
+        screen = nil
+        guard let videoSender else { return }
+        if let videoTrack {
+            videoSender.track = videoTrack
+        } else {
+            // There was no camera: the line goes out of the connection.
+            _ = connection?.removeTrack(videoSender)
+            self.videoSender = nil
+        }
+    }
+
     /// The camera goes out of the connection (its light goes out with it).
+    ///
+    /// While the screen is shared it is the screen that is going out, so
+    /// the line stays in the connection.
     public func removeLocalVideo() {
-        if let videoSender { _ = connection?.removeTrack(videoSender) }
+        if screen == nil {
+            if let videoSender { _ = connection?.removeTrack(videoSender) }
+            videoSender = nil
+        }
         videoTrack = nil
-        videoSender = nil
         capture?.stopCapture()
         capture = nil
     }
@@ -463,9 +511,12 @@ extension RTCPeer: RTCPeerConnectionDelegate {
     public func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {
         let audio = stream.audioTracks.first
         let video = stream.videoTracks.first
+        remoteVideoTrack = video
         onTrack?(audio, video)
     }
-    public func peerConnection(_ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
+    public func peerConnection(_ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream) {
+        remoteVideoTrack = nil
+    }
     public func peerConnectionShouldNegotiate(_ peerConnection: RTCPeerConnection) {}
 
     public func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {

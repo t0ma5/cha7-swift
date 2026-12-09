@@ -125,6 +125,11 @@ public final class Calls: ObservableObject {
     @Published public var relayed: Bool?
     /// What the system says about my microphone while the call is on.
     @Published public var micNote = ""
+    /// The connection of the call that is on: the call screen reads the
+    /// tracks of the cameras out of it (the web's `calls.video`).
+    @Published public var conn: RTCPeer?
+    /// My screen is being shared.
+    @Published public var sharing = false
     /// The watcher of the microphone's permission.
     private let mic = MicWatcher()
     /// The light is on: a frame of one plain colour around the screen (the
@@ -456,6 +461,63 @@ public final class Calls: ObservableObject {
         }
     }
 
+    /// Shares the screen of this Mac, or stops sharing it (the web's
+    /// `toggleScreen`).
+    ///
+    /// The screen goes out in place of the camera: the other side sees it
+    /// whole, marked "Screen".
+    public func toggleScreen() async {
+        guard let s = cur, let conn = s.conn, canVideo, !s.camBusy else { return }
+        camNote = ""
+        if s.sharing {
+            screenOff(s)
+            return
+        }
+        s.camBusy = true
+        defer { s.camBusy = false }
+        await checkPath(s)
+        if gone(s) { return }
+        guard videoAllowed(relayed: relayed, relayFull: relayFull()) else {
+            camNote = "Video is off: this server's relay allowance for the month is used up."
+            return
+        }
+        let share = ScreenShare()
+        do {
+            try await share.start()
+        } catch {
+            camNote = ScreenShareError.note(for: error)
+            return
+        }
+        conn.startScreenShare(share)
+        s.sharing = true
+        sharing = true
+        do {
+            // The connection changes: the screen takes the place of the
+            // camera, and the offer goes over the call's own channel.
+            s.makingOffer = true
+            let offer = try await conn.makeChangeOffer()
+            s.makingOffer = false
+            if gone(s) { return }
+            conn.sendFrame(.sdp(type: .offer, sdp: offer))
+            // The other side is told that what it is seeing is a screen.
+            conn.sendFrame(.cam(on: true, screen: true))
+        } catch {
+            screenOff(s)
+            camNote = "The screen could not be added to the call."
+        }
+    }
+
+    /// The screen goes away: the camera takes its place again, if it was on.
+    private func screenOff(_ s: Live) {
+        guard s.sharing else { return }
+        s.sharing = false
+        sharing = false
+        s.conn?.stopScreenShare()
+        // What the other side sees now: the camera, if it was on, or
+        // nothing.
+        s.conn?.sendFrame(.cam(on: s.camOn, screen: false))
+    }
+
     /// The camera goes out: its light goes out, and the other side shows the
     /// avatar again.
     private func camOff(_ s: Live) {
@@ -566,6 +628,7 @@ public final class Calls: ObservableObject {
             Task { @MainActor in self?.onFrame(s, frame) }
         }
         s.conn = peer
+        conn = peer
         return peer
     }
 
@@ -592,8 +655,10 @@ public final class Calls: ObservableObject {
         if seen.count > 200 { seen.removeAll() }
         s.conn?.close()
         s.conn = nil
+        conn = nil
         peerCam = false
         peerScreen = false
+        sharing = false
         canVideo = false
         camOn = false
         camNote = ""
@@ -658,6 +723,8 @@ final class Live {
     var connectedAt: Double = 0
     /// My camera is on.
     var camOn = false
+    /// My screen is being shared (the web's `calls.videoScreen`).
+    var sharing = false
     /// The camera is being opened or switched.
     var camBusy = false
     /// Their microphone is muted.

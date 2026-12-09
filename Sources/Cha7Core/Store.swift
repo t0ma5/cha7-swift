@@ -232,6 +232,18 @@ public final class Store: Sendable {
             // reads it.
             "ALTER TABLE messages ADD COLUMN rc TEXT",
         ],
+        [
+            // An imported message: where it came from ("whatsapp" or
+            // "telegram"). The bubble says so next to its time (the web's
+            // `imported`, db.ts:143), and an imported message has no time of
+            // its own edit.
+            //
+            // It is a column of its own and not a column of JSON because the
+            // line of time reads it on its own: the ALTER leaves the rows
+            // that are already there exactly as they were, with the mark
+            // off.
+            "ALTER TABLE messages ADD COLUMN imported TEXT",
+        ],
     ]
 
     /// Opens the database at `path` (a file, or ":memory:") and brings the
@@ -701,7 +713,7 @@ public final class Store: Sendable {
     /// to decode in order to draw a list of bubbles.
     static let columns = "peer, id, out, sender, ts, sts, rcv, status, ptype, kind, text, media, have, "
         + "reply, once, edited, deleted, starred, fwd, react_me, react_them, ttl, exp, card, loc, "
-        + "mem, sys, reacts, mentions, rc"
+        + "mem, sys, reacts, mentions, rc, imported"
 
     static let contactColumns = "pub, name, alias, status, added, last_ts, last_text, last_out, unread, "
         + "pinned, muted, verified, archived, grp"
@@ -714,7 +726,7 @@ public final class Store: Sendable {
         static let type = 8, kind = 9, text = 10, media = 11, have = 12, reply = 13, once = 14
         static let edited = 15, deleted = 16, starred = 17, fwd = 18, reactMe = 19, reactThem = 20
         static let ttl = 21, exp = 22, card = 23, loc = 24
-        static let mem = 25, sys = 26, reacts = 27, mentions = 28, rc = 29
+        static let mem = 25, sys = 26, reacts = 27, mentions = 28, rc = 29, imported = 30
     }
 
     static func row(_ r: Row) -> Message {
@@ -773,7 +785,8 @@ public final class Store: Sendable {
             exp: r.optDouble(Column.exp),
             card: cardOf(r.text(Column.card)),
             loc: locOf(r.text(Column.loc)),
-            mem: mem, reacts: reacts, sys: sys, mentions: mentions, rc: rc
+            mem: mem, reacts: reacts, sys: sys, mentions: mentions, rc: rc,
+            imported: r.text(Column.imported)
         )
     }
 
@@ -793,8 +806,8 @@ public final class Store: Sendable {
     static let putMessage = """
         INSERT INTO messages (peer, id, out, sender, ts, sts, rcv, status, ptype, kind, text, media,
                               have, reply, once, edited, deleted, starred, fwd, react_me, react_them,
-                              ttl, exp, card, loc, mem, sys, reacts, mentions, rc, body)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              ttl, exp, card, loc, mem, sys, reacts, mentions, rc, imported, body)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (peer, id) DO UPDATE SET
             out = excluded.out, sender = excluded.sender, ts = excluded.ts, sts = excluded.sts,
             rcv = excluded.rcv, status = excluded.status, ptype = excluded.ptype, kind = excluded.kind,
@@ -804,7 +817,7 @@ public final class Store: Sendable {
             react_them = excluded.react_them, ttl = excluded.ttl, exp = excluded.exp,
             card = excluded.card, loc = excluded.loc,
             mem = excluded.mem, sys = excluded.sys, reacts = excluded.reacts,
-            mentions = excluded.mentions, rc = excluded.rc,
+            mentions = excluded.mentions, rc = excluded.rc, imported = excluded.imported,
             body = COALESCE(excluded.body, messages.body)
         """
 
@@ -842,6 +855,7 @@ public final class Store: Sendable {
             .optText(m.reacts.map(reactsJSON)),
             .optText(m.mentions.map { JSONValue.stringify(.array($0.map { .string($0) })) }),
             .optText(m.rc.map { JSONValue.stringify($0.json()) }),
+            .optText(m.imported),
             .optText(body),
         ]
     }

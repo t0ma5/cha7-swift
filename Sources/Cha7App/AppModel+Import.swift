@@ -191,6 +191,9 @@ extension AppModel {
                               status: out ? .sent : .seen,
                               type: "text", kind: .text, text: text)
             if m.edited { row.edited = m.ts }
+            // Where the message came from: the bubble says so next to its
+            // time (the web's `imported`).
+            row.imported = chat.source.rawValue
             // The reaction of each side, when the export has one.
             for r in m.reactions {
                 if r.sender == me { row.reactMe = r.emoji } else { row.reactThem = r.emoji }

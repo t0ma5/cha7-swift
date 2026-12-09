@@ -181,7 +181,7 @@ extension AppModel {
         let notify = await store.get("notify")
         notifyEnabled = notify?["enabled"]?.boolValue ?? false
         notifyPreview = notify?["preview"]?.boolValue ?? false
-        readReceipts = (await store.get("readReceipts"))?.boolValue ?? true
+        readReceipts = (await store.get("readReceipts"))?.boolValue ?? false
         groupReadReceipts = (await store.get("groupReadReceipts"))?.boolValue ?? false
         hidePreviews = (await store.get("hidePreviews"))?.boolValue ?? false
         blurPhotos = (await store.get("blurPhotos"))?.boolValue ?? false

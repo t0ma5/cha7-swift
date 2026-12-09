@@ -81,10 +81,15 @@ final class UsageTests: XCTestCase {
     // ---------- queries ----------
 
     func testQueryKeysMatchTheWebClient() throws {
-        let keys = v.dict("usage")["queries"] as? [String] ?? []
+        // The upstream's own list (scripts/usage-test.ts): one query per dataset.
+        let upstream = ["workers", "pages", "pagesScripts", "doRequests", "rows",
+                        "rowsBy", "sqlStorage", "kvStorage", "turn"]
         let queries = try usageQueries(accountTag: "0123456789abcdef0123456789abcdef", now: 1_700_000_000_000)
-        XCTAssertEqual(queries.keys.map { $0.rawValue }.sorted(), keys.sorted())
-        XCTAssertEqual(keys.count, 8)
+        XCTAssertEqual(queries.keys.map { $0.rawValue }.sorted(), upstream.sorted())
+        // The vectors file is written by `npm run vectors` and can be one
+        // upstream commit behind: every query it names must be one of ours.
+        let keys = Set(v.dict("usage")["queries"] as? [String] ?? [])
+        XCTAssertTrue(keys.isSubset(of: Set(upstream)), "the vectors name a query that is not ours: \(keys.subtracting(upstream))")
     }
 
     func testQueryTextForAFixedInstant() throws {
@@ -96,6 +101,7 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(q[.pages], "{ viewer { accounts(filter: {accountTag: \"\(accountTag)\"}) { pagesFunctionsInvocationsAdaptiveGroups(limit: 1000, filter: {datetime_geq: \"2023-11-14T00:00:00Z\", datetime_leq: \"2023-11-14T22:13:20.000Z\"}) { sum { requests } } } } }")
         XCTAssertEqual(q[.doRequests], "{ viewer { accounts(filter: {accountTag: \"\(accountTag)\"}) { durableObjectsInvocationsAdaptiveGroups(limit: 1000, filter: {date_geq: \"2023-11-14\"}) { sum { requests } } } } }")
         XCTAssertEqual(q[.rows], "{ viewer { accounts(filter: {accountTag: \"\(accountTag)\"}) { durableObjectsPeriodicGroups(limit: 1000, filter: {date_geq: \"2023-11-14\"}) { sum { rowsRead rowsWritten } } } } }")
+        XCTAssertEqual(q[.rowsBy], "{ viewer { accounts(filter: {accountTag: \"\(accountTag)\"}) { durableObjectsPeriodicGroups(limit: 1000, filter: {date_geq: \"2023-11-14\"}) { sum { rowsWritten } dimensions { objectId datetimeHour } } } } }")
         XCTAssertEqual(q[.sqlStorage], "{ viewer { accounts(filter: {accountTag: \"\(accountTag)\"}) { durableObjectsSqlStorageGroups(limit: 1000, filter: {date_geq: \"2023-11-13\"}) { max { storedBytes } } } } }")
         XCTAssertEqual(q[.kvStorage], "{ viewer { accounts(filter: {accountTag: \"\(accountTag)\"}) { durableObjectsStorageGroups(limit: 1000, filter: {date_geq: \"2023-11-13\"}) { max { storedBytes } } } } }")
     }
@@ -300,4 +306,53 @@ final class UsageTests: XCTestCase {
         XCTAssertNil(sumStore(3, [nil, nil]))
     }
 
+    // ---------- the rows written today ----------
+
+    /// The breakdown the server sends: who wrote today's rows and when.
+    func testTheRowsBreakdownIsRead() throws {
+        let raw = #"{"registry":1200,"inboxes":340,"other":9,"busiest":[{"pub":"PUB1","written":200},{"pub":"PUB2","written":120},{"pub":"PUB3","written":5}],"hours":[{"at":1700003600000,"written":150},{"at":1700000000000,"written":6}]}"#
+        let rows = UsageRows.parse(try JSONValue.parse(raw))
+        XCTAssertEqual(rows?.registry, 1200, "the registry's rows")
+        XCTAssertEqual(rows?.inboxes, 340, "the inboxes' rows")
+        XCTAssertEqual(rows?.other, 9, "the rows of the Durable Objects that are neither")
+        XCTAssertEqual(rows?.busiest.map(\.pub), ["PUB1", "PUB2", "PUB3"], "busiest first")
+        XCTAssertEqual(rows?.busiest.map(\.written), [200, 120, 5])
+        XCTAssertEqual(rows?.hours.map(\.at), [1_700_000_000_000, 1_700_003_600_000], "the hours in order")
+        XCTAssertEqual(rows?.hours.map(\.written), [6, 150])
+    }
+
+    /// The three busiest inboxes, and no more (the upstream's MAX_USAGE_INBOXES).
+    func testTheBusiestInboxesAreThreeAtMost() throws {
+        let raw = #"{"registry":0,"inboxes":0,"other":0,"busiest":[{"pub":"A","written":5},{"pub":"B","written":9},{"pub":"C","written":7},{"pub":"D","written":1}],"hours":[]}"#
+        let rows = UsageRows.parse(try JSONValue.parse(raw))
+        XCTAssertEqual(MAX_USAGE_INBOXES, 3)
+        XCTAssertEqual(rows?.busiest.map(\.pub), ["B", "C", "A"], "busiest first, three of them")
+        XCTAssertEqual(rows?.busiest.map(\.written), [9, 7, 5])
+    }
+
+    /// A missing or garbled field is nil, never a crash.
+    func testAGarbledRowsBreakdownIsNothing() throws {
+        XCTAssertNil(UsageRows.parse(try JSONValue.parse("null")), "the server sent no breakdown")
+        XCTAssertNil(UsageRows.parse(try JSONValue.parse("[]")))
+        XCTAssertNil(UsageRows.parse(try JSONValue.parse("{}")), "no fields at all")
+        XCTAssertNil(UsageRows.parse(try JSONValue.parse(#"{"registry":1,"inboxes":2}"#)), "the other fields are missing")
+        XCTAssertNil(UsageRows.parse(try JSONValue.parse(#"{"registry":"x","inboxes":2,"other":0,"busiest":[],"hours":[]}"#)), "a number that is not one")
+        XCTAssertNil(UsageRows.parse(try JSONValue.parse(#"{"registry":1,"inboxes":2,"other":0,"busiest":[{"pub":"A"}],"hours":[]}"#)), "a busy inbox without a count")
+        XCTAssertNil(UsageRows.parse(try JSONValue.parse(#"{"registry":1,"inboxes":2,"other":0,"busiest":[],"hours":[{"written":3}]}"#)), "an hour without a time")
+    }
+
+    /// The server's own answer: the rows of the breakdown and the days a
+    /// device is forgotten after.
+    func testTheAnswerCarriesTheRowsAndTheForgetDays() throws {
+        let raw = #"{"setup":true,"at":1700000000000,"lines":[],"parts":{},"turn":{},"own":{"members":3,"registryReads":10,"registryReadLimit":1000,"inboxReadLimit":500,"deviceForgetDays":30},"rows":{"registry":12,"inboxes":34,"other":0,"busiest":[],"hours":[]}}"#
+        let answer = Net.TodayUsage.parse(try JSONValue.parse(raw))
+        XCTAssertEqual(answer?.own.deviceForgetDays, 30, "the days a device is forgotten after")
+        XCTAssertEqual(answer?.rows?.registry, 12)
+        XCTAssertEqual(answer?.rows?.inboxes, 34)
+        // An answer without the breakdown (an older server) is not a crash.
+        let old = #"{"setup":true,"at":1700000000000,"lines":[],"parts":{},"turn":{},"own":{"members":1}}"#
+        let oldAnswer = Net.TodayUsage.parse(try JSONValue.parse(old))
+        XCTAssertNil(oldAnswer?.rows, "no breakdown in the answer")
+        XCTAssertEqual(oldAnswer?.own.deviceForgetDays, 0, "no days in the answer")
+    }
 }

@@ -159,7 +159,154 @@ struct UsageView: View {
                 .font(Cha7Type.note)
                 .lineSpacing(3)
                 .foregroundStyle(Cha7Palette.muted)
+        } else if line.key == .rowsWritten, let rows = answer.rows {
+            rowsView(rows, answer: answer)
         }
+    }
+
+    // ---------- who wrote today's rows ----------
+
+    /// The breakdown of today's rows: who wrote them (the registry, the
+    /// inboxes, the Durable Objects that are neither), the busiest inboxes
+    /// with their names, a bar per hour of the day and the busiest hour
+    /// (the web's `rowsWritten` branch of Usage.svelte).
+    @ViewBuilder
+    private func rowsView(_ rows: UsageRows, answer: Net.TodayUsage) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(rowsSummary(rows))
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
+            if !rows.busiest.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(rows.busiest, id: \.pub) { inbox in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(model.memberName(inbox.pub, in: nil))
+                                .font(Cha7Type.small)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Text(usageCount(Double(inbox.written)))
+                                .font(Cha7Type.digits(13.6))
+                                .foregroundStyle(Cha7Palette.muted)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+            if !rows.hours.isEmpty {
+                hoursView(rows.hours, at: answer.at)
+                if let peak = peakHour(rows.hours) {
+                    Text("Busiest hour \(hourText(peak.at)) (your time): \(usageCount(Double(peak.written))) rows.")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
+                }
+            }
+            if rows.other > 0 {
+                Text("Other: Durable Objects that are neither, such as the inbox of a removed member.")
+                    .font(Cha7Type.note)
+                    .foregroundStyle(Cha7Palette.muted)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Cha7Palette.border, lineWidth: 1))
+    }
+
+    /// "Registry 1,200 · inboxes 340 · other 9": who wrote today's rows.
+    private func rowsSummary(_ rows: UsageRows) -> String {
+        var pieces = ["Registry \(usageCount(Double(rows.registry)))",
+                      "inboxes \(usageCount(Double(rows.inboxes)))"]
+        if rows.other > 0 {
+            pieces.append("other \(usageCount(Double(rows.other)))")
+        }
+        return pieces.joined(separator: " · ")
+    }
+
+    /// One thin bar per hour of today, from 00:00 UTC up to the moment of
+    /// the answer, and the axis under them (the web's `allHours`).
+    ///
+    /// The bars are as wide as the space allows, up to 14 points each, and
+    /// the axis is as wide as the bars are (the web's `flex: 1; max-width:
+    /// 14px` and its `max-width: calc(var(--bars) * 16px)`).
+    private func hoursView(_ hours: [UsageRowsHour], at: Int64) -> some View {
+        let span = allHours(hours, at: at)
+        let top = max(1, hours.map(\.written).max() ?? 1)
+        return GeometryReader { geo in
+            let spacing: CGFloat = 2
+            let count = CGFloat(span.count)
+            let total = min(geo.size.width, count * 16)
+            let barWidth = max(1, min(14, (total - spacing * (count - 1)) / count))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .bottom, spacing: spacing) {
+                    ForEach(span, id: \.at) { hour in
+                        // The web's bars: rounded at the top (2px), square at the bottom.
+                        UnevenRoundedRectangle(topLeadingRadius: 2, bottomLeadingRadius: 0,
+                                              bottomTrailingRadius: 0, topTrailingRadius: 2,
+                                              style: .continuous)
+                            .fill(Cha7Palette.accent)
+                            .frame(width: barWidth, height: barHeight(hour.written, top))
+                            // The web's title on each bar: the hour and its rows.
+                            .help("\(hourText(hour.at)): \(usageCount(Double(hour.written)))")
+                    }
+                }
+                .frame(width: total, alignment: .leading)
+                .frame(height: 40, alignment: .bottom)
+                .accessibilityLabel("Rows written per hour today")
+                HStack {
+                    Text("\(hourText(span[0].at).prefix(2)):00")
+                    Spacer(minLength: 0)
+                    Text("\(hourText(span[span.count - 1].at).suffix(2)):00")
+                }
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
+                .frame(width: total)
+            }
+        }
+        .frame(height: 60)
+    }
+
+    /// Every hour from 00:00 UTC of the day up to the answer, the hours
+    /// without rows as 0 (the answer leaves them out).
+    private func allHours(_ hours: [UsageRowsHour], at: Int64) -> [UsageRowsHour] {
+        var by: [Int64: Int] = [:]
+        for hour in hours { by[hour.at] = hour.written }
+        let start = (at / 86_400_000) * 86_400_000
+        var out: [UsageRowsHour] = []
+        var t = start
+        while t <= at {
+            out.append(UsageRowsHour(at: t, written: by[t] ?? 0))
+            t += 3_600_000
+        }
+        return out
+    }
+
+    /// The height of a bar, as a share of the 40 points of the chart (the
+    /// web's `Math.max(4, written / top * 100)`; an hour without rows is a
+    /// hairline).
+    private func barHeight(_ written: Int, _ top: Int) -> CGFloat {
+        guard written > 0 else { return 0.4 }
+        return max(1.6, 40 * CGFloat(written) / CGFloat(top))
+    }
+
+    /// "09–10": an hour of the rows-written chart, in local time.
+    private func hourText(_ at: Int64) -> String {
+        func hour(_ t: Int64) -> String {
+            let date = Date(timeIntervalSince1970: Double(t) / 1000)
+            return String(format: "%02d", Calendar.current.component(.hour, from: date))
+        }
+        return "\(hour(at))–\(hour(at + 3_600_000))"
+    }
+
+    /// The busiest hour of the day; the first one when two tie.
+    private func peakHour(_ hours: [UsageRowsHour]) -> UsageRowsHour? {
+        var peak: UsageRowsHour? = nil
+        for hour in hours {
+            if let p = peak {
+                if hour.written > p.written { peak = hour }
+            } else {
+                peak = hour
+            }
+        }
+        return peak
     }
 
     // ---------- what cha7 stores ----------
@@ -180,7 +327,7 @@ struct UsageView: View {
                 Text(waitingText(s, answer: answer))
                     .font(Cha7Type.small)
                     .lineSpacing(3)
-                Text("Envelopes: messages, receipts, reactions, edits, copies for other devices. Each waits until every linked device of its owner has it, so a device that never comes back (cleared browser data, an old phone) keeps all of it here, until its owner forgets it in Settings › Devices or Server settings › Devices (below) does.")
+                Text("Envelopes: messages, receipts, reactions, edits, copies for other devices. Each waits until every linked device of its owner has it, so a device that never comes back (cleared browser data, an old phone) keeps all of it here, until its owner forgets it in Settings › Devices, or the server forgets it after \(forgetDaysText(answer)) (Server settings, below).")
                     .font(Cha7Type.note)
                     .lineSpacing(3)
                     .foregroundStyle(Cha7Palette.muted)
@@ -200,6 +347,13 @@ struct UsageView: View {
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Cha7Palette.border, lineWidth: 1))
+    }
+
+    /// "30 days": how long the server keeps a device that never comes back.
+    /// "the days set below" when the server has not said (0).
+    private func forgetDaysText(_ answer: Net.TodayUsage) -> String {
+        let days = answer.own.deviceForgetDays
+        return days > 0 ? "\(days) days" : "the days set below"
     }
 
     /// "Counted from the first 3 inboxes. 2 didn't answer."
