@@ -31,11 +31,12 @@ public let nearMaxHeldBytes = 250 * 1024 * 1024
 
 // MARK: - The file
 
-/// A photo, an audio or any other file of a nearby chat (the web's P2pFile).
+/// A photo, an audio or any other file of a P2P chat (the web's P2pFile).
 ///
-/// Held in memory, never stored: the bytes go when the chat ends, and the
-/// oldest ones go before that, to make room.
-public struct NearFile: Sendable, Equatable {
+/// The same file in a nearby chat (with QR codes) and in a P2P chat (with
+/// the server's envelopes): it is held in memory, never stored: the bytes go
+/// when the chat ends, and the oldest ones go before that, to make room.
+public struct P2PFile: Sendable, Equatable {
     /// What the file is: an image, an audio, a video or any other file.
     public var kind: MediaKind
     /// The type: one of the fixed ones of the kind, never the file's own claim.
@@ -82,6 +83,9 @@ public struct NearFile: Sendable, Equatable {
         self.gone = gone
     }
 }
+
+/// The file of a nearby chat: the same file of a P2P chat.
+public typealias NearFile = P2PFile
 
 // MARK: - The file that is picked
 

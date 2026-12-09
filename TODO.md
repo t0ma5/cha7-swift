@@ -569,19 +569,31 @@ for), and the usage card grew a breakdown of today's rows
     (mensaje, recibido, reaccion y fin).
   - La pantalla se abre desde la cabecera del chat (el boton con el icono del
     QR).
-  - Left: los archivos por ese canal (el web los manda en trozos de 16 KB) y
-    el chat P2P que pasa por el servidor.
+  - Left: nothing of this one: the files go by that channel (the web sends
+    them in 16 KB pieces) and the P2P chat that goes through the server is
+    done too.
 
 
-- [ ] **El chat P2P que pasa por el servidor.**
+- [x] **El chat P2P que pasa por el servidor.**
   - Web: `lib/p2p.svelte.ts` (el flujo), `components/P2PChat.svelte` (el
     chat), `components/P2PInfo.svelte` (la pagina del contacto: empezar o
     unirse a un P2P, como funciona, el relay-only y el camino a Nearby) y
     `lib/p2pwire.ts` (los fotogramas, que ya estan portados).
-  - Native: solo Nearby, que no usa servidor. Los fotogramas del canal ya
-    son los del web (`P2PWire.swift`), de modo que lo que falta es el
-    transporte (el servidor avisa, la conexion es de dispositivo a
-    dispositivo), la pantalla del chat y la del contacto.
+  - Native: hecho. `Cha7App/P2PChat.swift` es el flujo del web: la oferta
+    y la respuesta van como sobres firmados por el camino normal (el
+    servidor solo avisa), el canal de datos se abre de dispositivo a
+    dispositivo con STUN y, si no hay camino directo, con el relay (el
+    relay-only del web es el mismo interruptor que el de las llamadas), y
+    los mensajes, las reacciones, las citas y los archivos van por el canal
+    (`Cha7Core/P2PWire.swift`). `Cha7App/P2PChatView.swift` es la pantalla:
+    la pagina del contacto (empezar, unirse, declinar, la privacidad y el
+    camino a Nearby) y el chat. El boton del chat es el icono del P2P de
+    la cabecera, y la lista de chats dice "Wants a P2P chat" o "P2P chat
+    open", como el web. La linea que dice como acabo el ultimo P2P se ve
+    en el chat, como la de las llamadas.
+  - Adaptacion: la pagina del contacto y el chat son la misma ventana
+    (el web los tiene separados), y el menu de la burbuja es el del sistema
+    (el web tiene uno de dos columnas).
   - Privacidad: el servidor solo avisa; los mensajes y los archivos no
     pasan por el.
 
@@ -655,10 +667,16 @@ for), and the usage card grew a breakdown of today's rows
     sistema, que es lo mas parecido que hay en macOS
     (`Sources/Cha7App/MicWatcher.swift`).
 
-- [ ] **La pantalla de los mensajes con estrella.**
+- [x] **Los mensajes con estrella.**
   - Web: `lib/db.ts` (la columna) y `lib/chats.svelte.ts` (la lista).
-  - Native: la columna y el payload estan, la pantalla no; y
-    `Store.starMessage` no tiene test.
+  - Native: la columna, el payload y el modelo ya estaban; lo que faltaba
+    era la consulta y su test: `Store.listStarred(peer)` (las de ese chat,
+    las mas nuevas primero, las borradas fuera) y
+    `AppModel.starredMessages(peer)`, con test. La **pantalla** no se hace, y
+    no es un hueco: el web tampoco la tiene. Su `starred(peer)` no lo llama
+    ningun componente (el unico sitio donde se nombra la estrella es el
+    texto del almacenamiento), asi que una pantalla aqui seria una funcion
+    de mas y no un 1:1.
   - Privacidad: la estrella es de este equipo; el web tampoco la envia al
     servidor (la lista esta solo en la base local).
 

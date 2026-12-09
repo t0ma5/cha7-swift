@@ -362,6 +362,44 @@ final class Stage2StoreTests: XCTestCase {
                        "alice…lice")
     }
 
+    /// The stars of a chat: the rows with the mark, newest first, and only
+    /// those of that chat (`listStarred`).
+    ///
+    /// A star is a note of this device: it is never sent and never synced,
+    /// so the list is this device's own rows.
+    func testTheStarredMessagesOfAChat() async throws {
+        let store = try Store(path: ":memory:")
+        _ = await store.store([message("a", ts: 1), message("b", ts: 2), message("c", ts: 3)], now: now)
+        XCTAssertEqual(try store.listStarred(peer: "peerA").map(\.id), [], "nothing is starred yet")
+
+        // One of them is starred: the row keeps the mark and the list shows it.
+        var row = try XCTUnwrap(try store.message(peer: "peerA", id: "b"))
+        row.starred = true
+        _ = try store.save(row)
+        XCTAssertEqual(try store.listStarred(peer: "peerA").map(\.id), ["b"])
+        XCTAssertEqual(try XCTUnwrap(try store.message(peer: "peerA", id: "b")).starred, true)
+
+        // A star that is taken off is gone from the list, and the row is as
+        // it was.
+        row.starred = false
+        _ = try store.save(row)
+        XCTAssertEqual(try store.listStarred(peer: "peerA").map(\.id), [])
+
+        // Another chat's star is not this chat's list.
+        _ = await store.store([message("d", from: "peerB", ts: 4)], now: now)
+        var other = try XCTUnwrap(try store.message(peer: "peerB", id: "d"))
+        other.starred = true
+        _ = try store.save(other)
+        XCTAssertEqual(try store.listStarred(peer: "peerA").map(\.id), [])
+        XCTAssertEqual(try store.listStarred(peer: "peerB").map(\.id), ["d"])
+
+        // A deleted row is left out: there is nothing to star.
+        var deleted = try XCTUnwrap(try store.message(peer: "peerB", id: "d"))
+        deleted.deleted = true
+        _ = try store.save(deleted)
+        XCTAssertEqual(try store.listStarred(peer: "peerB").map(\.id), [])
+    }
+
     /// The SELECT list and the reader's column numbers are one list, not two
     /// files that drift apart (`Store.row` reads by index).
     func testTheColumnListIsWhatTheReaderReads() throws {

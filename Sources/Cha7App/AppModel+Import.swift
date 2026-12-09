@@ -182,14 +182,48 @@ extension AppModel {
             }
             let out = m.sender == me
             var text = m.text
-            if let media = m.media {
-                let label = Importer.missingLabel(media.kind)
-                text = text.isEmpty ? label : text + "\n" + label
+            var media: MediaMeta? = nil
+            var kind: MessageKind = .text
+            if let attached = m.media {
+                // The photos and the audio that are in the zip are kept: the
+                // file is written in the folder of this device and the bubble
+                // is a media one. The video and the rest stay a note (the
+                // web's `importHistory`).
+                let mime: String? = {
+                    guard let file = attached.file else { return nil }
+                    switch attached.kind {
+                    case .image: return Importer.imageMime(file)
+                    case .audio: return Importer.audioMime(file)
+                    default: return nil
+                    }
+                }()
+                let bytes: Data? = {
+                    guard let file = attached.file, let mime, !mime.isEmpty else { return nil }
+                    guard let data = try? picked.file(file), !data.isEmpty,
+                          data.count <= Blob.maxMediaBytes else { return nil }
+                    return data
+                }()
+                if let mime, let bytes, let ref = try? MediaFile.newRef(size: bytes.count),
+                   let store = mediaStore, (try? store.store(bytes, for: ref.id)) != nil {
+                    // The file is written in the folder of this device, so the
+                    // row can say it is here.
+                    let imported = Importer.importedMedia(kind: attached.kind, mime: mime,
+                                                          size: bytes.count, ref: ref,
+                                                          w: attached.w, h: attached.h,
+                                                          dur: attached.dur)
+                    media = imported.meta
+                    kind = imported.kind
+                } else {
+                    // The file is not here: the row says what was left out.
+                    let label = Importer.missingLabel(attached.kind)
+                    text = text.isEmpty ? label : text + "\n" + label
+                }
             }
-            guard !text.isEmpty else { continue }
+            guard !text.isEmpty || media != nil else { continue }
             var row = Message(peer: peer, id: id, out: out, ts: m.ts,
                               status: out ? .sent : .seen,
-                              type: "text", kind: .text, text: text)
+                              type: kind == .text ? "text" : kind.rawValue,
+                              kind: kind, text: text, media: media)
             if m.edited { row.edited = m.ts }
             // Where the message came from: the bubble says so next to its
             // time (the web's `imported`).

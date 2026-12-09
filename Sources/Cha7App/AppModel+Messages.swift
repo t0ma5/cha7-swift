@@ -386,6 +386,16 @@ extension AppModel {
         put(row)
     }
 
+    /// The starred messages of this chat, newest first (the web's
+    /// `starred`).
+    ///
+    /// A star is a note this person made on this device: it is never sent
+    /// and never synced, so the list is this device's own rows.
+    func starredMessages(peer: String) -> [Message] {
+        guard let store else { return [] }
+        return (try? store.listStarred(peer: peer)) ?? []
+    }
+
     /// Put a message's text on the pasteboard and hand back what went there.
     ///
     /// The text as it was written, markers and all: the web copies `m.text` for

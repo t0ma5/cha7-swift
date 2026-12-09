@@ -585,6 +585,14 @@ struct ChatListView: View {
         if model.calls.notes[chat.pub]?.kind == .missed {
             return "Missed call"
         }
+        // A P2P chat with this person: the request, or the chat that is open
+        // (the web's rows).
+        if model.p2p.invites[chat.pub] != nil {
+            return "Wants a P2P chat"
+        }
+        if model.p2p.session?.peer == chat.pub {
+            return "P2P chat open"
+        }
         // A group that waits for my answer says who added me (the web's row).
         if let group = chat.group, let invite = group.invite {
             let who = model.memberName(invite.by, in: group)

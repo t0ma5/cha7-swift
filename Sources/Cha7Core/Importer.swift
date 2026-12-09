@@ -407,6 +407,48 @@ public enum Importer {
         return "_\(what) not in the export_"
     }
 
+    /// The media of an imported message (the web's `importHistory`).
+    ///
+    /// The file is one of the export's own, so it is never uploaded: the row
+    /// says the file is here and it never goes to the server.
+    public struct ImportedMedia: Sendable, Equatable {
+        /// The media of the row.
+        public var meta: MediaMeta
+        /// The kind of the row (a media one).
+        public var kind: MessageKind
+
+        public init(meta: MediaMeta, kind: MessageKind) {
+            self.meta = meta
+            self.kind = kind
+        }
+    }
+
+    /// The media of an imported message (the web's `importHistory`).
+    ///
+    /// - Parameters:
+    ///   - kind: what the attachment is: an image or an audio (the web
+    ///     keeps only those two; the rest stays a note).
+    ///   - mime: the type of the file, one of the ones of that kind.
+    ///   - size: how many bytes the file has.
+    ///   - ref: the reference the file is stored under.
+    ///   - w: the width in px (an image).
+    ///   - h: the height in px (an image).
+    ///   - dur: the length in seconds (an audio).
+    public static func importedMedia(kind: ImportMedia.Kind, mime: String, size: Int,
+                                     ref: BlobRef, w: Double?, h: Double?,
+                                     dur: Double?) -> ImportedMedia {
+        let mediaKind: MediaKind = kind == .image ? .image : .audio
+        var meta = MediaMeta(id: ref.id, key: ref.key, nb: ref.nb, n: ref.n,
+                             size: size, kind: mediaKind, mime: mime,
+                             have: true, uploaded: true)
+        if mediaKind == .image, let w, let h { meta.w = w; meta.h = h }
+        if mediaKind == .audio, let dur { meta.dur = dur }
+        // A voice note (.opus / .ogg) shows as a voice message; any other
+        // audio file as "Audio".
+        if mediaKind == .audio, mime != "audio/ogg" { meta.fname = "Audio" }
+        return ImportedMedia(meta: meta, kind: MessageKind(rawValue: mediaKind.rawValue) ?? .text)
+    }
+
     /// The image types cha7 can show, by file name.
     public static func imageMime(_ file: String) -> String? {
         let f = file.lowercased()

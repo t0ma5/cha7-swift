@@ -230,6 +230,8 @@ final class AppModel: ObservableObject {
 
     /// The subscriptions that keep the calls' changes reaching the views.
     private var callCancellables: Set<AnyCancellable> = []
+    /// The subscriptions that keep the P2P chat's changes reaching the views.
+    private var p2pCancellables: Set<AnyCancellable> = []
 
     /// The calls of this device: one at a time.
     ///
@@ -252,6 +254,26 @@ final class AppModel: ObservableObject {
         calls.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &callCancellables)
         return calls
+    }()
+
+    /// The P2P chat of this device: one at a time (the web's `chats.p2p`).
+    ///
+    /// It is made when it is first asked for: it needs the account's key and
+    /// the way to send a signal, and both are known later.
+    lazy var p2p: P2PChat = {
+        let chat = P2PChat(myPub: myPub,
+                           signal: { [weak self] peer, payload in
+                               await self?.sendSignal(peer, payload)
+                           },
+                           relays: { [weak self] fresh in
+                               AppModel.iceServers(await self?.turnRelays(fresh: fresh) ?? [])
+                           },
+                           relayOnly: { [weak self] in self?.relayOnly ?? false })
+        // The screen of the chat reads the chat's own object through the
+        // model, so the model has to say that something changed.
+        chat.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &p2pCancellables)
+        return chat
     }()
 
     /// The calls of a group: one at a time, like the 1:1 ones.
@@ -805,6 +827,9 @@ final class AppModel: ObservableObject {
                 // A call (or the end of one) came in: the calls' own rules
                 // decide what it means (the web's `calls.onSignal`).
                 calls.onSignal(from: from, payload: payload, age: age, late: late)
+                // And a P2P chat: the offer, the answer, or the end of it
+                // (the web's `p2p.onSignal`).
+                p2p.onSignal(from: from, payload: payload, age: age, late: late)
             case .groupCall(let from, let group, let payload, let age, let late):
                 // The signalling of a call in a group (the web's
                 // `groupcall.onSignal`).
@@ -1198,9 +1223,35 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okNearby = Snapshot.sheet(to: dir + "/nearby.png")
         AppModel.nearbyState.peer = nil
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby
+        // The P2P chat: the page that starts it, and then the chat itself
+        // with its bubbles. Both are sheets of their own.
+        AppModel.p2pState.peer = P2PPeer(id: Sample.peerAKey)
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okP2P = Snapshot.sheet(to: dir + "/p2p.png")
+        // And the chat, with a few messages in it.
+        p2p.session = P2PChat.Session(peer: Sample.peerAKey, sid: "snapshot", state: .connected)
+        var p2pMessages: [P2PMessage] = []
+        p2pMessages.append(P2PMessage(id: "abcdefghijklmnopqrstuv", out: false,
+                                      text: "This chat goes straight between the two devices.",
+                                      ts: Date().millisSinceEpoch - 120_000))
+        p2pMessages.append(P2PMessage(id: "bcdefghijklmnopqrstuvw", out: true,
+                                      text: "And none of it is saved.",
+                                      ts: Date().millisSinceEpoch - 60_000, acked: true))
+        if let bytes = Sample.sunset() {
+            let file = P2PFile(kind: .image, mime: "image/png", size: bytes.count,
+                               name: "sunset.png", w: 400, h: 300, done: bytes.count, bytes: bytes)
+            p2pMessages.append(P2PMessage(id: "cdefghijklmnopqrstuvx", out: false, text: "",
+                                          ts: Date().millisSinceEpoch, file: file))
+        }
+        p2p.messages = p2pMessages
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okP2PChat = Snapshot.sheet(to: dir + "/p2p-chat.png")
+        p2p.messages = []
+        p2p.session = nil
+        AppModel.p2pState.peer = nil
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + usage.png + welcome.png + search.png + reply.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

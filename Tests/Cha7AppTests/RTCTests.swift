@@ -46,7 +46,7 @@ final class RTCTests: XCTestCase {
         // The frame that arrives on the other side.
         let received = expectation(description: "the frame arrives")
         var what = ""
-        answerer.onMessage = { data in
+        answerer.onMessage = { data, _ in
             what = String(data: data, encoding: .utf8) ?? ""
             received.fulfill()
         }

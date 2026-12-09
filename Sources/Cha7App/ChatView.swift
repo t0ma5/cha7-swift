@@ -75,6 +75,9 @@ struct ChatView: View {
     /// The nearby chat that is open: the app's own state, and this view has
     /// to watch it, or the sheet would only open when something else moved.
     @ObservedObject private var nearby = AppModel.nearbyState
+    /// The P2P chat that is open: the app's own state, and this view has to
+    /// watch it, or the sheet would only open when something else moved.
+    @ObservedObject private var p2pState = AppModel.p2pState
     /// The importer, open.
     @State private var importOpen = false
     /// The day in the picker.
@@ -123,7 +126,7 @@ struct ChatView: View {
         // the name with the tick of a contact whose safety number I compared,
         // and the sub-line under it (the web's header, ChatView.svelte:2650).
         .navigationTitle(title)
-        .toolbar { headerTitle; selectionTools; dateTools; timerTools; galleryTools; callTools; nearbyTools; importTools }
+        .toolbar { headerTitle; selectionTools; dateTools; timerTools; galleryTools; callTools; p2pTools; nearbyTools; importTools }
         .onAppear {
             // A quote picked in another chat belongs to that chat.
             model.draft.clear()
@@ -144,6 +147,14 @@ struct ChatView: View {
         .sheet(isPresented: $importOpen) {
             ImportChatSheet(peer: peer)
                 .environmentObject(model)
+        }
+        // The P2P chat with this contact: the page that starts it and the
+        // chat itself (the web's P2PInfo and P2PChat).
+        .sheet(item: p2pPeer) { peer in
+            P2PChatView(peer: peer.id, peerName: contact?.displayName ?? peer.id) {
+                p2pState.peer = nil
+            }
+            .environmentObject(model)
         }
         // The nearby chat: a P2P chat with no server at all, set up by QR
         // codes (the web opens it from the P2P page of the contact).
@@ -321,6 +332,15 @@ struct ChatView: View {
             .accessibilityLabel("Import a chat history")
         }
     }
+    /// The P2P chat of this contact: the sheet is the app's own, so the
+    /// picture that shows it is the same door the chat opens.
+    private var p2pPeer: Binding<P2PPeer?> {
+        Binding(get: {
+            guard p2pState.peer?.id == peer else { return nil }
+            return p2pState.peer
+        }, set: { p2pState.peer = $0 })
+    }
+
     /// The nearby chat of this contact: the sheet is the app's own, so the
     /// picture that shows it is the same door the chat opens.
     private var nearbyPeer: Binding<NearbyPeer?> {
@@ -342,6 +362,22 @@ struct ChatView: View {
                 }
                 .help("Nearby (no internet)")
                 .accessibilityLabel("Nearby (no internet)")
+            }
+        }
+    }
+
+    /// The P2P chat button (the web's "P2P Cha7"): only for a contact of
+    /// mine, never for a group nor for my own devices.
+    private var p2pTools: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if let contact, contact.status == .accepted, contact.group == nil, peer != model.myPub {
+                Button {
+                    p2pState.peer = P2PPeer(id: peer)
+                } label: {
+                    FaIcon("p2p", size: 16)
+                }
+                .help("P2P Cha7")
+                .accessibilityLabel("P2P Cha7")
             }
         }
     }
@@ -914,6 +950,80 @@ struct ChatView: View {
                 }
                 .cha7Note()
             }
+            // A request for a P2P chat: it lasts a minute, so it is big
+            // and plain, with one tap to join (the web's `p2preq`).
+            if model.p2p.invites[peer] != nil, canP2p {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        FaIcon("p2p", size: 13.6)
+                            .foregroundStyle(Cha7Palette.accent)
+                        Text("\(contact?.displayName ?? peer) wants a P2P chat")
+                            .font(Cha7Type.body.weight(.semibold))
+                            .foregroundStyle(Cha7Palette.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("A P2P chat goes straight between the two devices: you both see each other's IP address, and nothing is saved. It ends when either of you closes it.")
+                        .font(Cha7Type.note)
+                        .foregroundStyle(Cha7Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if model.p2p.notes[peer] == .norelay {
+                        Text("The relay isn't available right now (relay only is on): try Join again in a moment.")
+                            .font(Cha7Type.note)
+                            .foregroundStyle(Cha7Palette.yellow)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 8) {
+                        Button { Task { await model.p2p.join(peer) } } label: {
+                            Text("Join").cha7Button()
+                        }
+                        .buttonStyle(.plain)
+                        Button { model.p2p.decline(peer) } label: {
+                            Text("Decline").cha7Button(.ghost)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .cha7Note()
+            }
+            // The P2P chat with this contact is open: the way in, and the way
+            // out (the web's own line).
+            if model.p2p.session?.peer == peer {
+                HStack(spacing: Cha7Metrics.gap) {
+                    FaIcon("p2p", size: 13.6)
+                        .foregroundStyle(Cha7Palette.accent)
+                    Text("P2P chat is open")
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.text)
+                    Spacer()
+                    Button { p2pState.peer = P2PPeer(id: peer) } label: {
+                        Text("Open").cha7Button(.ghost)
+                    }
+                    .buttonStyle(.plain)
+                    Button { model.p2p.end() } label: {
+                        Text("End").cha7Button(.ghost)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .cha7Note()
+            }
+            // How the last P2P chat with this person ended: a line in this
+            // chat, never a stored message (the web's p2pNote).
+            if let note = model.p2p.notes[peer] {
+                HStack(spacing: Cha7Metrics.gap) {
+                    FaIcon("p2p", size: 13.6)
+                        .foregroundStyle(Cha7Palette.accent)
+                    Text(p2pNoteLine(note, name: contact?.displayName ?? peer))
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.text)
+                    Spacer()
+                    Button { model.p2p.clearNote(peer) } label: {
+                        FaIcon("close", size: 13.6)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Put it away")
+                }
+                .cha7Note()
+            }
             // The line about the last call with this person, and the one
             // about the last call of the group (the web's callNote).
             if let note = model.calls.notes[peer] {
@@ -951,6 +1061,13 @@ struct ChatView: View {
         }
         .padding(.horizontal, logInset)
         .padding(.vertical, Cha7Metrics.gap)
+    }
+
+    /// Whether a P2P chat can be started with this contact at all (the
+    /// web's `canP2p`).
+    private var canP2p: Bool {
+        guard let contact else { return false }
+        return contact.status == .accepted && contact.group == nil && peer != model.myPub
     }
 
     /// Who added me to this group, and to which one (the web's own words).

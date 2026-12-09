@@ -350,6 +350,22 @@ public final class Store: Sendable {
         return out
     }
 
+    /// The starred messages of one chat, newest first, over the whole stored
+    /// history (`listStarred`).
+    ///
+    /// A star is this device's own business: it is never sent and never
+    /// synced, so the query reads this device's rows and nothing else. A
+    /// deleted row is left out: there is nothing to star.
+    public func listStarred(peer: String, limit: Int = 200) throws -> [Message] {
+        var out: [Message] = []
+        try db.query("""
+            SELECT \(Self.columns) FROM messages
+            WHERE peer = ? AND starred = 1 AND deleted = 0
+            ORDER BY ts DESC, id DESC LIMIT ?
+            """, [.text(peer), .integer(Int64(limit))]) { out.append(Self.row($0)) }
+        return out
+    }
+
     /// One row. nil when it is not here.
     public func message(peer: String, id: String) throws -> Message? {
         var out: Message?

@@ -64,7 +64,12 @@ public final class RTCPeer: NSObject, @unchecked Sendable {
     /// What arrives over the channel, as a frame of the call.
     public var onFrame: ((CallFrame) -> Void)?
     /// What arrives over the channel, raw (the text of a P2P chat, of Nearby).
-    public var onMessage: ((Data) -> Void)?
+    /// What came over the channel of the data: the bytes, and whether they
+    /// are the bytes of a file (the web tells the two apart with the binary
+    /// flag of the channel).
+    public var onMessage: ((Data, Bool) -> Void)?
+    /// The channel of the data opens (true) or closes (false).
+    public var onChannel: ((Bool) -> Void)?
     /// What the camera and the microphone give.
     public var onTrack: ((RTCAudioTrack?, RTCVideoTrack?) -> Void)?
 
@@ -552,6 +557,9 @@ extension RTCPeer: RTCPeerConnectionDelegate {
     public func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {
         dataChannel.delegate = self
         channel = dataChannel
+        // The channel of the other side arrives already open, so the state
+        // change may have come before: the chat is told here.
+        if dataChannel.readyState == .open { onChannel?(true) }
     }
 }
 
@@ -564,11 +572,14 @@ extension RTCPeer: RTCDataChannelDelegate {
         if dataChannel.readyState == .open {
             if channel == nil { channel = dataChannel }
             if channel === dataChannel { dataChannel.delegate = self }
+            onChannel?(true)
+        } else if dataChannel.readyState == .closed {
+            onChannel?(false)
         }
     }
 
     public func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
-        onMessage?(buffer.data)
+        onMessage?(buffer.data, buffer.isBinary)
         guard let text = String(data: buffer.data, encoding: .utf8) else { return }
         guard let frame = parseCallFrame(text) else { return }
         onFrame?(frame)

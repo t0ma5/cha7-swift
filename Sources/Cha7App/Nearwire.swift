@@ -513,8 +513,8 @@ public final class NearChat: ObservableObject {
     /// that go into the code are the ones of this network.
     private func newPeer() -> RTCPeer {
         let peer = RTCPeer(label: "cha7", relay: .direct, relays: [], media: .data, stun: false)
-        peer.onMessage = { [weak self] data in
-            Task { @MainActor in self?.receive(data) }
+        peer.onMessage = { [weak self] data, binary in
+            Task { @MainActor in self?.receive(data, binary: binary) }
         }
         peer.onState = { [weak self] state in
             Task { @MainActor in self?.onState(state) }
@@ -525,17 +525,18 @@ public final class NearChat: ObservableObject {
 
     /// What came over the channel.
     ///
-    /// The frames are text and the bytes of a file are not: a frame is read
-    /// first, and what is left is the bytes of the file that is coming in.
-    /// (The web tells the two apart with the binary flag of the channel; the
-    /// app's channel hands over only the bytes.)
-    private func receive(_ data: Data) {
-        if let text = String(data: data, encoding: .utf8), text.first == "{",
-           let frame = p2pParseFrame(text) {
-            handle(frame)
+    /// The frames are text and the bytes of a file are not: the channel says
+    /// which one it is (the web's binary flag), so a frame is never taken for
+    /// the bytes of a file.
+    private func receive(_ data: Data, binary: Bool) {
+        if binary {
+            onBytes(data)
             return
         }
-        onBytes(data)
+        guard let text = String(data: data, encoding: .utf8),
+              let frame = p2pParseFrame(text)
+        else { return }
+        handle(frame)
     }
 
     /// One frame that arrived.
