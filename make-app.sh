@@ -32,8 +32,12 @@ else
   echo "warning: no WebRTC.framework in $BIN: the app will not start without it" >&2
   exit 1
 fi
-# The path the framework is looked for in: next to the binary's folder.
-install_name_tool -add_rpath "@executable_path/Frameworks" "$APP/Contents/MacOS/cha7" 2>/dev/null || true
+# The path the framework is looked for in: Contents/Frameworks is one
+# level up from the binary (which is in Contents/MacOS), so the path is
+# @executable_path/../Frameworks. With @executable_path/Frameworks the
+# binary looks in Contents/MacOS/Frameworks, where the framework is not,
+# and the app dies at launch with "Library not loaded".
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/cha7" 2>/dev/null || true
 
 # The resources SwiftPM builds for the app (the web client's own font and its
 # licence) travel in a bundle next to the binary: the app looks for it inside
