@@ -208,9 +208,41 @@ linea del web y se busco su equivalente en la app nativa. Ninguno es una suspici
     `pinWrapKey`, `wrapDbKey`, `sealMessage`, y el `setDbKey`/`recryptAll` de
     `lib/db.ts`). **CERRADO**: `Cha7Core/DbCrypto.swift` y `Store.setDbKey`/`recryptAll`
     sellan las filas con XChaCha20-Poly1305 cuando el cierre esta puesto, con
-    los mismos vectores que el web. Los archivos de medios (las fotos y los
-    videos de la carpeta de este equipo) siguen en claro en el disco: el web
-    tambien los sella (`sealMedia`), y eso es lo que queda.
+    los mismos vectores que el web. Y tambien los **archivos de medios** (las
+    fotos y los videos de la carpeta de este equipo): `MediaStore.setDbKey` y
+    `MediaStore.recryptAll` los sellan con la misma clave y los abren otra vez
+    al quitar el cierre, como el web con `sealMedia`. Un archivo sellado lleva
+    la marca `cha7m1` y sin la clave no se abre. El caso de quitar el cierre
+    tambien esta cableado como el web (`mig: 'off'`: el registro dice primero
+    que se esta quitando, y un cierre a medias lo termina el siguiente
+    desbloqueo, avisando al servidor y no dejando filas selladas).
+
+### 4.1 bis Funcionalidad de pantalla que faltaba (cerrada en esta ronda)
+
+Una segunda auditoria, con dos workers de solo lectura, comparo los 35
+componentes del web (`web/src/components/*.svelte`) con las vistas nativas y
+devolvio 25 diferencias reales. Todas estan cerradas:
+
+| Que faltaba | Donde esta ahora |
+|---|---|
+| `Reply privately` en el menu de un mensaje de otro miembro de un grupo (`ChatView.svelte:3191`) | `AppModel+MessageActions.swift` (la cita espera y el 1:1 se abre) y `MessageBubble.swift` |
+| El boton `Add` / `Open chat` de la tarjeta de contacto compartida (`ChatView.svelte:3526-3528`) | `SharedCards.swift`, con las etiquetas `You`, `Blocked` y `Contact` |
+| `Copy coordinates` (`ChatView.svelte:3198` y `:3539`) | `SharedCards.swift` y `MessageBubble.swift`, con el formato del web (`%.5f, %.5f`) |
+| El boton `Message` y el boton `Add contact` de cada miembro del grupo (`ChatView.svelte:2884-2886`) | `GroupPanelView.swift` |
+| La confirmacion en dos pasos de `Make owner`, `Remove` y `Leave group` (`ChatView.svelte:2878-2879` y `:2942-2946`) | `AppModel+GroupPanel.swift` (`Yes, make owner`, `Yes, remove`, `Keep`, `Yes, leave group`, `Stay`) |
+| El aviso del dueño (`You own this group: make another member the owner before you leave.`) | `GroupPanelView.swift` |
+| El boton de busqueda en la cabecera del chat | `ChatView.swift` (la misma busqueda que la ⌘F) |
+| Los tres chips y el lema de la bienvenida (`Welcome.svelte:269-273`) | `WelcomeView.swift` |
+| El estado de solo-lectura en un grupo del que se salio (`You left this group.`, `You were removed from this group.`, `You are not in this group.`) | `AppModel+ChatStates.swift` y `Composer.swift` |
+| El subtitulo del grupo (`{n} members · encrypted`) y los estados `you left` / `you were removed` / `invited` | `AppModel+ChatStates.swift` |
+| El aviso de la cuenta borrada (`Account removed, sorry.`) | `AppModel+ChatStates.swift` |
+| El panel `How it works` del P2P y el texto de privacidad completo | `P2PChatView.swift` |
+| Los vacios de la lista por pestana (`No unread chats.`, `No group chats yet.`) | `ChatListView.swift` |
+| El aviso de falta de conexion en la pantalla del cierre | `LockScreen.swift`, con el monitor del sistema (`Connectivity.swift`) |
+| El estado de la migracion del cierre (`Encrypting…`, `Removing the lock…`, la barra y el `Try again`) | `AppModel+DbKey.swift` (`LockMigration`) y `LockScreen.swift`, y la fila de Ajustes (`SettingsView.swift`) |
+| Las palabras del cierre para el registro que ya no esta (`The PIN can't open this device any more...`) y el aviso final del PIN equivocado | `LockScreen.swift` |
+| `Forward` (no `Forward to…`), `File` y `Location` (no `Photo, audio or file` y `Place`), `Editing` con la previsualizacion aparte | `MessageBubble.swift`, `AlbumGrid.swift`, `Composer.swift` |
+| `P2P chat and calls: relay only` en Ajustes, `Photos, videos, audio and files` | `SettingsView.swift` |
 
 ### 4.2 Lo que no se hace, a proposito
 

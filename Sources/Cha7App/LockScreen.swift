@@ -11,7 +11,7 @@
 // derives) and the token the inbox hands out, and the PIN is checked by the
 // inbox — a wrong PIN is counted there (10 tries, then the inbox deletes the
 // record). What this device keeps locally: the salt, the proof, the id, the
-// token, the inbox's secret (unused — this app does not seal its database),
+// token, the inbox's secret (the half that wraps the database key),
 // and the panic PIN's own hash (the panic PIN is recognised here, without
 // the network, and wipes the device). A wrong answer shows the count; ten
 // wrong tries show the gone state, and only "Forgot the PIN?" gets past it.
@@ -23,8 +23,8 @@
 // the web's own words and keeps the way out the web offers.
 //
 // The finger is the native of the web's passkey unlock (there the passkey's
-// PRF unwraps the database key; this app does not seal its database, so the
-// unlock secret is kept in the Keychain behind the biometry of this Mac —
+// PRF unwraps the database key; here the database key travels with the
+// unlock secret, which is kept in the Keychain behind the biometry of this Mac —
 // see AppModel+LockBiometrics.swift). The button carries the system's own
 // name for the finger of this Mac: Touch ID or Face ID.
 
@@ -52,8 +52,8 @@ struct LockRecord: Sendable, Equatable {
     /// (43 characters). The record is meaningless without it — the server
     /// refuses a proof for a record it doesn't know or that shows no token.
     var tok: String?
-    /// The inbox's secret for the PIN. Stored in the kv row, never logged;
-    /// unused here — this app does not seal its database.
+    /// The inbox's secret for the PIN: the half that, together with the PIN's
+    /// own half, wraps the database key. Stored in the kv row, never logged.
     var s: String?
     /// The panic PIN's own salt and local hash: 16-byte salt, HKDF
     /// (cha7-lock-panic-local) base64url. nil when no panic PIN is set.
@@ -169,6 +169,9 @@ struct LockScreen: View {
 
     private var left: Int { LOCK_MAX_TRIES - (model.lockRecord?.tries ?? 0) }
     private var gone: Bool { left <= 0 }
+    /// Whether the finger can open the lock: the web asks for it in the same
+    /// words it offers the way out.
+    private var hasFinger: Bool { model.biometricUnlockOn }
 
     var body: some View {
         VStack(spacing: Cha7Metrics.gap * 2) {
@@ -180,9 +183,14 @@ struct LockScreen: View {
                 .tracking(-0.38)
                 .foregroundStyle(Cha7Palette.text)
             biometricView
-            // The web's three states: the PIN, the copy that is too old, and
-            // the record that is gone.
-            if case .stale = model.lockState {
+            // The web's screen while an interrupted change of the lock is
+            // being finished (LockScreen.svelte:167): it takes the place of
+            // the PIN, not of the rest of the screen.
+            if let migration = model.lockMigration {
+                migrationView(migration)
+            } else if case .stale = model.lockState {
+                // The web's three states: the PIN, the copy that is too old,
+                // and the record that is gone.
                 staleView
             } else if model.lockState == .gone || gone {
                 goneView
@@ -199,6 +207,39 @@ struct LockScreen: View {
         .padding(40)
         .background(Cha7Palette.bg)
         .task { model.refreshLockBiometry() }
+    }
+
+    /// The web's screen while an interrupted change of the lock is being
+    /// finished (`LockScreen.svelte:167-176`): the title says what is being
+    /// done, the bar says how far it has gone, and when it does not finish
+    /// there is a way to try again.
+    private func migrationView(_ migration: LockMigration) -> some View {
+        VStack(spacing: Cha7Metrics.gap) {
+            Text(migration == .removing ? "Removing the lock…" : "Encrypting…")
+                .font(Cha7Type.bodyMedium)
+                .foregroundStyle(Cha7Palette.text)
+            ProgressView(value: model.lockMigrationProgress ?? 0)
+                .frame(width: 240)
+            Text("Finishing what was interrupted. Keep cha7 open.")
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.muted)
+            if migration == .stuck {
+                if let error = model.lockMigrationError {
+                    Text(error)
+                        .font(Cha7Type.small)
+                        .foregroundStyle(Cha7Palette.danger)
+                }
+                Button("Try again") { tryAgain() }
+                    .cha7Button(.primary)
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// The web's "Try again": the page is reloaded and the work is tried
+    /// again from the start.
+    private func tryAgain() {
+        Task { await model.retryLockMigration() }
     }
 
     /// The finger's button, with the system's own name for the finger of this
@@ -239,10 +280,17 @@ struct LockScreen: View {
         }
     }
 
+    /// The record that is gone: the PIN will never open this device again.
+    /// The web's words, and the web's two ways out (the web's LockScreen.svelte).
     private var goneView: some View {
         VStack(spacing: Cha7Metrics.gap) {
-            Text("The server no longer takes this PIN: the record at the inbox is gone.")
-                .cha7Note()
+            Text("The PIN can't open this device any more: it was wrong \(LOCK_MAX_TRIES) times, or this device was forgotten from another one.")
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.danger)
+            Text(hasFinger
+                 ? "Face ID / fingerprint still works."
+                 : "What is stored here can never be read again. Delete it, then restore a backup or link this device again.")
+                .font(Cha7Type.small)
                 .foregroundStyle(Cha7Palette.muted)
             wipeBox
         }
@@ -269,13 +317,45 @@ struct LockScreen: View {
             .frame(minWidth: 160)
             .keyboardShortcut(.return, modifiers: [])
             .disabled(busy || pin.isEmpty)
+            // The web's warning: the last tries say what happens after them.
             if left < LOCK_MAX_TRIES {
-                Text("Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left.")
+                Text(wrongPinWarning)
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.danger)
             }
+            // The web's notice when there is no connection: the PIN is
+            // checked by the server, so it needs the internet. The state
+            // comes from the system's own path monitor, not from the socket:
+            // the socket is stopped while the app is locked. And it is only
+            // drawn when the monitor has answered and says there is no route
+            // (nil means "not known yet").
+            if model.networkReachable == false {
+                Text(offlineNotice)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
+            }
             wipeBox
         }
+    }
+
+    /// The web's warning after a wrong PIN: with three tries left or fewer
+    /// it says what happens when they are gone, and whether what is stored
+    /// here can still be read.
+    private var wrongPinWarning: String {
+        let base = "Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left"
+        guard left <= 3 else { return base + "." }
+        let after = "after that the PIN stops working for good"
+        let lost = hasFinger ? "" : ", and what is stored here can never be read again"
+        return base + ": " + after + lost + "."
+    }
+
+    /// The web's notice when the device has no connection: the PIN is
+    /// checked by the server, so it needs the internet — but the finger does
+    /// not.
+    private var offlineNotice: String {
+        hasFinger
+        ? "No connection. The PIN is checked with the server, so it needs the internet; Face ID / fingerprint works without."
+        : "No connection. The PIN is checked with the server, so it needs the internet."
     }
 
     /// The web's "Forgot the PIN?": a second screen in the middle of this one,

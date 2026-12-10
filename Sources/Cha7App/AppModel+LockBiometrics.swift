@@ -3,9 +3,10 @@
 //
 // The web client unlocks with a passkey whose PRF output unwraps the database
 // key (web/src/lib/lockcrypto.ts: bioWrapKey + wrapDbKey/unwrapDbKey), and
-// that unlock works without a network. This app does not seal its database
-// (that is another gap of this port), so the native equivalent of "a key only
-// the finger can release" is the system's own Keychain: the lock's unlock
+// that unlock works without a network. This app seals its database with
+// that key too, and the finger's copy of the key travels with the unlock
+// secret, so the native equivalent of "a key only the finger can release"
+// is the system's own Keychain: the lock's unlock
 // secret goes into an item of this app behind the biometry of this Mac
 // (.biometryCurrentSet, .userPresence when no finger is enrolled), and the
 // finger is asked by LocalAuthentication — the same gate the seed's uses (see

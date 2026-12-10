@@ -416,6 +416,15 @@ struct MessageBubble: View {
         model.isFrozen(message.peer)
     }
 
+    /// Whether this message may be answered alone, in the chat with the
+    /// member who wrote it: in a group, on another member's message, and only
+    /// when that member is a contact of mine (the web's `replyPrivately`).
+    private var canReplyPrivately: Bool {
+        MessageActions.canReplyPrivately(message: message,
+                                         isGroup: model.groupInfo(of: message.peer) != nil,
+                                         isContact: { model.isContact($0) })
+    }
+
     /// Whether the chat is dead: mirrors the composer's `words.blocked`.
     private var chatBlocked: Bool {
         let contact = model.chats.first { $0.pub == message.peer }
@@ -523,9 +532,9 @@ struct MessageBubble: View {
                     }
                 }
         } else if let card = message.card {
-            // A shared contact: a card with the name and the key, and an
-            // "Add" button that never adds anyone by itself (the web's
-            // `card`).
+            // A shared contact: a card with the name, the word "Contact" and
+            // a button that never adds anyone by itself: "Add" for a
+            // stranger, "Open chat" for a contact of mine (the web's `card`).
             SharedContactCard(card: card)
         } else if let place = message.loc {
             // A shared place: the coordinates as text, and a link to a maps
@@ -973,12 +982,38 @@ struct MessageBubble: View {
                 }
             }
         }
+        // In a group, on the message of another member: answer them alone, in
+        // the chat with them (the web's `replyPrivately`).
+        if canReplyPrivately {
+            Button {
+                model.replyPrivately(to: message)
+            } label: {
+                Label {
+                    Text("Reply privately")
+                } icon: {
+                    FaIcon("user", size: 13.6)
+                }
+            }
+        }
         if !message.deleted && !message.text.isEmpty && message.once == nil {
             Button {
                 model.copyText(of: message)
             } label: {
                 Label {
                     Text("Copy")
+                } icon: {
+                    FaIcon("copy", size: 13.6)
+                }
+            }
+        }
+        // A shared place: the coordinates on the pasteboard, as they are
+        // shown (the web's `copyCoords`).
+        if !message.deleted, let place = message.loc {
+            Button {
+                model.copyCoordinates(place)
+            } label: {
+                Label {
+                    Text("Copy coordinates")
                 } icon: {
                     FaIcon("copy", size: 13.6)
                 }
@@ -991,7 +1026,7 @@ struct MessageBubble: View {
                 ForwardPicker.shared.begin([message])
             } label: {
                 Label {
-                    Text("Forward to…")
+                    Text("Forward")
                 } icon: {
                     FaIcon("forward", size: 13.6)
                 }
@@ -1110,11 +1145,11 @@ struct MessageBubble: View {
 
 /// The web's per-message menu, drawn as a panel of its own (WEB-UI-SPEC `5).
 ///
-/// The order is the web's, word for word: the reaction row, then Reply, Copy
-/// text, Forward, Edit, Select, Pin, the delivery stamps, and the two deletes
-/// at the end, apart. It is a panel and not a native menu because the first
-/// item is a ROW of six emoji, and a native menu cannot lay its items out
-/// side by side.
+/// The order is the web's, word for word: the reaction row, then Reply,
+/// Reply privately, Copy text, Copy coordinates, Forward, Edit, Select, Pin,
+/// the delivery stamps, and the two deletes at the end, apart. It is a panel
+/// and not a native menu because the first item is a ROW of six emoji, and a
+/// native menu cannot lay its items out side by side.
 struct MessageMenuPanel: View {
     let message: Message
     /// The chat is frozen: nothing can be changed in it.
@@ -1190,16 +1225,31 @@ struct MessageMenuPanel: View {
         let action: () -> Void
     }
 
-    /// The entries the message offers, in the web's order: Reply, Copy,
-    /// Forward, Edit, Select, Pin. An entry that is missing leaves no hole:
-    /// the rest move up (the web's two columns).
+    /// The entries the message offers, in the web's order: Reply, Reply
+    /// privately, Copy, Copy coordinates, Forward, Edit, Select, Pin. An entry
+    /// that is missing leaves no hole: the rest move up (the web's two
+    /// columns).
     private var entries: [Entry] {
         var out: [Entry] = []
         if !message.deleted && !frozen {
             out.append(Entry(title: "Reply", icon: "reply") { model.beginReply(message) })
         }
+        // In a group, on the message of another member: answer them alone, in
+        // the chat with them (the web's `replyPrivately`).
+        if canReplyPrivately {
+            out.append(Entry(title: "Reply privately", icon: "user") {
+                model.replyPrivately(to: message)
+            })
+        }
         if !message.deleted && !message.text.isEmpty && message.once == nil {
             out.append(Entry(title: "Copy", icon: "copy") { model.copyText(of: message) })
+        }
+        // A shared place: the coordinates on the pasteboard, as they are
+        // shown (the web's `copyCoords`).
+        if !message.deleted, let place = message.loc {
+            out.append(Entry(title: "Copy coordinates", icon: "copy") {
+                model.copyCoordinates(place)
+            })
         }
         if !message.deleted && message.once == nil && (message.media != nil || !message.text.isEmpty) {
             // The picker is a sheet of its own: the panel goes away first.
@@ -1408,6 +1458,15 @@ struct MessageMenuPanel: View {
     /// and the chat is not frozen.
     private var canPin: Bool {
         !message.deleted && message.once == nil && !frozen
+    }
+
+    /// Whether this message may be answered alone, in the chat with the
+    /// member who wrote it: in a group, on another member's message, and only
+    /// when that member is a contact of mine (the web's `replyPrivately`).
+    private var canReplyPrivately: Bool {
+        MessageActions.canReplyPrivately(message: message,
+                                         isGroup: model.groupInfo(of: message.peer) != nil,
+                                         isContact: { model.isContact($0) })
     }
 }
 
@@ -1688,10 +1747,31 @@ struct ReplyBar: View {
                 }
             } else if let editing = draft.editing {
                 HStack(spacing: 8) {
-                    Text("Editing: " + messagePreview(editing))
-                        .font(Cha7Type.small)
-                        .foregroundStyle(Cha7Palette.muted)
-                        .lineLimit(1)
+                    // The web's QuoteBox: the label above and the words under
+                    // it, and the words may take two lines (it is the text
+                    // being rewritten).
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Editing")
+                            .font(Cha7Type.time.weight(.semibold))
+                            .foregroundStyle(Cha7Palette.text)
+                        Text(messagePreview(editing))
+                            .font(Cha7Type.small)
+                            .foregroundStyle(Cha7Palette.muted)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: 320, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: Cha7Metrics.tagRadius, style: .continuous)
+                        .fill(Cha7Palette.panel2))
+                    // The web's bar is on the LEFT, always.
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(Cha7Palette.accent)
+                            .frame(width: 3)
+                    }
+                    .padding(.leading, 3)
                     Spacer(minLength: 8)
                     Button {
                         draft.clear()
@@ -1708,6 +1788,15 @@ struct ReplyBar: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        // A quote that was waiting for this chat ("Reply privately") goes into
+        // the draft now: the chat view clears the draft when it opens, and the
+        // box has to answer the message that was quoted.
+        .onAppear {
+            Task { @MainActor in
+                await Task.yield()
+                PrivateReply.shared.place(in: model.openPeer)
+            }
+        }
     }
 }
 

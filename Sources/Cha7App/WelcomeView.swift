@@ -49,10 +49,19 @@ struct WelcomeView: View {
                     .font(Cha7Type.title)
                     .tracking(-0.56)
                     .foregroundStyle(Cha7Palette.text)
-                Text("Private messages that only you and the people you invite can read.")
+                // The web's tagline, word for word.
+                Text("A private messenger you host yourself.")
                     .font(Cha7Type.small)
                     .foregroundStyle(Cha7Palette.muted)
                     .multilineTextAlignment(.center)
+                // The web's three chips: what cha7 is, in one line each. The
+                // list wraps like the web's does; a chip's own words never
+                // break.
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    chip("lock", "End-to-end encrypted")
+                    chip("add-user", "Invite only")
+                    chip("incognito", "No phone number")
+                }
             }
             .padding(.bottom, 6)
 
@@ -126,6 +135,22 @@ struct WelcomeView: View {
         // Painted: the screen is the app's own surface, and an unpainted one
         // is a hole in the window's picture (the snapshot shows it white).
         .background(Cha7Palette.bg)
+    }
+
+    /// One of the web's chips: its icon and its words, side by side.
+    private func chip(_ icon: String, _ words: String) -> some View {
+        HStack(spacing: 4) {
+            FaIcon(icon, size: 11)
+                .foregroundStyle(Cha7Palette.muted)
+            Text(words)
+                .font(Cha7Type.note)
+                .foregroundStyle(Cha7Palette.muted)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Cha7Palette.panel)
+        .clipShape(Capsule())
     }
 
     /// What the button says: the web client's own words for each way in.

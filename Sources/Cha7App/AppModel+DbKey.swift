@@ -15,6 +15,21 @@
 import Foundation
 import Cha7Core
 
+/// The change of the lock that is being finished (the web's `progress`).
+///
+/// The web shows it while an interrupted change is being completed: the rows
+/// are being sealed (`Encrypting…`) or opened again (`Removing the lock…`),
+/// and there is a bar that says how far it has gone. When the work does not
+/// finish, the state is `stuck` and the screen offers to try again.
+enum LockMigration: Equatable {
+    /// The rows are being sealed.
+    case sealing
+    /// The rows are being opened again (the lock is going off).
+    case removing
+    /// The work did not finish.
+    case stuck
+}
+
 extension AppModel {
     // ---------- the key and its wrapping ----------
 
@@ -71,43 +86,117 @@ extension AppModel {
     /// Seals the rows of this device with the key (the lock is on).
     ///
     /// The key goes into the store first, so everything written from now on
-    /// is sealed, and then every row that is still plain is sealed too.
-    func sealRows(with dk: Data) {
+    /// is sealed, and then every row that is still plain is sealed too. The
+    /// files of the media go with them: the photo of a chat is part of what
+    /// this device keeps.
+    ///
+    /// `progress` says how far the work has gone, from 0 to 1 (the web's
+    /// `recryptAll` progress): the screen of the lock draws it while an
+    /// interrupted change is being finished.
+    func sealRows(with dk: Data, progress: ((Double) -> Void)? = nil) throws {
         guard let store else { return }
         setSealedKey(dk)
-        try? store.recryptAll(to: .sealed)
+        try store.recryptAll(to: .sealed) { p in progress?(p * 0.5) }
+        try mediaStore?.recryptAll(to: .sealed) { p in progress?(0.5 + p * 0.5) }
+        progress?(1)
     }
 
     /// Opens the rows of this device again (the lock is going off).
     ///
     /// The key is needed to open what is sealed: without it the rows can
     /// not be read, and they stay sealed.
-    func openRows(with dk: Data?) {
+    func openRows(with dk: Data?, progress: ((Double) -> Void)? = nil) throws {
         guard let store else { return }
         if let dk { setSealedKey(dk) }
-        try? store.recryptAll(to: .plain)
+        try store.recryptAll(to: .plain) { p in progress?(p * 0.5) }
+        try mediaStore?.recryptAll(to: .plain) { p in progress?(0.5 + p * 0.5) }
+        progress?(1)
         setSealedKey(nil)
     }
 
-    /// The key the rows are sealed with, in the model and in the store.
+    /// Tries the interrupted change of the lock again (the web's "Try
+    /// again", which reloads the page).
+    ///
+    /// The key is still in the model (it was never thrown away), so the work
+    /// starts again from the top.
+    func retryLockMigration() async {
+        guard let rec = lockRecord, let dk = sealedDbKey else { return }
+        lockMigrationError = nil
+        await finishSealing(rec: rec, dk: dk)
+    }
+
+    /// The key the rows are sealed with, in the model, in the store and in the
+    /// media folder.
     ///
     /// The model keeps it because a store that is opened later (the app
     /// starts again after the unlock) has to know it too.
-    func setSealedKey(_ dk: Data?) {
+    ///
+    /// `sealing: false` is the web's "the key is known, but the rows go
+    /// plain": that is what a lock that is being removed writes while the
+    /// rest is still being opened (`setDbKey(dk, rec.mig !== 'off')` in the
+    /// web's `opened`).
+    func setSealedKey(_ dk: Data?, sealing: Bool = true) {
         sealedDbKey = dk
-        store?.setDbKey(dk)
+        store?.setDbKey(dk, sealing: sealing)
+        mediaStore?.setDbKey(dk, sealing: sealing)
     }
 
-    /// Finishes a sealing that was interrupted (the web's `finishMigration`).
+    /// Finishes a change of the lock that was interrupted (the web's
+    /// `finishMigration`).
     ///
-    /// The flag says the rows have to be sealed: the app was closed in the
-    /// middle of the work, and this seals what is left.
+    /// The flag says what is left to do: "on" means the rows have to be
+    /// sealed (the app was closed in the middle of turning the lock on), and
+    /// "off" means they have to be opened again (the app was closed in the
+    /// middle of taking the lock off). In the second case the record goes
+    /// away with it: the lock is off, which is what the web does too
+    /// (`lockRemove` saves the record with `mig: 'off'` BEFORE it opens
+    /// anything, and `finishMigration` opens the rest and drops the record).
     func finishSealing(rec: LockRecord, dk: Data) async {
-        guard rec.mig == "on" else { return }
-        sealRows(with: dk)
-        var next = rec
-        next.mig = nil
-        await saveLockRecord(next)
-        NSLog("cha7: the sealing of the rows is finished")
+        switch rec.mig {
+        case "on":
+            lockMigration = .sealing
+            do {
+                try sealRows(with: dk) { [weak self] p in self?.lockMigrationProgress = p }
+                var next = rec
+                next.mig = nil
+                await saveLockRecord(next)
+                lockMigration = nil
+                lockMigrationProgress = nil
+                NSLog("cha7: the sealing of the rows is finished")
+            } catch {
+                // The web's stuck state: the work did not finish, and the
+                // screen offers to try again.
+                lockMigration = .stuck
+                lockMigrationError = "Could not finish."
+                NSLog("cha7: the sealing of the rows did not finish: %@", String(describing: error))
+            }
+        case "off":
+            // The lock was going off when the app closed: the rows and the
+            // files are opened again, and then the record goes.
+            //
+            // The inbox is told too: the record it holds for this device has
+            // to go there as well (the web's `openEverything` queues the
+            // delete and `dropOldLocks` sends it). A delete that does not
+            // arrive is queued and sent on the next start.
+            lockMigration = .removing
+            do {
+                try openRows(with: dk) { [weak self] p in self?.lockMigrationProgress = p }
+            } catch {
+                lockMigration = .stuck
+                lockMigrationError = "Could not finish."
+                NSLog("cha7: the rows could not be opened: %@", String(describing: error))
+                return
+            }
+            let id = rec.id
+            await saveLockRecord(nil)
+            disableBiometricUnlock()
+            let gone = await lockDel(id: id)
+            if !gone { await queueLockDrop(id) }
+            lockMigration = nil
+            lockMigrationProgress = nil
+            NSLog("cha7: the lock is off")
+        default:
+            break
+        }
     }
 }

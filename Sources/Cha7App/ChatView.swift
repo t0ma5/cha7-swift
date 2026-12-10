@@ -116,10 +116,23 @@ struct ChatView: View {
             // that puts it away. It is the same draft the bubbles' menus set, so
             // this is only where it becomes visible.
             ReplyBar(draft: model.draft)
-            ComposerView(peer: peer)
-                // Painted, like the log: the composer is part of the chat's own
-                // surface, and an unpainted one is a hole in the app's picture.
-                .background(Cha7Palette.bg)
+            // What the web puts INSTEAD of the composer when nothing can be
+            // sent: the account is gone, or I am out of the group (the chat
+            // stays readable). The composer is not drawn at all then, so
+            // nothing can be sent from it either.
+            if let block = model.chatBlock(for: peer) {
+                Text(block.text)
+                    .cha7Note(tone: block.danger ? Cha7Note.Tone.danger : Cha7Note.Tone.plain)
+                    // The insets the composer's own row has, so the line sits
+                    // where the field was.
+                    .padding(.horizontal, windowWidth >= 880 ? 24 : Cha7Metrics.inset)
+                    .padding(.vertical, Cha7Metrics.gap)
+            } else {
+                ComposerView(peer: peer)
+                    // Painted, like the log: the composer is part of the chat's own
+                    // surface, and an unpainted one is a hole in the app's picture.
+                    .background(Cha7Palette.bg)
+            }
         }
         // The whole column is painted: what the log does not cover must not
         // show the window's own background (which is not the theme's).
@@ -129,7 +142,7 @@ struct ChatView: View {
         // the name with the tick of a contact whose safety number I compared,
         // and the sub-line under it (the web's header, ChatView.svelte:2650).
         .navigationTitle(title)
-        .toolbar { headerTitle; selectionTools; dateTools; timerTools; galleryTools; callTools; p2pTools; nearbyTools; importTools }
+        .toolbar { headerTitle; selectionTools; searchTools; dateTools; timerTools; galleryTools; callTools; p2pTools; nearbyTools; importTools }
         .onAppear {
             // A quote picked in another chat belongs to that chat.
             model.draft.clear()
@@ -217,11 +230,13 @@ struct ChatView: View {
     }
 
     /// The header's sub-line: the same, in the web's words (ChatView.svelte:
-    /// 2568-2572) — `only on your devices` for my own notes chat, `encrypted`
-    /// for a 1:1 contact.
+    /// 2744) — `only on your devices` for my own notes chat, `encrypted` for
+    /// a 1:1 contact, and for a group the number of members and the state of
+    /// my own place in it (`4 members · encrypted`, `you left`,
+    /// `you were removed`, `invited`).
     private var subtitle: String {
         if model.selecting { return "tap messages to pick more" }
-        return peer == model.myPub ? "only on your devices" : "encrypted"
+        return model.chatSubtitle(for: peer)
     }
 
     /// The title block of the chat: the name, the tick of a verified contact
@@ -245,6 +260,27 @@ struct ChatView: View {
                 Text(subtitle)
                     .font(Cha7Type.note)
                     .foregroundStyle(Cha7Palette.muted)
+            }
+        }
+    }
+
+    /// The search over this chat (the web's Search tool): the very same
+    /// search the Cmd+F of the Edit menu opens, over the log of this chat.
+    ///
+    /// It is the first of the header's tools, as in the web (the spec's
+    /// `Search, Media, P2P Chat, P2P Call, Calendar`).
+    @ToolbarContentBuilder
+    private var searchTools: some ToolbarContent {
+        // The picking bar has its own tools: the search is not one of them.
+        if !model.selecting {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    model.openSearch()
+                } label: {
+                    FaIcon("search", size: 16)
+                }
+                .help("Search")
+                .accessibilityLabel("Search")
             }
         }
     }

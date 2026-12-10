@@ -330,9 +330,9 @@ ventanas), que son los dos que mas tocan el ciclo de vida de la app.
 ### Como se comprueba
 
 - Las capturas: `swift run Cha7App --snapshot=/tmp/cha7` (y con
-  `--appearance=light`), que ahora son 33 y las dibuja la ventana de
+  `--appearance=light`), que ahora son 35 y las dibuja la ventana de
   verdad.
-- `swift test`: 856 casos, y los que miran los textos de la interfaz
+- `swift test`: 1001 casos, y los que miran los textos de la interfaz
   estan en `Tests/Cha7AppTests` (`FAIconTests`, `SoloTests`).
 - La app firmada: `./make-app.sh` y abrir `build/cha7.app`.
 

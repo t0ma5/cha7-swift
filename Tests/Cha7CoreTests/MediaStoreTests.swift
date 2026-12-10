@@ -149,6 +149,100 @@ final class MediaStoreTests: XCTestCase {
         XCTAssertEqual(seen.all.map(\.0), [0, 1], "the chunk after the refusal never went")
     }
 
+    // ---------- the lock: the files are sealed too ----------
+
+    /// With the lock on, what is on disk is not the file the user sees: the
+    /// bytes are sealed with the database key and carry the mark that says
+    /// so, and the file comes back exactly as it went in.
+    func testTheFilesAreSealedWithTheLockOn() throws {
+        let store = try MediaStore(folder: folder)
+        let bytes = Data((0..<20_000).map { UInt8($0 % 251) })
+        let ref = try MediaFile.newRef(size: bytes.count)
+        try store.store(bytes, for: ref.id)
+
+        // The lock is on: the key goes in, and the file that is on disk is
+        // plain still until it is sealed.
+        let dk = DbCrypto.newDbKey()
+        store.setDbKey(dk)
+        try store.recryptAll(to: .sealed)
+
+        let onDisk = try Data(contentsOf: store.url(for: ref.id))
+        XCTAssertTrue(DbCrypto.mediaFileIsSealed(onDisk), "the file on disk is sealed")
+        XCTAssertNotEqual(onDisk, bytes, "the file on disk is not the file the user sees")
+        XCTAssertEqual(try store.load(ref.id), bytes, "and it comes back the same")
+    }
+
+    /// A file that is written while the lock is on is sealed from the start.
+    func testAFileWrittenWithTheLockOnIsSealed() throws {
+        let store = try MediaStore(folder: folder)
+        store.setDbKey(DbCrypto.newDbKey())
+        let bytes = Data(repeating: 3, count: 5_000)
+        let ref = try MediaFile.newRef(size: bytes.count)
+        try store.store(bytes, for: ref.id)
+        let onDisk = try Data(contentsOf: store.url(for: ref.id))
+        XCTAssertTrue(DbCrypto.mediaFileIsSealed(onDisk))
+        XCTAssertEqual(try store.load(ref.id), bytes)
+    }
+
+    /// A sealed file with no key does not open: the app is locked and the key
+    /// is not in it yet.
+    func testASealedFileWithoutTheKeyDoesNotOpen() throws {
+        let store = try MediaStore(folder: folder)
+        let bytes = Data(repeating: 9, count: 1_000)
+        let ref = try MediaFile.newRef(size: bytes.count)
+        try store.store(bytes, for: ref.id)
+        let dk = DbCrypto.newDbKey()
+        store.setDbKey(dk)
+        try store.recryptAll(to: .sealed)
+
+        // Another run of the app, on the same folder, with no key: the file
+        // is there, but it does not open.
+        let other = try MediaStore(folder: folder)
+        XCTAssertTrue(other.has(ref.id), "the file is there")
+        XCTAssertNil(try other.load(ref.id), "but it does not open without the key")
+    }
+
+    /// The lock goes off: the files are plain again, byte for byte.
+    func testTheFilesArePlainAgainWhenTheLockGoesOff() throws {
+        let store = try MediaStore(folder: folder)
+        let bytes = Data((0..<10_000).map { UInt8($0 % 251) })
+        let ref = try MediaFile.newRef(size: bytes.count)
+        try store.store(bytes, for: ref.id)
+        let dk = DbCrypto.newDbKey()
+        store.setDbKey(dk)
+        try store.recryptAll(to: .sealed)
+        try store.recryptAll(to: .plain)
+
+        let onDisk = try Data(contentsOf: store.url(for: ref.id))
+        XCTAssertEqual(onDisk, bytes, "the file on disk is the file the user sees")
+        XCTAssertEqual(try store.load(ref.id), bytes)
+    }
+
+    /// A half-written file is not sealed and is not counted as a file: it is
+    /// the temporary name of a write that did not finish.
+    func testAHalfWrittenFileIsNotSealed() throws {
+        let store = try MediaStore(folder: folder)
+        // The key is there, so the sealing really runs over the folder.
+        store.setDbKey(DbCrypto.newDbKey())
+        // A file of its own, which is the one that has to be sealed.
+        let ref = try MediaFile.newRef(size: 100)
+        let bytes = Data(repeating: 4, count: 100)
+        try store.store(bytes, for: ref.id)
+        // And the leftover of a write that did not finish.
+        let leftover = folder.appendingPathComponent(ref.id + ".part")
+        try Data(repeating: 1, count: 50).write(to: leftover)
+
+        try store.recryptAll(to: .sealed)
+
+        let left = try Data(contentsOf: leftover)
+        XCTAssertEqual(left, Data(repeating: 1, count: 50), "the leftover is not sealed")
+        XCTAssertFalse(DbCrypto.mediaFileIsSealed(left))
+        // And the file of its own went through the sealing.
+        let sealed = try Data(contentsOf: store.url(for: ref.id))
+        XCTAssertTrue(DbCrypto.mediaFileIsSealed(sealed), "the file of its own is sealed")
+        XCTAssertEqual(try store.load(ref.id), bytes)
+    }
+
     /// What the upload's closure saw. The closure is `@Sendable`, so what it
     /// writes into has to be safe to write from anywhere.
     private final class Recorder: @unchecked Sendable {

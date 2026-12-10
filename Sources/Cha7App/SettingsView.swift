@@ -249,7 +249,7 @@ struct SettingsView: View {
                     group("Notifications") { notificationsSection }
                     group("Privacy") { privacySection }
                     group("Text size") { textSizeSection }
-                    group("Photos, audio and files") { autoDownloadSection }
+                    group("Photos, videos, audio and files") { autoDownloadSection }
                     group("Disappearing messages") { defaultTimerSection }
                     group("App lock", help: "With the lock on, cha7 asks for a PIN when it is opened — and when it is in the background for as long as you choose.") { lockSection }
                     group("Storage") { StorageView() }
@@ -626,9 +626,9 @@ struct SettingsView: View {
                 Cha7Switch(isOn: $model.hidePreviews)
                     .help("On: the chat list shows names, \u{201C}New message\u{201D} and unread counts only: no text, no \u{201C}Photo\u{201D}, no file names. Kept on this device.")
             }
-            row("Relay only (hide my IP address)") {
+            row("P2P chat and calls: relay only") {
                 Cha7Switch(isOn: $model.relayOnly)
-                    .help("On: every call goes through a relay (TURN), so contacts never see your IP address. A direct call is quicker and the relay is metered by the gigabyte. Kept on this device.")
+                    .help("On: P2P chats and calls always go through a relay, so contacts never see your IP address. A little slower, and none starts while the relay is unavailable. Turning it on ends an open P2P chat or call. Kept on this device.")
             }
             row("Hide cha7 in the app switcher") {
                 Cha7Switch(isOn: Binding(
@@ -824,7 +824,19 @@ struct SettingsView: View {
     /// (AppModel+LockBiometrics.swift).
     private var lockSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let rec = model.lockRecord {
+            // The web's progress row (LockSettings.svelte:138-140): while the
+            // lock is being turned on or taken off, this is the whole panel.
+            if let migration = model.lockMigration {
+                Text(migration == .removing
+                     ? "Removing the lock… keep cha7 open."
+                     : "Encrypting what is stored here… keep cha7 open.")
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.text)
+                ProgressView(value: model.lockMigrationProgress ?? 0)
+                if let error = model.lockMigrationError {
+                    Text(error).font(Cha7Type.small).foregroundStyle(Cha7Palette.danger)
+                }
+            } else if let rec = model.lockRecord {
                 lockOnView(rec)
                 biometricRow
             } else {

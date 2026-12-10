@@ -419,7 +419,7 @@ struct ChatListView: View {
             }
         }
         if chatsShown.isEmpty && requestsShown.isEmpty {
-            EmptyChatList(query: model.searchText)
+            EmptyChatList(query: model.searchText, tab: tabInUse)
         }
     }
 
@@ -946,6 +946,9 @@ private struct RenameSheet: View {
 /// answers: nothing matched, or there is nothing to match yet.
 private struct EmptyChatList: View {
     let query: String
+    /// The tab the list is showing: the empty list says something different
+    /// in each of them (the web's ChatList.svelte:195).
+    let tab: ChatTab
 
     var body: some View {
         Text(message)
@@ -956,11 +959,10 @@ private struct EmptyChatList: View {
             .padding(.horizontal, 8)
     }
 
+    /// The web's own words: "No unread chats." in the unread tab, "No group
+    /// chats yet." in the groups one, and the sentence of the first tab when
+    /// there is nothing at all.
     private var message: String {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !q.isEmpty { return "No chats match “\(q)”." }
-        // The web's sentence, word for word (ChatList.svelte:198).
-        return "No chats yet. Tap Add and paste a friend's contact link, "
-            + "or share yours from Settings."
+        ChatStates.emptyListText(tab: tab, query: query)
     }
 }

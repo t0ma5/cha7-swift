@@ -3,6 +3,9 @@
 // The web has this in the chat's info page (the group half of
 // `components/ChatView.svelte`). This app has no info page, so it is a
 // sheet of its own, opened from the chat's menu.
+//
+// The words are the web's (`GroupPanelText`), and every destructive action
+// asks for its second answer before it happens (`GroupPanelConfirmState`).
 
 import SwiftUI
 import Cha7Core
@@ -39,6 +42,9 @@ struct GroupPanelView: View {
     @State private var adding = false
     /// What went wrong, if anything.
     @State private var error: String?
+    /// The destructive action that waits for its second answer (the web's
+    /// `gConfirm`). Nothing happens until the second tap.
+    @State private var confirm = GroupPanelConfirmState()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -46,6 +52,12 @@ struct GroupPanelView: View {
                 .font(Cha7Type.heading)
                 .tracking(-0.16)
                 .foregroundStyle(Cha7Palette.text)
+
+            // What a group is, in the web's own words, under its name.
+            Text(GroupPanelText.about)
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
 
             Text("Members · \(members.count) of \(model.maxGroup)")
                 .font(Cha7Type.smallMedium)
@@ -62,6 +74,24 @@ struct GroupPanelView: View {
 
             if let error {
                 Text(error).cha7Note(tone: .danger)
+            }
+
+            // The note the web shows under the list while the change of
+            // owner waits for its answer.
+            if confirm.asksForOwner {
+                Text(GroupPanelText.newOwner)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // The web's note for the owner of a group with more than one
+            // member: the group has to be handed over before it is left.
+            if isOwner, members.count > 1, group?.out == nil {
+                Text(GroupPanelText.ownerWarning)
+                    .font(Cha7Type.small)
+                    .foregroundStyle(Cha7Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 8) {
@@ -81,7 +111,7 @@ struct GroupPanelView: View {
                         adding = true
                     } label: {
                         Label {
-                            Text("Add member")
+                            Text(GroupPanelText.addMembers)
                         } icon: {
                             FaIcon("add-user", size: 13.6)
                         }
@@ -91,17 +121,35 @@ struct GroupPanelView: View {
                     .disabled(roomLeft <= 0)
                 }
                 Spacer()
-                Button {
-                    leave()
-                } label: {
-                    Label {
-                        Text("Leave group")
-                    } icon: {
-                        FaIcon("leave", size: 13.6)
+                // Leaving is a destructive action: it asks for its second
+                // answer too (the web's "Yes, leave group" and "Stay").
+                if confirm.pending == .leaveGroup {
+                    Button {
+                        guard let what = confirm.confirm(), what == .leaveGroup else { return }
+                        leave()
+                    } label: {
+                        Text(GroupPanelText.yesLeave).cha7Button(.danger)
                     }
+                    .buttonStyle(.plain)
+                    Button {
+                        confirm.cancel()
+                    } label: {
+                        Text(GroupPanelText.stay).cha7Button(.ghost)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        confirm.ask(.leaveGroup)
+                    } label: {
+                        Label {
+                            Text("Leave group")
+                        } icon: {
+                            FaIcon("leave", size: 13.6)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Leave the group")
                 }
-                .buttonStyle(.plain)
-                .help("Leave the group")
                 Button {
                     dismiss()
                 } label: {
@@ -129,7 +177,7 @@ struct GroupPanelView: View {
 
     // ---------- one member ----------
 
-    /// A member: their name with their colour, and what the owner can do with
+    /// A member: their name with their colour, and what can be done with
     /// them.
     private func row(_ member: (pub: String, name: String)) -> some View {
         HStack(spacing: 10) {
@@ -151,22 +199,73 @@ struct GroupPanelView: View {
                     .foregroundStyle(Cha7Palette.muted)
             }
             Spacer(minLength: 0)
-            if isOwner, member.pub != model.myPub {
-                Menu {
-                    Button("Make owner") { Task { await transfer(member.pub) } }
-                    Button("Remove from group", role: .destructive) {
-                        Task { await remove(member.pub) }
-                    }
-                } label: {
-                    FaIcon("more", size: 16)
-                        .foregroundStyle(Cha7Palette.muted)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: 22)
+            // Nothing can be done with myself here, like in the web.
+            if member.pub != model.myPub {
+                actions(member)
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// What can be done with this member: the web's row of buttons.
+    ///
+    /// The destructive ones (`Make owner` and `Remove`) ask first: the
+    /// answer that does them is drawn in the row, beside them, and nothing
+    /// happens until it is pressed.
+    @ViewBuilder
+    private func actions(_ member: (pub: String, name: String)) -> some View {
+        if confirm.isPending(member.pub) {
+            switch confirm.pending {
+            case .makeOwner:
+                smallButton(GroupPanelText.yesMakeOwner, danger: true) {
+                    guard let what = confirm.confirm() else { return }
+                    guard case .makeOwner(let pub) = what else { return }
+                    Task { await transfer(pub) }
+                }
+            case .remove:
+                smallButton(GroupPanelText.yesRemove, danger: true) {
+                    guard let what = confirm.confirm() else { return }
+                    guard case .remove(let pub) = what else { return }
+                    Task { await remove(pub) }
+                }
+            case .leaveGroup, .none:
+                EmptyView()
+            }
+            smallButton(GroupPanelText.keep) {
+                confirm.cancel()
+            }
+        } else {
+            // A contact of mine: the chat with them alone. One that is not:
+            // they become one (unless I blocked them).
+            if model.isMyContact(member.pub) {
+                smallButton(GroupPanelText.message) {
+                    openChatWith(member.pub)
+                }
+            } else if !model.isBlocked(member.pub) {
+                smallButton(GroupPanelText.addContact) {
+                    Task { await addContact(member.pub) }
+                }
+            }
+            if isOwner {
+                smallButton(GroupPanelText.makeOwner) {
+                    confirm.ask(.makeOwner(pub: member.pub))
+                }
+                smallButton(GroupPanelText.remove, danger: true) {
+                    confirm.ask(.remove(pub: member.pub))
+                }
+            }
+        }
+    }
+
+    /// A small button of a member's row (the web's `ghost small`).
+    private func smallButton(_ title: String, danger: Bool = false,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .cha7Button(.link)
+                .foregroundStyle(danger ? Cha7Palette.danger : Cha7Palette.accent)
+        }
+        .buttonStyle(.plain)
     }
 
     // ---------- the group itself ----------
@@ -215,6 +314,22 @@ struct GroupPanelView: View {
         }
     }
 
+    /// This member becomes a contact of mine (the web's `chats.add`).
+    private func addContact(_ pub: String) async {
+        error = nil
+        do {
+            try await model.addGroupMemberAsContact(gid: gid, pub: pub)
+        } catch let e as ContactError {
+            error = switch e {
+            case .notAKey: "That is not a valid contact key."
+            case .ownLink: "That's your own link."
+            case .noStore: "Could not open the app's database."
+            }
+        } catch {
+            self.error = "Could not add the contact."
+        }
+    }
+
     /// This member is not in the group any more.
     private func remove(_ pub: String) async {
         error = nil
@@ -237,6 +352,12 @@ struct GroupPanelView: View {
         } catch {
             self.error = "Could not change the owner."
         }
+    }
+
+    /// The chat with this member alone (the web's `chats.open(p)`).
+    private func openChatWith(_ pub: String) {
+        dismiss()
+        Task { await model.openChat(pub) }
     }
 
     /// I leave the group.
@@ -299,7 +420,7 @@ private struct MemberPickerSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add member")
+            Text(GroupPanelText.addMembers)
                 .font(Cha7Type.heading)
                 .foregroundStyle(Cha7Palette.text)
             ScrollView {
@@ -314,7 +435,8 @@ private struct MemberPickerSheet: View {
                 Spacer()
                 Button { dismiss() } label: { Text("Cancel").cha7Button(.ghost) }
                     .buttonStyle(.plain)
-                Button(action: commit) { Text("Add").cha7Button(.primary) }
+                // The web's button says how many are going in: "Add 2".
+                Button(action: commit) { Text(GroupPanelText.add(picked.count)).cha7Button(.primary) }
                     .buttonStyle(.plain)
                     .disabled(picked.isEmpty)
                     .opacity(picked.isEmpty ? 0.4 : 1)

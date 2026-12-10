@@ -267,6 +267,35 @@ public enum DbCrypto {
         return seal(key: dk, ad: rowAD(store: .media, key: id), plaintext: plain)
     }
 
+    /// The mark a sealed file on disk carries.
+    ///
+    /// The web keeps the files inside the database, where the row says what
+    /// they are; here they are a file with a name, so the file itself has to
+    /// say whether its bytes are sealed (and so that a file from before the
+    /// sealing is still readable while the lock is off).
+    public static let mediaFileMark = Data("cha7m1".utf8)
+
+    /// A file, sealed: the mark, and the bytes under the database key.
+    public static func sealMediaFile(dk: Data, id: String, bytes: Data) -> Data? {
+        guard let sealed = sealMedia(dk: dk, id: id, type: "", bytes: bytes) else { return nil }
+        return mediaFileMark + sealed
+    }
+
+    /// The bytes of a sealed file, or nil when the file is not sealed (or the
+    /// key is not the one that sealed it).
+    public static func openMediaFile(dk: Data, id: String, file: Data) -> Data? {
+        guard file.count > mediaFileMark.count,
+              file.prefix(mediaFileMark.count) == mediaFileMark else { return nil }
+        let body = file.dropFirst(mediaFileMark.count)
+        guard let out = openMedia(dk: dk, id: id, sealed: Data(body)) else { return nil }
+        return out.bytes
+    }
+
+    /// Whether the bytes of a file are sealed.
+    public static func mediaFileIsSealed(_ file: Data) -> Bool {
+        file.count > mediaFileMark.count && file.prefix(mediaFileMark.count) == mediaFileMark
+    }
+
     /// The file back: its type and its bytes.
     public static func openMedia(dk: Data, id: String, sealed: Data) -> (type: String, bytes: Data)? {
         guard let plain = open(key: dk, ad: rowAD(store: .media, key: id), sealed: sealed), !plain.isEmpty else { return nil }

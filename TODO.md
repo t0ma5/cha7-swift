@@ -202,9 +202,10 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     front, like the web; the first copy is written the moment it is turned on,
     and stopping is asked for twice, as in the web.
   - The key that opens the files is kept in the system's Keychain, not in
-    the database: the rows of this app are plain text (the web seals that
-    row only while the app lock is on). The passphrase is asked once and
-    never kept, as in the web.
+    the database: the rows of this app are sealed with the database key while
+    the app lock is on, and plain when it is off (the web seals that row only
+    while the app lock is on). The passphrase is asked once and never kept, as
+    in the web.
   - Checked: `scripts/autobackup-parity` runs the web's own `autobackup.ts`
     inside node and compares it with this port, case by case, over 91 cases
     frozen in `AutoBackupVectors.json`. And the file itself: the app's own
@@ -822,13 +823,20 @@ uno en el codigo de los dos lados. Los doce estan cerrados:
 - [x] **El desbloqueo biometrico de la app** (`AppModel+LockBiometrics.swift`):
   el secreto en el llavero del sistema, detras del dedo, y el estado de copia
   vieja con las palabras del web.
-- [x] **El cifrado de la base local en reposo** (`Cha7Core/DbCrypto.swift` y
-  `Store.setDbKey`/`recryptAll`): las filas se sellan con XChaCha20-Poly1305
-  mientras el cierre esta puesto, y se abren otra vez al quitarlo. Lo que
-  queda: los **archivos de medios** (las fotos y los videos de la carpeta de
-  medios de este equipo) siguen en claro en el disco; el web tambien los
-  sella (`sealMedia`), asi que es lo unico que el cifrado del web tiene y el
-  nativo todavia no.
+- [x] **El cifrado de la base local en reposo** (`Cha7Core/DbCrypto.swift`,
+  `Store.setDbKey`/`recryptAll` y `MediaStore.setDbKey`/`recryptAll`): las
+  filas **y los archivos de medios** (las fotos y los videos de la carpeta de
+  medios de este equipo) se sellan con XChaCha20-Poly1305 mientras el cierre
+  esta puesto, y se abren otra vez al quitarlo. El archivo en disco lleva la
+  marca `cha7m1` que dice que esta sellado, y sin la clave no se abre: lo
+  mismo que el web con `sealMedia`. El caso de quitar el cierre tambien esta
+  cableado como el web (`mig: 'off'`): el registro dice primero que se esta
+  quitando, un cierre a medias lo termina el siguiente desbloqueo (avisando
+  al servidor), y el estado de la migracion se ve con su barra y su
+  `Try again`.
+- [x] **La segunda auditoria de pantallas** (los 35 componentes del web
+  contra las vistas nativas, con dos workers de solo lectura): 25 diferencias
+  reales, todas cerradas. La lista esta en `PARITY.md` §4.1 bis.
 
 Lo que queda de la lista es el push, que esta abierto **a proposito** (lo
 decidio el usuario).

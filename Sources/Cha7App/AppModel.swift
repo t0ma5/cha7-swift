@@ -64,6 +64,26 @@ final class AppModel: ObservableObject {
     @Published var statusWord: String = "connecting"
     /// Whether the line is up.
     @Published var online: Bool = false
+    /// Whether this Mac has a way to the network, watched on its own.
+    ///
+    /// The socket's own state says nothing about the network while the lock
+    /// is on (the socket is stopped then), and the lock screen has to say
+    /// whether the PIN can be checked at all (`Connectivity.swift`).
+    ///
+    /// nil until the monitor has answered: "not known yet" is not the same
+    /// thing as "no route", and the lock screen must not say there is no
+    /// connection before the monitor has spoken.
+    @Published var networkReachable: Bool?
+    /// The change of the lock that is being finished, if one is going on.
+    ///
+    /// The web shows it on the lock screen with a progress bar (`progress`
+    /// in `LockScreen.svelte`) and in the settings panel (`LockSettings.svelte`).
+    @Published var lockMigration: LockMigration?
+    /// How far that work has gone, from 0 to 1.
+    @Published var lockMigrationProgress: Double?
+    /// What went wrong in it, if something did.
+    @Published var lockMigrationError: String?
+    private let connectivity = Connectivity()
     /// The last thing that went wrong, if any.
     @Published var errorText: String?
     /// The server's address.
@@ -544,6 +564,13 @@ final class AppModel: ObservableObject {
     /// Opens the database, loads (or makes) this device's identity, and starts
     /// the inbox.
     func start() async {
+        // The network's own watcher, first of all: the lock screen has to
+        // say whether the PIN can be checked at all, and the socket is
+        // stopped while the app is locked (the system's path monitor is not).
+        connectivity.onChange = { [weak self] reachable in
+            self?.networkReachable = reachable
+        }
+        connectivity.start()
         // The picture modes draw the app with a throwaway database: a fresh
         // account has no chats, and a window with nothing in it says nothing
         // about the window.
@@ -702,6 +729,13 @@ final class AppModel: ObservableObject {
         let net = Net(origin: URL(string: origin) ?? URL(string: AppModel.defaultOrigin)!)
         self.net = net
         self.mediaStore = try? MediaStore(folder: try MediaStore.defaultFolder())
+        // The files of the media are sealed with the same key as the rows:
+        // the key is in the model already when the app opens into an
+        // unlocked state, and the files that are still plain are sealed now.
+        if let dk = sealedDbKey {
+            mediaStore?.setDbKey(dk)
+            try? mediaStore?.recryptAll(to: .sealed)
+        }
 
         let ring = KeyRing(me: identity, store: store)
         await ring.load()
@@ -1116,6 +1150,9 @@ final class AppModel: ObservableObject {
         openPeer = Sample.groupId
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okGroup = Snapshot.window(to: dir + "/group.png")
+        // And the window with its title bar, so the group's own header is in
+        // the picture: its name and its sub-line (the number of members).
+        let okGroupHeader = Snapshot.wholeWindow(to: dir + "/group-header.png")
         main?.setContentSize(NSSize(width: 560, height: 900))
         try? await Task.sleep(nanoseconds: 700_000_000)
         let okGroupNarrow = Snapshot.window(to: dir + "/group-narrow.png")
@@ -1342,9 +1379,9 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okShare = Snapshot.window(to: dir + "/share.png")
         AppModel.shareState.shared = nil
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okForward && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare && okSettingsInvite && okAdmin && okAdminMembers
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okForward && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupHeader && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare && okSettingsInvite && okAdmin && okAdminMembers
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + settings-invite.png + usage.png + welcome.png + search.png + reply.png + forward.png + safety.png + header.png + newgroup.png + group.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png + admin.png + admin-members.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + settings-invite.png + usage.png + welcome.png + search.png + reply.png + forward.png + safety.png + header.png + newgroup.png + group.png + group-header.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png + admin.png + admin-members.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }
@@ -1589,7 +1626,7 @@ final class AppModel: ObservableObject {
     /// Turns the lock on: the record at the inbox FIRST (signed `set`). The
     /// record is only valid as a server-registered one — on failure the lock
     /// stays off and the reason is returned. The inbox's secret is stored in
-    /// the kv record, unused: this app does not seal its database yet.
+    /// the kv record: with the PIN's own half it wraps the database key.
     @discardableResult
     func turnOnLock(pin: String) async -> String? {
         guard lockRecord == nil else { return "The lock is already on." }
@@ -1619,10 +1656,26 @@ final class AppModel: ObservableObject {
             rec.dkWrap = made.wrapped
             rec.mig = "on"
             await saveLockRecord(rec)
-            sealRows(with: made.dk)
-            // The sealing is done: the flag goes away.
-            rec.mig = nil
-            await saveLockRecord(rec)
+            // The sealing: the flag stays until it is done, so a device that
+            // is closed in the middle of it finishes it on the next unlock
+            // (the web's `mig`).
+            do {
+                // The web's progress row (LockSettings.svelte:138-140): while
+                // the lock is being turned on, the panel says so.
+                lockMigration = .sealing
+                try sealRows(with: made.dk) { [weak self] p in self?.lockMigrationProgress = p }
+                lockMigration = nil
+                lockMigrationProgress = nil
+                // The sealing is done: the flag goes away.
+                rec.mig = nil
+                await saveLockRecord(rec)
+            } catch {
+                // The flag stays: the next unlock tries again.
+                lockMigration = .stuck
+                lockMigrationError = "Could not finish."
+                errorText = "Could not finish encrypting. Try again."
+                NSLog("cha7: the sealing did not finish: %@", String(describing: error))
+            }
         } else {
             await saveLockRecord(rec)
         }
@@ -1733,7 +1786,7 @@ final class AppModel: ObservableObject {
 
     /// The web's lockDrop: ids the inbox failed to delete, retried on the next
     /// start (the first try may have made the request offline).
-    private func queueLockDrop(_ id: String) async {
+    func queueLockDrop(_ id: String) async {
         guard let store else { return }
         var ids: [String] = []
         if let row = await store.get("lockDrop"), case .array(let items) = row {
@@ -1765,9 +1818,30 @@ final class AppModel: ObservableObject {
         cancelAutoLockTimer()
         hiddenAt = nil
         let oldId = lockRecord?.id
+        // The record says "being removed" BEFORE anything is opened (the
+        // web's `lockRemove`): a device that is closed in the middle of the
+        // work finishes it on the next unlock, instead of leaving rows and
+        // files sealed with a key that goes away with the record.
+        if var rec = lockRecord {
+            rec.mig = "off"
+            await saveLockRecord(rec)
+        }
         // The rows go back to the clear before the lock goes: the key that
-        // opens them is the one the lock holds.
-        openRows(with: store?.currentDbKey)
+        // opens them is the one the lock holds. If it fails, the flag stays
+        // put and the next unlock tries again.
+        do {
+            // And the same when the lock goes off.
+            lockMigration = .removing
+            try openRows(with: store?.currentDbKey) { [weak self] p in self?.lockMigrationProgress = p }
+            lockMigration = nil
+            lockMigrationProgress = nil
+        } catch {
+            lockMigration = .stuck
+            lockMigrationError = "Could not finish."
+            errorText = "Could not finish removing the lock. Try again."
+            NSLog("cha7: the rows could not be opened: %@", String(describing: error))
+            return
+        }
         await saveLockRecord(nil)
         // The lock is off: the unlock secret goes with it.
         disableBiometricUnlock()
@@ -1822,9 +1896,12 @@ final class AppModel: ObservableObject {
         // The key the rows are sealed with: the PIN opens it. A record from
         // before the sealing has none, and this one gets one now (its rows
         // are sealed from here on).
+        //
+        // A record that is being removed ("off") is the other way round: the
+        // rows have to be opened, not sealed, so no new key is made for it.
         var dk = sealedKey(pin: pin, rec: rec)
         var recForAnswer = rec
-        if dk == nil, let made = newSealedKey(pin: pin, rec: rec) {
+        if dk == nil, rec.mig != "off", let made = newSealedKey(pin: pin, rec: rec) {
             recForAnswer.dkWrap = made.wrapped
             recForAnswer.mig = "on"
             dk = made.dk
@@ -1848,10 +1925,14 @@ final class AppModel: ObservableObject {
             newRec.tries = 0
             await saveLockRecord(newRec)
             // The rows of this device are sealed with the key the PIN (or the
-            // finger) gave: the key goes into the store, and a sealing that
-            // was interrupted is finished here.
+            // finger) gave: the key goes into the store, and a sealing (or an
+            // unsealing) that was interrupted is finished here.
+            //
+            // While the lock is being removed the rows that are written from
+            // now on go plain, and the ones that are still sealed open (the
+            // web's `setDbKey(dk, rec.mig !== 'off')`).
             if let dk {
-                setSealedKey(dk)
+                setSealedKey(dk, sealing: newRec.mig != "off")
                 await finishSealing(rec: newRec, dk: dk)
             }
             // The inbox takes the new token only from now on.

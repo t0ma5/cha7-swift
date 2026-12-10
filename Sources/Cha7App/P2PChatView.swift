@@ -107,8 +107,41 @@ struct P2PChatView: View {
             VStack(alignment: .leading, spacing: 14) {
                 now
                 privacy
+                how
                 nearby
             }
+        }
+    }
+
+    /// The web's last panel: what a P2P chat is, point by point (the web's
+    /// `P2PInfo.svelte`, the section "How it works").
+    private var how: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How it works")
+                .font(Cha7Type.bodyMedium)
+            bullet("Direct.", "Your two browsers talk straight to each other (WebRTC data channel), encrypted end to end (DTLS). The cha7 server doesn't carry the chat.")
+            bullet("Setting up.", "Two encrypted, signed cha7 messages (an offer and an answer) carry the connection details. They prove the other side is really \(peerName), so nobody in between can listen in.")
+            bullet("Finding a path.", "A STUN server (Cloudflare) helps both sides find a direct path. When the networks block that (strict mobile or company networks), a TURN relay (Cloudflare) passes the encrypted traffic along. It can't read it.")
+            bullet("Not saved.", "Messages live in memory only: nothing is stored on the server or on your devices, synced, backed up or exported.")
+            bullet("Photos, voice notes, files.", "Up to 25 MB each, straight to \(peerName). Photos are shrunk and lose their location data; other files go as they are and can only be saved, not opened here.")
+            bullet("Ends", "when either of you taps End, closes cha7, or leaves it in the background for more than a minute.")
+            bullet("Both online.", "The other side must have cha7 open to see the request (no notification), and has a minute to join.")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cha7Card()
+    }
+
+    /// One point of "How it works": the word in bold, and the rest.
+    private func bullet(_ head: String, _ words: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(head)
+                .font(Cha7Type.smallMedium)
+                .foregroundStyle(Cha7Palette.text)
+            Text(words)
+                .font(Cha7Type.small)
+                .foregroundStyle(Cha7Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -186,7 +219,8 @@ struct P2PChatView: View {
                 Text("Relay only (hide my IP address)")
                     .font(Cha7Type.small)
             }
-            Text("On: every P2P chat and call goes through a relay (TURN), so contacts never see your IP address. A relayed connection is slower, and the relay's server has to be available.")
+            // The web's own paragraph of the privacy panel, word for word.
+            Text("On: every P2P chat and call goes through a relay (TURN), so contacts never see your IP address. A little slower, and none starts while the relay is unavailable. Turning it on ends an open P2P chat or call. For all your contacts; kept on this device (also in Settings › Privacy).")
                 .font(Cha7Type.small)
                 .foregroundStyle(Cha7Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)

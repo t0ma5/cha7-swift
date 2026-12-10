@@ -486,7 +486,7 @@ struct AlbumGrid: View {
                     ForwardPicker.shared.begin(messages)
                 } label: {
                     Label {
-                        Text("Forward to…")
+                        Text("Forward")
                     } icon: {
                         FaIcon("forward", size: 13.6)
                     }

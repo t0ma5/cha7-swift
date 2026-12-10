@@ -317,7 +317,7 @@ struct ComposerView: View {
         TextField(words.placeholder, text: draft, axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(1...6)
-            .disabled(words.blocked)
+            .disabled(frozen)
             .focused($focused)
             .onSubmit(sendNow)
             .tint(Cha7Palette.accent)
@@ -337,8 +337,10 @@ struct ComposerView: View {
     /// It is a menu, like the web's: a file, a place, a contact.
     private var attachButton: some View {
         Menu {
-            Button("Photo, audio or file") { pickFile() }
-            Button("Place") { model.sendLocation() }
+            // The web's own words for these two (ChatView.svelte:3934 and
+            // :3939): "File" and "Location".
+            Button("File") { pickFile() }
+            Button("Location") { model.sendLocation() }
             Button("Contact") { sharingContact = true }
         } label: {
             if attachment.preparing {
@@ -353,7 +355,7 @@ struct ComposerView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(words.blocked || attachment.preparing)
+        .disabled(frozen || attachment.preparing)
         .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         .contentShape(Circle())
         .accessibilityLabel("Attach photo, audio or file")
@@ -373,7 +375,7 @@ struct ComposerView: View {
                 .foregroundStyle(Cha7Palette.text)
         }
         .buttonStyle(.plain)
-        .disabled(words.blocked)
+        .disabled(frozen)
         .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         .contentShape(Circle())
         .accessibilityLabel("Record a voice note")
@@ -534,7 +536,7 @@ struct ComposerView: View {
             }
         }
         .buttonStyle(.plain)
-        .disabled(words.blocked)
+        .disabled(frozen)
         .frame(width: Cha7Metrics.tapTarget, height: Cha7Metrics.tapTarget)
         .contentShape(Circle())
         .help(model.draft.onceArmed
@@ -622,7 +624,7 @@ struct ComposerView: View {
     /// `maxAlbum` photos wait, and the pick is one album — or the single-file
     /// path, when only one photo went through.
     private func pickFile() {
-        guard !words.blocked else { return }
+        guard !frozen else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -639,7 +641,7 @@ struct ComposerView: View {
     /// One file is the single-file path; several are an album, and only the
     /// photos of them (the web's `takeFiles`).
     private func attach(urls: [URL]) {
-        guard !words.blocked else { return }
+        guard !frozen else { return }
         attachment.preparing = true
         Task {
             defer { attachment.preparing = false }
@@ -997,8 +999,18 @@ struct ComposerView: View {
     /// `draft.trim() === ''` rule, and a blocked chat's box is not sendable at
     /// all whatever is in it.
     private var canSend: Bool {
-        guard !words.blocked else { return false }
+        guard !frozen else { return false }
         return !draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Nothing can be sent here: a blocked contact, an account that is gone,
+    /// or a group I am out of (the web's `frozen`).
+    ///
+    /// The composer is not even drawn in the last two cases (the web's
+    /// lines 3839-3847 put a line where it is), but the rule is here too so
+    /// that nothing goes out by another way.
+    private var frozen: Bool {
+        words.blocked || model.chatBlock(for: peer) != nil
     }
 
     /// What the box and its button say, worked out in the web client's own
@@ -1138,7 +1150,7 @@ struct ComposerView: View {
 
     /// Return: send, unless Shift asks for a line.
     private func handleReturn(_ event: NSEvent) -> Bool {
-        guard focused, !words.blocked else { return false }
+        guard focused, !frozen else { return false }
         // Return in the middle of Chinese/Japanese/Korean input confirms a word,
         // it does not send — the web client's `!e.isComposing`.
         guard !isComposing else { return false }
@@ -1158,7 +1170,7 @@ struct ComposerView: View {
     /// not deleted, not view-once, still inside an hour — so in a chat with
     /// nothing of mine left the arrow still moves the cursor as a Mac expects.
     private func handleUpArrow() -> Bool {
-        guard focused, !words.blocked, !words.editing, !isComposing else { return false }
+        guard focused, !frozen, !words.editing, !isComposing else { return false }
         guard draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard let last = model.messages.reversed().first(where: { $0.peer == peer && model.canEdit($0) })
         else { return false }

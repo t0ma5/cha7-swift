@@ -159,6 +159,18 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7App/AdminView.swift` | The admin's screen: the usage of the plan, the settings of the server, the members of the account and the invites nobody has used (the web's "Me > Admin" tab). |
 | `Sources/Cha7App/AppModel+Admin.swift` | The admin panel's half of the model: the calls to the registry (the members, the invites, the settings), the removal of a member, the deletion of an invite and the names the admin gives the members (this device only). |
 | `Sources/Cha7App/AppModel+Invite.swift` | The invite link: the token is made here and never leaves (the registry only gets its hash), the proof that recognises the new member's hello is kept on this device, and the fragment carries the token and my contact (the web's `createInvite`). |
+| `Sources/Cha7App/AppModel+DbKey.swift` | The database key and its wrapping: the key is made, wrapped for the PIN (with the inbox's half) and opened again, the rows and the media files are sealed with it and opened, and an interrupted change of the lock is finished (`mig`, the web's `finishMigration`). |
+| `Sources/Cha7App/AppModel+LockBiometrics.swift` | The finger that opens the lock: the unlock secret in the system's Keychain, behind the biometry of this Mac, with the database key inside it. |
+| `Sources/Cha7App/Connectivity.swift` | Whether this Mac has a way to the network, watched with the system's own path monitor: the lock screen has to say whether the PIN can be checked at all, and the socket is stopped while the app is locked. |
+| `Sources/Cha7App/AppModel+ChatStates.swift` | The states the web draws in a chat: out of a group (the composer is replaced by the notice), the subtitle of a group with its number of members, an account that the server removed, and the empty list of each tab. |
+| `Sources/Cha7App/AppModel+GroupPanel.swift` | The group panel's rules: the web's own words, the two-step confirmation of every destructive action, and the member that becomes a contact. |
+| `Sources/Cha7App/AppModel+MessageActions.swift` | The actions of the message menu: `Reply privately` (the quote waits for the chat it belongs in), `Copy coordinates` and what the shared contact card offers. |
+| `Tests/Cha7CoreTests/DbCryptoTests.swift` | The lock's crypto against the RFC's own vectors: the PIN's slow hash, the HKDF labels, the wrapping of the database key and the sealing of a row. |
+| `Tests/Cha7CoreTests/MediaStoreTests.swift` | The files on disk: a file comes back byte for byte, and with the lock on it is sealed (with the mark that says so) and opened again. |
+| `Tests/Cha7AppTests/LockSealingTests.swift` | The wrapped key: it opens with the PIN, it is wrapped again when the PIN changes, and the record says what it has to say. |
+| `Tests/Cha7AppTests/ChatStatesTests.swift` | The states of the chat: the subtitle of a group, the notice of a group that was left, the account that is gone and the empty list of each tab. |
+| `Tests/Cha7AppTests/GroupPanelTests.swift` | The group panel: the web's words, and the destructive action that waits for its second answer. |
+| `Tests/Cha7AppTests/MessageActionsTests.swift` | The message menu: when `Reply privately` is offered, what the contact card does and the format of the copied coordinates. |
 | `Tests/Cha7CoreTests/AdminConfigTests.swift` | The catalogue of the settings: every setting the panel shows is a setting the config has, and the range it shows is the range the clamp gives. |
 | `Tests/Cha7CoreTests/AdminTransportTests.swift` | The admin's calls to the registry: the paths, the fields of the body and the signature over them (the settings, the removal of a member and the deletion of an invite). |
 | `Tests/Cha7CoreTests/InviteTests.swift` | The three values of an invite (the hash the registry stores, the redeem and the proof) are three different things, and none of them is the token. |
@@ -789,7 +801,10 @@ The two debts are settled:
   text now says what is true: the window is covered while the lock is on. And
   the local database is encrypted like the web’s: `Cha7Core/DbCrypto.swift` and
   `Store.setDbKey`/`recryptAll` seal the rows with XChaCha20-Poly1305 while the
-  lock is on, and open them again when it is taken off.
+  lock is on, and open them again when it is taken off. The media files go with
+  them: `MediaStore.setDbKey`/`recryptAll` seal the photos and the videos on
+  disk with the same key (a sealed file carries the `cha7m1` mark and does not
+  open without the key), exactly as the web does with `sealMedia`.
 - The refusal counter of the clock is wired into the app (`Cha7Core/Refusals.swift`):
   after five 401s in a row the requests the app makes by itself (the key lookups)
   wait a quarter of an hour, and a person coming back to the app makes it try at
