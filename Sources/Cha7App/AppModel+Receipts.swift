@@ -175,15 +175,15 @@ extension AppModel {
     /// The error is the message's own: the receipts are a side effect, and
     /// one that fails waits for the next try.
     func sendWithReceipts(to peer: String, id: String, ts: Double, payload: Payload,
-                          push: Bool = false) async -> SendError? {
+                          push: Bool = false, person: Bool = false) async -> SendError? {
         guard let driver else { return SendError("Could not send.", retry: true) }
         let riding = takeReceipts(for: peer)
         guard !riding.isEmpty else {
-            return await driver.send(to: peer, id: id, ts: ts, payload: payload, push: push)
+            return await driver.send(to: peer, id: id, ts: ts, payload: payload, push: push, person: person)
         }
         var items = riding.map { $0.envelope }
         items.append(InboxDriver.Outgoing(id: id, ts: ts, payload: payload, push: push))
-        let results = await driver.sendMany(to: peer, items: items)
+        let results = await driver.sendMany(to: peer, items: items, person: person)
         for (i, result) in results.enumerated() where i < riding.count {
             guard let error = result, error.retry else { continue }
             holdBack(riding[i])

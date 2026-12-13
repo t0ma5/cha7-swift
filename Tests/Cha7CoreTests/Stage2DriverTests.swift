@@ -414,6 +414,20 @@ final class LoopbackWSServer: @unchecked Sendable {
         }
     }
 
+    /// Closes with a status AND a reason (the server's "wait N"): the close
+    /// frame carries the reason, so the client reads both.
+    func close(code: Int, reason: String) {
+        queue.async {
+            let bytes = Array(reason.utf8)
+            var frame = Data([0x88, UInt8(2 + bytes.count)])
+            frame.append(UInt8(code >> 8))
+            frame.append(UInt8(code & 0xFF))
+            frame.append(contentsOf: bytes)
+            self.sendFrame(frame)
+            self.queue.asyncAfter(deadline: .now() + 0.15) { self.connection?.cancel() }
+        }
+    }
+
     /// Every frame the socket wrote, in wire order, control frames included.
     /// `clientTexts` is app traffic only, so a test waiting on it would miss
     /// the frames URLSession itself writes (its pong for a server ping, the
@@ -782,7 +796,7 @@ final class Stage2DriverTests: XCTestCase {
         let origin = "http://127.0.0.1:\(server.boundPort)"
         let sock = InboxSocket(me: me, origin: origin, deviceId: String(repeating: "z", count: 21) + "y")
         let session = URLSession(configuration: .default)
-        let code = await withTaskGroup(of: Int.self) { group in
+        let (code, _) = await withTaskGroup(of: (code: Int, reason: String).self) { group in
             group.addTask { await sock.run(onOpen: { _ in }) }
             // The join must be a send we KNOW the server will see. URLSession
             // drops a send fired while the task is still connecting (the
@@ -795,9 +809,9 @@ final class Stage2DriverTests: XCTestCase {
             XCTAssertTrue(joined.ok, "the socket never delivered its opening frame: \(joined.stalled) texts=\(server.sentTexts())")
             do { try await body(sock, server, server.frameCount()) }
             catch { XCTFail("the test body threw: \(error)") }
-            let code = await group.next() ?? 0
+            let code = await group.next()?.code ?? 0
             group.cancelAll()
-            return code
+            return (code, "")
         }
         session.invalidateAndCancel()
         server.stop()
@@ -812,13 +826,13 @@ final class Stage2DriverTests: XCTestCase {
         let origin = "http://127.0.0.1:\(server.boundPort)"
         let sock = InboxSocket(me: me, origin: origin, deviceId: String(repeating: "z", count: 21) + "y")
         let session = URLSession(configuration: .default)
-        let code = await withTaskGroup(of: Int.self) { group in
+        let (code, _) = await withTaskGroup(of: (code: Int, reason: String).self) { group in
             group.addTask { await sock.run(onOpen: { _ in }) }
             try? await Task.sleep(nanoseconds: 300_000_000)
             server.close(code: 1000)
-            let code = await group.next() ?? 0
+            let code = await group.next()?.code ?? 0
             group.cancelAll()
-            return code
+            return (code, "")
         }
         session.invalidateAndCancel()
         let head = server.handshake
@@ -929,7 +943,7 @@ final class Stage2DriverTests: XCTestCase {
         let origin = "http://127.0.0.1:\(server.boundPort)"
         let sock = InboxSocket(me: me, origin: origin, deviceId: String(repeating: "z", count: 21) + "y")
         let session = URLSession(configuration: .default)
-        let code = await withTaskGroup(of: Int.self) { group in
+        let (code, _) = await withTaskGroup(of: (code: Int, reason: String).self) { group in
             group.addTask { await sock.run(onOpen: { _ in }) }
             let gate_94647 = await server.awaitOpen()
         XCTAssertTrue(gate_94647, "the client never finished the HTTP upgrade")
@@ -937,9 +951,9 @@ final class Stage2DriverTests: XCTestCase {
             // The join has a BOUND: a reader that never ends must fail the
             // test, not hang the suite (measured: the run waits for the
             // open that a dead connection can never deliver).
-            let code = await group.next() ?? 0
+            let code = await group.next()?.code ?? 0
             group.cancelAll()
-            return code
+            return (code, "")
         }
         session.invalidateAndCancel()
         server.stop()

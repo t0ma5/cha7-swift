@@ -61,7 +61,7 @@ private final class LockGuard: @unchecked Sendable {
 private let noConnectionWords = "No connection. The PIN is checked with the server: connect to the internet and try again."
 
 /// One POST to the lock endpoint, with the web's 15 s patience on the unlock.
-private func lockPost(_ net: Net, _ pub: String, _ body: JSONValue, timeout: TimeInterval) async -> (body: Data, status: Int) {
+private func lockPost(_ net: Net, _ pub: String, _ body: JSONValue, timeout: TimeInterval) async -> (body: Data, status: Int, held: Double) {
     let request = ApiRequest(
         method: .post,
         path: "/inbox/\(pub)/lock",
@@ -69,14 +69,14 @@ private func lockPost(_ net: Net, _ pub: String, _ body: JSONValue, timeout: Tim
         body: Data(JSONValue.stringifyBytes(body))
     )
     let guard_ = LockGuard()
-    return await withCheckedContinuation { (cont: CheckedContinuation<(Data, Int), Never>) in
+    return await withCheckedContinuation { (cont: CheckedContinuation<(Data, Int, Double), Never>) in
         Task {
             let result = await net.perform(request)
             if guard_.claim() { cont.resume(returning: result) }
         }
         Task {
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-            if guard_.claim() { cont.resume(returning: (Data(), 0)) }
+            if guard_.claim() { cont.resume(returning: (Data(), 0, 0)) }
         }
     }
 }
@@ -132,7 +132,7 @@ extension AppModel {
         guard let identity, let net else { throw LockFailure("The app is not ready yet.") }
         let ts = Int64(DeviceClock.now())
         let body = try signedBody(identity: identity, op: "set", id: id, proof: proof, panic: nil, from: from, device: device, ts: ts)
-        let (data, status) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
+        let (data, status, _) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
         let text = String(decoding: data, as: UTF8.self)
         switch status {
         case 200:
@@ -159,7 +159,7 @@ extension AppModel {
         guard let identity, let net else { throw LockFailure("The app is not ready yet.") }
         let ts = Int64(DeviceClock.now())
         let body = try signedBody(identity: identity, op: "panic", id: id, proof: nil, panic: proof, from: nil, device: "", ts: ts)
-        let (data, status) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
+        let (data, status, _) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
         if (200...299).contains(status) { return }
         throw signedFailure(status: status, serverText: String(decoding: data, as: UTF8.self))
     }
@@ -174,7 +174,7 @@ extension AppModel {
         guard let identity, let net else { throw LockFailure("The app is not ready yet.") }
         let ts = Int64(DeviceClock.now())
         let body = try signedBody(identity: identity, op: "del", id: id, proof: nil, panic: nil, from: nil, device: "", ts: ts)
-        let (data, status) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
+        let (data, status, _) = await lockPost(net, identity.publicKeyB64, body, timeout: 15)
         if (200...299).contains(status) { return }
         throw signedFailure(status: status, serverText: String(decoding: data, as: UTF8.self))
     }
@@ -197,7 +197,7 @@ extension AppModel {
             ("proof", .string(proof)),
             ("tok", (tok ?? rec.tok).map { .string($0) } ?? .null),
         ])
-        let (data, status) = await lockPost(net, pub, body, timeout: timeout)
+        let (data, status, _) = await lockPost(net, pub, body, timeout: timeout)
         if status == 0 { return .error(noConnectionWords) }
         if status == 429 { return .error("Too many tries. Wait a minute.") }
         if status != 200 { return .error("Server error (\(status)). Try again.") }
@@ -231,7 +231,7 @@ extension AppModel {
             ("id", .string(rec.id)),
             ("tok", .string(tok)),
         ])
-        let (_, _) = await lockPost(net, pub, body, timeout: 15)
+        let (_, _, _) = await lockPost(net, pub, body, timeout: 15)
     }
 }
 

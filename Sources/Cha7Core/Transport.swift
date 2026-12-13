@@ -45,11 +45,15 @@ public struct SendError: Error, Sendable, Equatable {
     public var message: String
     public var retry: Bool
     public var status: Int
+    /// 0: the request went out. Otherwise: until when the server asked this
+    /// device to wait, and the request was NOT sent.
+    public var until: Double
 
-    public init(_ message: String, retry: Bool, status: Int = 0) {
+    public init(_ message: String, retry: Bool, status: Int = 0, until: Double = 0) {
         self.message = message
         self.retry = retry
         self.status = status
+        self.until = until
     }
 
     /// They have no usable rotating key published: the message waits in the
@@ -91,6 +95,11 @@ public struct SendError: Error, Sendable, Equatable {
 
     /// "No connection": a fetch that never reached the server.
     public static let noConnection = SendError("No connection.", retry: true)
+    /// The server said to wait: the request was not sent (the web's
+    /// `HeldError`). `until` is when the device clock says the wait ends.
+    public static func held(until: Double) -> SendError {
+        SendError(Cha7Wait.text(until), retry: true, status: 0, until: until)
+    }
     /// The account is gone (the app ran `delete`); nothing more can be sent.
     public static let ended = SendError("Account removed, sorry.", retry: false, status: 403)
 }

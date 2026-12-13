@@ -865,7 +865,7 @@ struct MessageBubble: View {
     /// The web's "Not delivered to Ann, Bob · retry".
     private var notDeliveredLink: some View {
         Button {
-            Task { await model.retry(message: message) }
+            Task { await model.retry(message: message, person: true) }
         } label: {
             Label {
                 Text("Not delivered to " + memberNames(unreached) + " · retry")
@@ -889,7 +889,7 @@ struct MessageBubble: View {
     /// shared `RetryButton`, painted in the theme.
     private var retryLink: some View {
         Button {
-            Task { await model.retry(message: message) }
+            Task { await model.retry(message: message, person: true) }
         } label: {
             Label {
                 Text("Not sent · retry")

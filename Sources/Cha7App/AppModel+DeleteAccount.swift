@@ -27,7 +27,8 @@ extension AppModel {
         let sig = Base64URL.encode(identity.signature(
             for: Signing.adminBytes(action: "delete", fields: [myPub], ts: ts, nonce: nonce)))
         let request = ApiRequest.registryAction("/api/delete", by: myPub, ts: ts, nonce: nonce, sig: sig)
-        let (json, status, text) = await net.registryCall(request)
+        let (json, status, text, held) = await net.registryCall(request)
+        if held > 0 { return Cha7Wait.text(held) }
         guard (200...299).contains(status) else {
             return RegistryError.words(status: status, serverText: text)
         }

@@ -356,7 +356,7 @@ struct AlbumGrid: View {
             Button {
                 Task {
                     for row in messages where row.status == .failed {
-                        await model.retry(message: row)
+                        await model.retry(message: row, person: true)
                     }
                 }
             } label: {

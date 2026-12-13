@@ -226,12 +226,30 @@ public actor InboxDriver {
         guard !ended else { return }
         stopped = false
         while !Task.isCancelled && !ended && !stopped {
+            // The server said to leave this inbox alone: no connect before
+            // then (the web's `waitHeld`). The wait ends on its own.
+            let until = ownHoldUntil()
+            if until > Date().millisSinceEpoch {
+                let ms = max(1000, until - Date().millisSinceEpoch)
+                scheduledDelays.append(ms)
+                await nap(ms)
+                continue
+            }
             let outcome = await oneConnect()
             if outcome == .stopped || Task.isCancelled || ended || stopped { break }
             // `replace(ws, true)`: the TS connects again AT ONCE, with the
             // ladder's attempt already reset. The ladder's wait is skipped
             // entirely.
             if reconnectNow { reconnectNow = false; continue }
+            // The server asked to wait: the ladder's delay does not apply,
+            // the wait says for how long.
+            let heldUntil = ownHoldUntil()
+            if heldUntil > Date().millisSinceEpoch {
+                let ms = max(1000, heldUntil - Date().millisSinceEpoch)
+                scheduledDelays.append(ms)
+                await nap(ms)
+                continue
+            }
             // scheduleReconnect's arithmetic: the attempt's base, the jitter
             // drawn NOW (an injected drawer that says 0 is how the tests pin
             // the band's floor), and the timer armed.
@@ -463,8 +481,8 @@ public actor InboxDriver {
             // stop()/poke() while we were opening: the hang-up already
             // killed this task. The status is still the close's (the TS's
             // `onclose` paints 'offline' whatever killed the socket).
-            let code = await runTask.value
-            reportClose(code)
+            let (code, reason) = await runTask.value
+            reportClose(code, reason: reason)
             // A REPLACED connection does not end the loop: the TS's
             // `replace(ws, false)` (the connect timeout) reconnects with
             // the usual backoff, and `replace(ws, true)` (a poke) at once.
@@ -485,9 +503,9 @@ public actor InboxDriver {
         // dies. The watchdog runs off the socket's own deadlines, so the
         // driver sleeps exactly the time the rules asked for.
         let heartbeat = Task { await self.heartbeat(gen: gen, openedAt: openedAt) }
-        let code = await runTask.value
+        let (code, reason) = await runTask.value
         heartbeat.cancel()
-        reportClose(code)
+        reportClose(code, reason: reason)
         if gen != generation {
             // Some other path (stop/end/poke) already ruled on this
             // generation's ledger; the loop ends or reconnects on its own.
@@ -504,9 +522,10 @@ public actor InboxDriver {
     /// It is called from ONE place per connection, so the status is painted
     /// once, whatever killed the socket (the server, our own hang-up, or
     /// the connect timeout).
-    private func reportClose(_ code: Int) {
+    private func reportClose(_ code: Int, reason: String) {
         // The TS's `onclose`: every pending `self` frame falls back to HTTP.
         failAllSelfWaits()
+        noteClose(code: code, reason: reason)
         switch SocketFate.fromCloseCode(code) {
         case .removed:
             ended = true
@@ -535,6 +554,32 @@ public actor InboxDriver {
             // the next connect, unless the verdict is final.
             socket.connectionDied()
         }
+    }
+
+    /// What a close means for the waits: a close 1013 with "wait N" says
+    /// for how long to leave this inbox alone (it is over its daily limit, or
+    /// this was one connect too many this minute). The wait is kept even if
+    /// the app is stopped now (the web's `holdFor`).
+    func noteClose(code: Int, reason: String) {
+        guard let wait = Cha7Wait.closeWait(code: code, reason: reason) else { return }
+        holdOwn(seconds: Double(wait))
+    }
+
+    /// My own inbox, as the waits are kept (the web's `own`): the server
+    /// may ask to leave it alone for a while.
+    private var ownScope: String { "/inbox/\(socket.me.publicKeyB64)" }
+
+    /// Until when the server asked this device to leave its own inbox alone
+    /// (0: it didn't).
+    private func ownHoldUntil() -> Double {
+        guard let net else { return 0 }
+        return net.holds.until(scope: ownScope, now: Date().millisSinceEpoch)
+    }
+
+    /// The server said to wait: this inbox is left alone until then.
+    private func holdOwn(seconds: Double) {
+        guard let net else { return }
+        net.holds.hold(scope: ownScope, seconds: seconds, now: Date().millisSinceEpoch)
     }
 
     private func report(_ status: SocketStatus) {
@@ -773,14 +818,14 @@ public actor InboxDriver {
     /// Sends one message to one inbox (the TypeScript's `send`).
     ///
     /// nil: it went out. Otherwise the error to show the person.
-    public func send(to: String, id: String, ts: Double, payload: Payload, push: Bool = false) async -> SendError? {
-        let results = await sendMany(to: to, items: [Outgoing(id: id, ts: ts, payload: payload, push: push)])
+    public func send(to: String, id: String, ts: Double, payload: Payload, push: Bool = false, person: Bool = false) async -> SendError? {
+        let results = await sendMany(to: to, items: [Outgoing(id: id, ts: ts, payload: payload, push: push)], person: person)
         return results.first ?? nil
     }
 
     /// Several envelopes to one inbox, in order (the TypeScript's `sendMany`).
     /// One result per item: nil is sent, else the error.
-    public func sendMany(to: String, items: [Outgoing]) async -> [SendError?] {
+    public func sendMany(to: String, items: [Outgoing], person: Bool = false) async -> [SendError?] {
         var out: [SendError?] = items.map { _ in nil }
         var envs: [(i: Int, env: Envelope, push: Bool)] = []
         // Sealed now, to the newest key known for them: nothing sealed
@@ -821,7 +866,7 @@ public actor InboxDriver {
             // Every one is counted as tried (no short cut), and one retry
             // marks the request.
             let retry = rest.map { retried(to: to, env: $0.env) }.contains(true)
-            let res = await post(to: to, envs: rest.map { $0.env }, push: rest.contains { $0.push }, retry: retry)
+            let res = await post(to: to, envs: rest.map { $0.env }, push: rest.contains { $0.push }, retry: retry, person: person)
             for (k, e) in rest.enumerated() { out[e.i] = res[k] }
         }
         // Their inbox took the envelope with my ML-KEM key: the next ones go
@@ -918,9 +963,9 @@ public actor InboxDriver {
     }
 
     /// The envelopes go out by HTTP (the TypeScript's `post`).
-    private func post(to: String, envs: [Envelope], push: Bool, retry: Bool = false) async -> [SendError?] {
+    private func post(to: String, envs: [Envelope], push: Bool, retry: Bool = false, person: Bool = false) async -> [SendError?] {
         guard let net else { return envs.map { _ in SendError("No connection.", retry: true) } }
-        return await net.send(to: to, envs: envs, push: push, cert: cert, retry: retry)
+        return await net.send(to: to, envs: envs, push: push, cert: cert, retry: retry, person: person)
     }
 
     // ---------- the messages that arrive ----------

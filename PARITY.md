@@ -117,6 +117,7 @@ que falta, con su tamano) y el **[README.md](README.md)** el resumen por pantall
 | `shared/src/protocol.ts` | El sobre del protocolo | `Cha7Core/Protocol.swift`, `Envelope.swift`, `Frames.swift`, `Padding.swift` | PORTADO | Las rutas las construye y aplica `Transport.swift`; el v5 (el relleno de los seis tamanos) va en `Padding.swift` |
 | `shared/src/rkey.ts` | Las claves de redaccion | `Cha7Core/Rkey.swift`, `Keys.swift` | PORTADO | Mismos epochs y misma gracia de 7 dias |
 | `shared/src/stored.ts` | La cota de mensajes guardados | `Cha7Core/Stored.swift` | PORTADO | El reparto de `have` es del worker |
+| `shared/src/wait.ts` | La espera que dice el servidor | `Cha7Core/Wait.swift`, `AppModel+Wait.swift` | ADAPTADO | El `Retry-After` funciona entero y se guarda en la fila `holds`; el cierre 1013 "wait N" no llega en macOS (Foundation no entrega ese cierre, medido en el README), asi que la espera del socket no se ve |
 | `shared/src/usage.ts` | Las consultas de uso | `Cha7Core/Usage.swift`, `UsageView.swift` | PORTADO | Mismas consultas y mismos limites |
 ## 3. Las pantallas del web (`web/src/components`)
 

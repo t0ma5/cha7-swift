@@ -686,6 +686,7 @@ final class AppModel: ObservableObject {
         // And the clock's correction, remembered from last time: a device
         // whose clock was wrong signs right from the first request.
         await restoreClockCorrection()
+        await restoreHolds()
         // The app's lock first: a device that has a record opens into the
         // lock screen, with nothing running behind it — the socket is
         // created only after the PIN is right (the web client reloads into

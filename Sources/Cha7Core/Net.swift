@@ -30,6 +30,10 @@ public final class Net: Sendable {
     /// The refusals of this device (the web’s `signedRefusals`).
     public let refusals = RefusalCounter()
 
+    /// The waits the server asked for (the web’s `holds`): until when
+    /// each inbox (or each action of the registry) must be left alone.
+    public let holds = Holds()
+
     public init(origin: URL, sessionConfiguration: URLSessionConfiguration = .default) {
         self.origin = origin
         let config = sessionConfiguration
@@ -86,14 +90,28 @@ public final class Net: Sendable {
     /// (DNS, refused, timeout) is status 0 — the same spelling the web
     /// client's no-connection SendError uses — never a thrown error, because
     /// every caller already handles SendError.
-    public func perform(_ request: ApiRequest) async -> (body: Data, status: Int) {
+    public func perform(_ request: ApiRequest, person: Bool = false) async -> (body: Data, status: Int, held: Double) {
+        // The server may have asked this device to leave this inbox (or this
+        // action of the registry) alone: the request is NOT sent (the web's
+        // `heldFetch`). `person`: someone is waiting for this very
+        // request, so it may go once a minute all the same.
+        let scope = Cha7Wait.scope(of: request.path)
+        // The device clock, not the corrected one: the wait ends at a moment
+        // the person's own clock shows (the web uses Date.now() too).
+        let now = Date().millisSinceEpoch
+        if let scope {
+            if person { holds.resume(scope: scope, now: now) }
+            if !holds.pass(scope: scope, now: now) {
+                return (Data(), 0, holds.until(scope: scope, now: now))
+            }
+        }
         // The device clock when the request left: the correction is measured
         // against it (the web's noteReply).
         let sent = Date().millisSinceEpoch
-        let answer: (Data, Int, String?, String?) = await withCheckedContinuation {
-            (k: CheckedContinuation<(Data, Int, String?, String?), Never>) in
+        let answer: (Data, Int, String?, String?, String?) = await withCheckedContinuation {
+            (k: CheckedContinuation<(Data, Int, String?, String?, String?), Never>) in
             guard let url = url(for: request) else {
-                k.resume(returning: (Data(), 0, nil, nil))
+                k.resume(returning: (Data(), 0, nil, nil, nil))
                 return
             }
             var req = URLRequest(url: url)
@@ -102,7 +120,7 @@ public final class Net: Sendable {
             for (name, value) in request.headers { req.setValue(value, forHTTPHeaderField: name) }
             let task = session.dataTask(with: req) { data, response, error in
                 if error != nil {
-                    k.resume(returning: (Data(), 0, nil, nil))
+                    k.resume(returning: (Data(), 0, nil, nil, nil))
                     return
                 }
                 // A body is NOT required: the send's answer is the STATUS
@@ -116,7 +134,9 @@ public final class Net: Sendable {
                 // (exact) or the "Date" one (whole seconds).
                 let date = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date")
                 let now = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: Cha7Clock.header)
-                k.resume(returning: (data ?? Data(), status, date, now))
+                // The wait the server asks for, when it asks for one.
+                let retry = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: Cha7Wait.header)
+                k.resume(returning: (data ?? Data(), status, date, now, retry))
             }
             task.resume()
         }
@@ -132,7 +152,13 @@ public final class Net: Sendable {
         } else if answer.1 != 0 {
             refusals.accepted()
         }
-        return (answer.0, answer.1)
+        // The answer's wait starts (or renews) the wait of this target; an
+        // answer without one ends it (the web's `holds.note`). A request
+        // that never reached the server says nothing: the wait stays.
+        if let scope, answer.1 != 0 {
+            holds.note(scope: scope, retryAfter: Cha7Wait.retryAfter(answer.4), now: got)
+        }
+        return (answer.0, answer.1, 0)
     }
 }
 
@@ -144,8 +170,10 @@ extension Net {
     /// accepted. A batch's body answer is `{"s": [...]}`, and a junk answer
     /// counts as a retryable failure for every envelope, like `post`'s
     /// "Send failed (bad answer)".
-    public func send(to: String, envs: [Envelope], push: Bool, cert: String, retry: Bool = false) async -> [SendError?] {
-        let (body, status) = await perform(.send(to: to, envs: envs, push: push, cert: cert, retry: retry))
+    public func send(to: String, envs: [Envelope], push: Bool, cert: String, retry: Bool = false, person: Bool = false) async -> [SendError?] {
+        let (body, status, held) = await perform(.send(to: to, envs: envs, push: push, cert: cert, retry: retry), person: person)
+        // The server asked to leave this inbox alone: nothing was sent.
+        if held > 0 { return envs.map { _ in SendError.held(until: held) } }
         if envs.count == 1 || status != 200 { return envs.map { _ in SendError.outcome(status) } }
         guard let json = JSONValue.tryParse(String(decoding: body, as: UTF8.self)),
               let answer = BatchAnswer.parse(json, expecting: envs.count) else {
@@ -192,7 +220,8 @@ extension Net {
         let ts = Int64(DeviceClock.now())
         let sig = me.signature(for: Signing.rkeyGetBytes(inbox: to, from: me.publicKeyB64, ts: ts)).base64URL
         let req = ApiRequest.keyLookup(to: to, from: me.publicKeyB64, ts: ts, sig: sig, cert: cert)
-        let (body, status) = await perform(req)
+        let (body, status, held) = await perform(req)
+        if held > 0 { return .error(SendError.held(until: held)) }
         return KeyLookup.read(body: body, status: status)
     }
 
@@ -205,7 +234,8 @@ extension Net {
             : Blob.sharePutSigningBytes(to: to, id: id, index: index, total: total, ts: ts, bodyHash: bodyHash, readers: readers!)).base64URL
         let req = ApiRequest.blobPut(to: to, id: id, index: index, total: total, n: total, from: from.publicKeyB64,
                                      ts: ts, sig: sig, cert: cert, readers: readers, body: chunk)
-        let (_, status) = await perform(req)
+        let (_, status, held) = await perform(req)
+        if held > 0 { return SendError.held(until: held) }
         if status == 202 { return nil }
         if status == 429 {
             return SendError(to == from.publicKeyB64
@@ -255,7 +285,8 @@ extension Net {
         let sig = me.signature(for: Blob.getSigningBytes(inbox: at, id: id, index: index, ts: ts, nonce: nonce)).base64URL
         let req = ApiRequest.blobGet(at: at, id: id, index: index, ts: ts, nonce: nonce, sig: sig,
                                      from: mine ? nil : me.publicKeyB64, cert: mine ? nil : cert)
-        let (body, status) = await perform(req)
+        let (body, status, held) = await perform(req)
+        if held > 0 { return .error(SendError.held(until: held)) }
         switch status {
         case 200: return .chunk(body)
         case 404: return .gone
@@ -266,20 +297,20 @@ extension Net {
     /// The registry's JSON POSTs, all of them the same shape: POST a body,
     /// the status says everything, and on 2xx the body is the answer.
     /// `post` in web/src/lib/api.ts, with its exact error wording.
-    public func registryCall(_ request: ApiRequest) async -> (json: JSONValue?, status: Int, text: String) {
-        let (body, status) = await perform(request)
+    public func registryCall(_ request: ApiRequest) async -> (json: JSONValue?, status: Int, text: String, held: Double) {
+        let (body, status, held) = await perform(request)
         let text = String(decoding: body, as: UTF8.self)
-        guard (200...299).contains(status) else { return (nil, status, text) }
+        guard (200...299).contains(status) else { return (nil, status, text, held) }
         // 204 and the fire-and-forget calls answer with no body at all.
-        guard let json = JSONValue.tryParse(text) else { return (nil, status, text) }
-        return (json, status, text)
+        guard let json = JSONValue.tryParse(text) else { return (nil, status, text, held) }
+        return (json, status, text, held)
     }
 
     /// A binary POST with no JSON answer at all (linkput, linkdone): ok is
     /// 2xx, nothing else to read.
-    public func binaryCall(_ request: ApiRequest) async -> (body: Data, status: Int, total: Int?) {
-        let (body, status) = await perform(request)
-        return (body, status, nil)
+    public func binaryCall(_ request: ApiRequest) async -> (body: Data, status: Int, total: Int?, held: Double) {
+        let (body, status, held) = await perform(request)
+        return (body, status, nil, held)
     }
 
     // ---------- the registry, endpoint by endpoint ----------
@@ -288,19 +319,22 @@ extension Net {
     /// invite, a 401 is the clock, a 409 is "not allowed" with the server's
     /// own sentence when it sent one.
     public func join(_ request: ApiRequest) async -> Result<JoinAnswer, RegistryFailure> {
-        let (json, status, text) = await registryCall(request)
+        let (json, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(RegistryFailure(Cha7Wait.text(held))) }
         if status == 200, let json, let answer = JoinAnswer.parse(json) { return .success(answer) }
         return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
     }
 
     public func createInvite(_ request: ApiRequest) async -> Result<InviteAnswer, RegistryFailure> {
-        let (json, status, text) = await registryCall(request)
+        let (json, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(RegistryFailure(Cha7Wait.text(held))) }
         if status == 200, let json, let answer = InviteAnswer.parse(json) { return .success(answer) }
         return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
     }
 
     public func members(_ request: ApiRequest) async -> Result<[MemberRow], RegistryFailure> {
-        let (json, status, text) = await registryCall(request)
+        let (json, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(RegistryFailure(Cha7Wait.text(held))) }
         guard status == 200, let json, case .array(let items)? = json["members"] else {
             return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
         }
@@ -313,7 +347,8 @@ extension Net {
     }
 
     public func invites(_ request: ApiRequest) async -> Result<[InviteRow], RegistryFailure> {
-        let (json, status, text) = await registryCall(request)
+        let (json, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(RegistryFailure(Cha7Wait.text(held))) }
         guard status == 200, let json, case .array(let items)? = json["invites"] else {
             return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
         }
@@ -326,13 +361,15 @@ extension Net {
     }
 
     public func turn(_ request: ApiRequest) async -> Result<TurnAnswer, RegistryFailure> {
-        let (json, status, text) = await registryCall(request)
+        let (json, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(RegistryFailure(Cha7Wait.text(held))) }
         if status == 200, let json, let answer = TurnAnswer.parse(json) { return .success(answer) }
         return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
     }
 
     public func serverConfig(_ request: ApiRequest) async -> Result<ConfigAnswer, RegistryFailure> {
-        let (json, status, text) = await registryCall(request)
+        let (json, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(RegistryFailure(Cha7Wait.text(held))) }
         if status == 200, let json, let answer = ConfigAnswer.parse(json) { return .success(answer) }
         return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
     }
@@ -340,7 +377,8 @@ extension Net {
     /// The calls with no body worth reading (uninvite, remove, delete): the
     /// status is the whole answer, and 2xx means done.
     public func registryNoContent(_ request: ApiRequest) async -> Result<Void, RegistryFailure> {
-        let (_, status, text) = await registryCall(request)
+        let (_, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(RegistryFailure(Cha7Wait.text(held))) }
         if (200...299).contains(status) { return .success(()) }
         return .failure(RegistryFailure(RegistryError.words(status: status, serverText: text)))
     }
@@ -477,7 +515,7 @@ extension Net {
         let f = fresh ? "1" : ""
         let sig = me.signature(for: Signing.adminBytes(action: "usage", fields: [f], ts: ts, nonce: nonce)).base64URL
         let req = ApiRequest.usage(by: me.publicKeyB64, ts: ts, nonce: nonce, sig: sig, fresh: fresh)
-        let (body, status) = await perform(req)
+        let (body, status, _) = await perform(req)
         guard status == 200,
               let json = JSONValue.tryParse(String(decoding: body, as: UTF8.self)) else { return nil }
         return TodayUsage.parse(json)
@@ -539,14 +577,16 @@ extension Net {
     /// Saves a passkey's wrap and its sealed label. The answer is 204: no
     /// body to read.
     public func pkPut(_ request: ApiRequest) async -> Result<Void, PasskeyFailure> {
-        let (_, status, text) = await registryCall(request)
+        let (_, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(PasskeyFailure(status: 429, message: Cha7Wait.text(held))) }
         if (200...299).contains(status) { return .success(()) }
         return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
     }
 
     /// Removes one of my wraps (with the last one, the data blob goes too).
     public func pkDel(_ request: ApiRequest) async -> Result<Void, PasskeyFailure> {
-        let (_, status, text) = await registryCall(request)
+        let (_, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(PasskeyFailure(status: 429, message: Cha7Wait.text(held))) }
         if (200...299).contains(status) { return .success(()) }
         return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
     }
@@ -554,7 +594,8 @@ extension Net {
     /// My saved passkeys (their sealed labels) and when the data blob was
     /// last replaced.
     public func pkList(_ request: ApiRequest) async -> Result<PkListAnswer, PasskeyFailure> {
-        let (json, status, text) = await registryCall(request)
+        let (json, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(PasskeyFailure(status: 429, message: Cha7Wait.text(held))) }
         if status == 200, let json, let answer = PkListAnswer.parse(json) { return .success(answer) }
         return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
     }
@@ -562,7 +603,8 @@ extension Net {
     /// Replaces the account's sealed data blob. The answer says how many
     /// passkeys the account has saved.
     public func pkData(_ request: ApiRequest) async -> Result<Int, PasskeyFailure> {
-        let (json, status, text) = await registryCall(request)
+        let (json, status, text, held) = await registryCall(request)
+        if held > 0 { return .failure(PasskeyFailure(status: 429, message: Cha7Wait.text(held))) }
         if status == 200, let json, let answer = PkDataAnswer.parse(json) { return .success(answer.keys) }
         return .failure(PasskeyFailure(status: status, message: PasskeyFailure.words(status: status, serverText: text)))
     }

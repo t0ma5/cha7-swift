@@ -47,6 +47,9 @@ extension AppModel {
         if net.refusals.resume(now: DeviceClock.now()) {
             Task { await net.syncClock() }
         }
+        // The same for the waits the server asked for: one request may go,
+        // if the last one is a minute old.
+        resumeHeldRequests()
     }
 
     /// The words when the server keeps refusing this device.

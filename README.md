@@ -36,6 +36,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Keys.swift` | `Identity` (one 32-byte seed: signs with Ed25519, encrypts with the converted X25519 key), `Chain` and `RotatingKeys` (the daily chain, its records, and whether an epoch may still be sealed to). |
 | `Sources/Cha7Core/Envelope.swift` | One message: signing bytes, associated data, the two DHs and the HKDF that make its key, `open`, and `seal`. |
 | `Sources/Cha7Core/Padding.swift` | The size padding of protocol v5: the payload is framed to one of six fixed sizes before it is sealed, so the server cannot tell a receipt from a short text (`padPlain`/`unpadPlain`). |
+| `Sources/Cha7Core/Wait.swift` | The waits the server asks for: `Retry-After` on an answer and the close 1013 "wait N". `Holds` remembers until when each inbox (or registry action) must be left alone. |
 | `Sources/Cha7Core/Blob.swift` | Media: blob key, nonce prefix, the per-chunk nonce and the get/put/share signing bytes. |
 | `Sources/Cha7Core/Signing.swift` | The rest of the signed things: auth, rkey get, group state, membership join/admin, link. |
 | `Sources/Cha7Core/Names.swift` | `cleanName` and `cleanFileName`, and the link code. |
@@ -342,6 +343,20 @@ limits, checked once so a limit that drifts fails something.
   the digits.
 - **`Field25519` is not constant-time and does not try to be.** It only ever
   sees public keys; the secret goes straight into CryptoKit's X25519 ladder.
+- **Foundation does not deliver a 1013 close.** A close frame with the code
+  1013 (the server's "wait N") arrives at the app as a 1006 with no reason:
+  the code and the reason both go missing (measured with the harness: 1011
+  arrives whole, 1013 does not). So the wait that comes with a *socket* close
+  is not seen by the native app: it backs off with the ladder instead. The
+  HTTP half of the wait does work, because the server sends `Retry-After`
+  with the 429 and the 503 answers, and those are the same conditions (the
+  daily limit and the rate limits).
+- **The server can say "wait until 14:32".** The answer's `Retry-After` and
+  the close 1013 "wait N" both start a wait, and a request to an inbox that is
+  held is not sent at all. The waits are kept in the kv row `holds`, so a
+  restart is not a new try. The web's own test of this is
+  `scripts/wait-test.ts`; the Swift ones are `WaitTests.swift` (the pure
+  half) and `WaitWiringTests.swift` (the wiring).
 - **The payload is padded before it is sealed (protocol v5).** The frame is
   `[ length, 4 bytes ][ payload ][ zeros ]`, up to the smallest of six fixed sizes
   (512, 1024, 2048, 4096, 8192, 14340). The length and the zeros go inside the

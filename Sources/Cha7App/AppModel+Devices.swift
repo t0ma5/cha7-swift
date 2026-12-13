@@ -474,7 +474,8 @@ extension AppModel {
                 for: Signing.linkPutBytes(code: id, part: i, total: total, ts: ts, bodyHash: hash)))
             let request = ApiRequest.linkPut(id: id, part: i, total: total,
                                              from: myPub, ts: ts, sig: sig, body: body)
-            let (_, status) = await net.perform(request)
+            let (_, status, held) = await net.perform(request)
+            if held > 0 { return .failure(LinkFailure(Cha7Wait.text(held))) }
             guard (200...299).contains(status) else {
                 return .failure(LinkFailure(status == 0 ? "No connection." : "Upload failed (\(status))."))
             }

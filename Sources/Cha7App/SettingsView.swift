@@ -811,6 +811,11 @@ struct SettingsView: View {
             if let notice = model.refusalNotice {
                 notes(notice)
             }
+            // The server that asked this device to wait: nothing goes out
+            // for that inbox until then.
+            if let notice = model.holdNotice {
+                notes(notice)
+            }
         }
     }
 

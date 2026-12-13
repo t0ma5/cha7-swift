@@ -1223,7 +1223,7 @@ struct RetryButton: View {
     var body: some View {
         if message.out, message.status == .failed {
             Button {
-                Task { await model.retry(message: message) }
+                Task { await model.retry(message: message, person: true) }
             } label: {
                 Label {
                     Text("Not sent · retry")

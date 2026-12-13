@@ -57,6 +57,22 @@ public final class InboxSocket: @unchecked Sendable {
     }
     private var _helloAt: Double?
     private let stampLock = NSLock()
+    /// The reason of the last close, when the server sent one (the close
+    /// 1013 "wait N"). It arrives on URLSession's own delegate queue, so it
+    /// lives behind the same lock.
+    var closeReasonText: String {
+        get { stampLock.lock(); defer { stampLock.unlock() }; return _closeReasonText }
+        set { stampLock.lock(); _closeReasonText = newValue; stampLock.unlock() }
+    }
+    private var _closeReasonText = ""
+    /// The close code the delegate heard (0: it has not heard one yet). The
+    /// reader may give up a beat before the task is told the code, and the
+    /// code is the server's verdict.
+    var closeCodeSeen: Int {
+        get { stampLock.lock(); defer { stampLock.unlock() }; return _closeCodeSeen }
+        set { stampLock.lock(); _closeCodeSeen = newValue; stampLock.unlock() }
+    }
+    private var _closeCodeSeen = 0
     /// The delay drawer (Backoff's jitter), injectable: the tests pin the
     /// ladder's floors by drawing zero.
     let random: @Sendable () -> Double
@@ -128,7 +144,7 @@ public final class InboxSocket: @unchecked Sendable {
     /// does. The web client's `connectTimer` handler (`this.replace(ws,
     /// false)`) is the same move: nulls `onopen`, closes the socket, and the
     /// reconnect does not wait for the open that will never fire.
-    public func run(onOpen: @escaping @Sendable (InboxSocket) -> Void) async -> Int {
+    public func run(onOpen: @escaping @Sendable (InboxSocket) -> Void) async -> (code: Int, reason: String) {
         setOnOpenHook(onOpen)
         let session = self.session
         let url = URL(string: connectURL(nowMs: clock.wallNowMs))!
@@ -170,6 +186,9 @@ public final class InboxSocket: @unchecked Sendable {
         // belongs to the generation check below.
         task.resume()
         var closeCode = 0
+        // The reason of the close, when the server sent one: a 1013 with
+        // "wait N" says for how long to leave this inbox alone.
+        var closeReason = ""
         // The reader starts NOW, not when the socket opens. The browser
         // delivers `onmessage` and `onclose` from the first moment the
         // socket exists — the close of a connection that never opened is
@@ -233,8 +252,21 @@ public final class InboxSocket: @unchecked Sendable {
                 // browser's 1006. A code the server CHOSE (1000, 4001)
                 // survives verbatim, because the fate table reads those as
                 // verdicts, not weather.
-                let raw = task.closeCode.rawValue
+                var raw = task.closeCode.rawValue
+                if raw == 1005 || raw == 0 {
+                    // The close frame's verdict reaches the task a beat after
+                    // the reader gave up: the delegate is told of it. Give it
+                    // a moment, because the code is the server's verdict (and
+                    // a 1013 carries the wait).
+                    for _ in 0..<40 {
+                        if closeCodeSeen != 0 { raw = closeCodeSeen; break }
+                        try? await Task.sleep(nanoseconds: 5_000_000)
+                    }
+                }
                 closeCode = (raw == 1005 || raw == 0) ? 1006 : raw
+                // The reason the server sent with the close ("wait N"), from
+                // the task or from the delegate that heard the close frame.
+                closeReason = task.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? closeReasonText
                 break read
             }
         }
@@ -252,7 +284,7 @@ public final class InboxSocket: @unchecked Sendable {
             closeCode = max(task.closeCode.rawValue, 1000)
         }
         closeLocal(was: task)
-        return closeCode
+        return (closeCode, closeReason)
     }
 
     /// A text frame arrived: the busy clock, the keepalive, then the decoder.
@@ -412,6 +444,11 @@ public final class InboxSocket: @unchecked Sendable {
         let delegate = InboxOpenDelegate(
             onOpen: { [weak self] task in
                 self?.noteOpened(task)
+            },
+            onClose: { [weak self] code, reason in
+                self?.closeCodeSeen = code
+                guard let reason, let text = String(data: reason, encoding: .utf8), !text.isEmpty else { return }
+                self?.closeReasonText = text
             },
             previous: nil
         )
@@ -694,10 +731,15 @@ final class OpenSignal: @unchecked Sendable {
 /// must keep hearing about its own tasks.
 final class InboxOpenDelegate: NSObject, URLSessionWebSocketDelegate {
     private let onOpen: @Sendable (URLSessionWebSocketTask) -> Void
+    /// The close and its reason: the server's "wait N" comes with the close.
+    private let onClose: @Sendable (Int, Data?) -> Void
     private let previous: URLSessionDelegate?
 
-    init(onOpen: @escaping @Sendable (URLSessionWebSocketTask) -> Void, previous: URLSessionDelegate?) {
+    init(onOpen: @escaping @Sendable (URLSessionWebSocketTask) -> Void,
+         onClose: @escaping @Sendable (Int, Data?) -> Void = { _, _ in },
+         previous: URLSessionDelegate?) {
         self.onOpen = onOpen
+        self.onClose = onClose
         self.previous = previous
     }
 
@@ -723,6 +765,7 @@ final class InboxOpenDelegate: NSObject, URLSessionWebSocketDelegate {
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        onClose(closeCode.rawValue, reason)
         (previous as? URLSessionWebSocketDelegate)?
             .urlSession?(session, webSocketTask: webSocketTask, didCloseWith: closeCode, reason: reason)
     }
