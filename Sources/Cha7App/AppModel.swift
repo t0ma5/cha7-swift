@@ -1299,9 +1299,13 @@ final class AppModel: ObservableObject {
             devicePhone: DeviceNameEntry(auto: "Safari on iPhone", autoAt: nowMs),
             deviceOld: DeviceNameEntry(auto: "Chrome on Windows", autoAt: nowMs, name: "Work laptop", at: nowMs),
         ])
+        // With the rename of one of them open, so the picture shows the
+        // field, Save and Cancel.
+        DevicesState.shared.snapshotRename = deviceOld
         DevicesState.shared.shown = true
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okDevices = Snapshot.nestedSheet(to: dir + "/devices.png")
+        DevicesState.shared.snapshotRename = nil
         DevicesState.shared.shown = false
         // The search over the chat (the web's Ctrl/Cmd+F): its own picture,
         // because it is a screen of its own.

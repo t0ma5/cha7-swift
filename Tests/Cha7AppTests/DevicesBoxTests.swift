@@ -74,4 +74,21 @@ final class DevicesBoxTests: XCTestCase {
         box.remove("b")
         XCTAssertEqual(box.snapshot().devices.count, 1)
     }
+
+    /// The names the box is given reach the screen: the row of a device
+    /// shows the name that was just set, with nothing else to ask for.
+    @MainActor
+    func testTheNamesReachTheScreen() async throws {
+        // The screen's state is the one that reads the box.
+        let state = DevicesState.shared
+        let id = String(repeating: "a", count: 22)
+        cha7Devices.setNames([
+            id: DeviceNameEntry(auto: "cha7 for Mac", autoAt: 5, name: "Work laptop", at: 6),
+        ])
+        // The box tells the screen, and the screen publishes what the box
+        // has (a moment later: it goes through the main actor).
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(state.names[id]?.name, "Work laptop")
+        XCTAssertEqual(Cha7DeviceNames.label(id, state.names), "Work laptop")
+    }
 }

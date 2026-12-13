@@ -144,6 +144,9 @@ final class DevicesState: ObservableObject {
     @Published private(set) var loaded = false
     /// Whether the screen is open (the settings sheet brings it up).
     @Published var shown = false
+    /// The device whose name the picture harness opens for typing (the app
+    /// itself never sets it: the field opens when the pencil is pressed).
+    @Published var snapshotRename: String? = nil
 
     private init() {
         cha7Devices.setOnChange { [weak self] in

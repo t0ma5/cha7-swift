@@ -133,7 +133,7 @@ que falta, con su tamano) y el **[README.md](README.md)** el resumen por pantall
 | `ChatList.svelte` | La columna de chats | `ChatListView.swift`, `ChatSearchBar.swift` | PORTADO | Con las dos marcas de la fila: el icono de los mensajes que se borran y la insignia de mencion |
 | `ChatView.svelte` | La pantalla del chat | `ChatView.swift`, `Composer.swift`, `MessageBubble.swift` | ADAPTADO | El web tiene una pagina de info del chat entera; el nativo lleva sus acciones en el menu de la fila |
 | `DatePicker.svelte` | El selector de fecha | `ChatView.swift`, `AppModel+DateJump.swift` | ADAPTADO | El `DatePicker` del sistema en vez de tres columnas |
-| `Devices.svelte` | Mis dispositivos | `DevicesView.swift`, `AppModel+Devices.swift`, `AppModel+Diag.swift` | PORTADO | Hoja propia; el enlace usa el mismo scrypt |
+| `Devices.svelte` | Mis dispositivos | `DevicesView.swift`, `AppModel+Devices.swift`, `AppModel+DeviceNames.swift`, `AppModel+Diag.swift` | PORTADO | Hoja propia; el enlace usa el mismo scrypt; el nombre de cada dispositivo se cambia en linea, con el lapiz, como en la web |
 | `FormattedText.svelte` | El texto de un mensaje | `BlocksView.swift`, `Cha7Core/Markdown.swift` | PORTADO | Las menciones con arroba se resaltan, como el web |
 | `GroupCallScreen.svelte` | La llamada de grupo | `GroupCallView.swift`, `GroupCalls.swift` | PORTADO | Solo voz, como el web |
 | `Home.svelte` | El panel de ajustes | `SettingsView.swift`, `AdminView.swift`, `StorageView.swift` | ADAPTADO | El admin es una ventana propia; la instalacion como PWA no existe |

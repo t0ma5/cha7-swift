@@ -420,6 +420,25 @@ final class Stage2BatchTests: XCTestCase {
         XCTAssertNotNil(row.first?.last?.blobValue, "they are in the blob")
     }
 
+    /// A name the user typed beats the one the device gave itself: both
+    /// travel as the same kind of change (the web's `renameDevice`).
+    func testATypedNameBeatsTheOneTheDeviceGaveItself() async throws {
+        let store = try store()
+        let dev = "d" + String(repeating: "a", count: 21)
+        // The device's own name first, then the one the user typed.
+        for (id, name, auto, at) in [("s1", "Safari on iPhone", true, now - 10),
+                                    ("s2", "Work laptop", false, now - 5)] {
+            let sync = Incoming(id: id, from: "me", ts: at, at: at,
+                                payload: .sync(.devName(peer: "me", dev: dev, name: name,
+                                                        auto: auto, at: Int(at))))
+            _ = await store.store([sync], ctx: ctx(me: "me"))
+        }
+        let names = Cha7DeviceNames.cleanAll(await store.get(Cha7DeviceNames.namesKey))
+        XCTAssertEqual(names[dev]?.auto, "Safari on iPhone", "the name the device gave itself is kept")
+        XCTAssertEqual(names[dev]?.name, "Work laptop", "the one the user typed is kept too")
+        XCTAssertEqual(Cha7DeviceNames.label(dev, names), "Work laptop", "and it is the one that is shown")
+    }
+
     /// The name of a device of ANOTHER account changes nothing: it is filed
     /// under my own key, and only there.
     func testTheNameOfAnotherAccountIsRefused() async throws {

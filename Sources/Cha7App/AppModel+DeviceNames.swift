@@ -28,6 +28,48 @@ extension AppModel {
         return Cha7DeviceNames.cleanAll(await store.get(Cha7DeviceNames.namesKey))
     }
 
+    /// Notes a name on this device, as the newest one.
+    ///
+    /// Returns the change (the one my other devices hear about), or nil when
+    /// nothing changed (the web's `setDeviceName`).
+    @discardableResult
+    private func setDeviceName(dev: String, name: String, auto: Bool) async -> DeviceNameChange? {
+        guard let store else { return nil }
+        let kept = await keptDeviceNames()
+        let had = kept[dev]
+        // The time of the change: now, or one millisecond after the one it
+        // replaces (so it is the newest, and a clock that runs ahead cannot
+        // pin a name for good).
+        let at = max(DeviceClock.now(), ((auto ? had?.autoAt : had?.at) ?? 0) + 1)
+        let change = DeviceNameChange(dev: dev, name: Cha7DeviceNames.clean(name), auto: auto, at: at)
+        guard let next = Cha7DeviceNames.apply(kept, change, now: at) else { return nil }
+        await store.set(Cha7DeviceNames.namesKey, Cha7DeviceNames.encode(next))
+        cha7Devices.setNames(next)
+        return change
+    }
+
+    /// Names one of my devices (this one too), like renaming a contact: the
+    /// name I type beats the one the device gave itself, on all my devices.
+    ///
+    /// Empty (or the device's own name): my name for it goes, and its own
+    /// shows again (the web's `renameDevice`).
+    func renameDevice(id: String, name: String) async {
+        guard !myPub.isEmpty else { return }
+        let kept = await keptDeviceNames()
+        let had = kept[id]
+        let typed = Cha7DeviceNames.typedName(name, had: had)
+        // Nothing to say: the name is already that one.
+        if (had?.name ?? "") == typed { return }
+        guard let change = await setDeviceName(dev: id, name: typed, auto: false) else { return }
+        // The other devices of the account hear it: the name travels
+        // encrypted to my own inbox, like every other sync, and the server
+        // never sees one. Nothing goes with one device (the web's
+        // syncOut).
+        guard otherDevices else { return }
+        await syncToSelf(.devName(peer: myPub, dev: id, name: change.name,
+                                 auto: false, at: Int(change.at)))
+    }
+
     /// At the start: the kept names, and this device's own name, noted when
     /// it is new or changed (another app version, say).
     func loadDeviceNames() async {

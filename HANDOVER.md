@@ -55,7 +55,7 @@ Everything in `TODO.md`'s sections 1 and 2, plus the two debts. In short:
 | El protocolo v5: el relleno de los seis tamanos antes de sellar | `Cha7Core/Padding.swift`, `Cha7Core/Protocol.swift`, `Cha7Core/Envelope.swift` |
 | La espera que dice el servidor: el `Retry-After` y el cierre 1013 "wait N" | `Cha7Core/Wait.swift`, `AppModel+Wait.swift` |
 | Los dispositivos conectados en el `hello` y el frame `devseen`; la pregunta por el dispositivo que lleva dias fuera | `Cha7Core/Frames.swift`, `Cha7Core/Devices.swift`, `AppModel+Devices.swift`, `DevicesView.swift` |
-| El nombre de cada dispositivo (el sync `devname`), que nunca llega al servidor | `Cha7Core/DeviceNames.swift`, `AppModel+DeviceNames.swift` |
+| El nombre de cada dispositivo (el sync `devname`), que nunca llega al servidor, y el lapiz que lo cambia | `Cha7Core/DeviceNames.swift`, `AppModel+DeviceNames.swift`, `DevicesView.swift` |
 | El texto del chat: etiqueta del sitio, enlace cortado, emoji grande, espacios | `Cha7Core/TextLinks.swift`, `Cha7Core/TextEmoji.swift`, `Cha7Core/Markdown.swift`, `BlocksView.swift`, `MessageBubble.swift` |
 | Foto de perfil y editor de fotos | `AvatarEncoder.swift`, `AppModel+Avatar.swift`, `PhotoDraw.swift`, `PhotoEditorView.swift` |
 | Importar WhatsApp / Telegram | `Cha7Core/Importer.swift`, `AppModel+Import.swift`, `ImportView.swift` |

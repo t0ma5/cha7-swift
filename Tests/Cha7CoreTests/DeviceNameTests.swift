@@ -206,6 +206,55 @@ final class DeviceNameTests: XCTestCase {
         XCTAssertEqual(Cha7DeviceNames.label(a, [a: DeviceNameEntry(name: "Lap\u{202E}top\n", at: t)]), "Laptop")
     }
 
+    /// The name a person types for a device: the one they wrote, unless it
+    /// is the name the device gave itself (then mine goes away and its own
+    /// shows again), and an empty one takes mine away too.
+    func testTheNameAPersonTypes() throws {
+        let had = DeviceNameEntry(auto: "Safari on iPhone", autoAt: t)
+        // A name of my own.
+        XCTAssertEqual(Cha7DeviceNames.typedName("Work laptop", had: had), "Work laptop")
+        // The name the device gave itself: mine goes away, so its own shows
+        // again.
+        XCTAssertEqual(Cha7DeviceNames.typedName("Safari on iPhone", had: had), "")
+        // The same, with the spaces around it that the cleaning takes away.
+        XCTAssertEqual(Cha7DeviceNames.typedName("  Safari on iPhone  ", had: had), "")
+        // Another spelling of it is a name of my own: the comparison is exact.
+        XCTAssertEqual(Cha7DeviceNames.typedName("safari on iphone", had: had), "safari on iphone")
+        // Empty: mine goes away too.
+        XCTAssertEqual(Cha7DeviceNames.typedName("", had: had), "")
+        // A device with no name of its own: what I write is what is kept.
+        XCTAssertEqual(Cha7DeviceNames.typedName("Work laptop", had: nil), "Work laptop")
+        XCTAssertEqual(Cha7DeviceNames.typedName("Safari on iPhone", had: nil), "Safari on iPhone")
+    }
+
+    /// A name taken away (an empty one) does not come back: it keeps its
+    /// time, and the device's own name shows again.
+    func testTheNameTakenAwayDoesNotComeBack() throws {
+        var names: DeviceNames = [:]
+        // The name the device gave itself, and the one the person typed.
+        names = try XCTUnwrap(Cha7DeviceNames.apply(
+            names, DeviceNameChange(dev: a, name: "Chrome on Windows", auto: true, at: t), now: t + 1000))
+        names = try XCTUnwrap(Cha7DeviceNames.apply(
+            names, DeviceNameChange(dev: a, name: "Work laptop", auto: false, at: t + 1), now: t + 1000))
+        XCTAssertEqual(Cha7DeviceNames.label(a, names), "Work laptop")
+        // Taken away: the field is saved empty.
+        names = try XCTUnwrap(Cha7DeviceNames.apply(
+            names, DeviceNameChange(dev: a, name: "", auto: false, at: t + 2), now: t + 1000))
+        XCTAssertEqual(names[a]?.name, "", "the name is gone")
+        XCTAssertEqual(names[a]?.at, t + 2, "and it keeps its time")
+        XCTAssertEqual(Cha7DeviceNames.label(a, names), "Chrome on Windows",
+                       "the device's own name shows again")
+        // An older name does not come back.
+        XCTAssertNil(Cha7DeviceNames.apply(
+            names, DeviceNameChange(dev: a, name: "Work laptop", auto: false, at: t + 1), now: t + 1000))
+        // And it survives the round trip through the row it is kept in.
+        let kept = Cha7DeviceNames.cleanAll(Cha7DeviceNames.encode(names))
+        XCTAssertEqual(kept[a]?.name, "")
+        XCTAssertEqual(kept[a]?.at, t + 2)
+        XCTAssertNil(Cha7DeviceNames.apply(
+            kept, DeviceNameChange(dev: a, name: "Work laptop", auto: false, at: t + 1), now: t + 1000))
+    }
+
     // ---------- telling my other devices ----------
 
     func testTellingMyOtherDevices() throws {

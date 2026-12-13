@@ -18,6 +18,12 @@ struct DevicesView: View {
     /// Which idle device the "Forget" is waiting for an answer about (the
     /// question about a device that has been away for days).
     @State private var confirmIdle: String? = nil
+    /// Which device's name is being typed.
+    @State private var renaming: String? = nil
+    /// The name being typed.
+    @State private var renameText: String = ""
+    /// The field of the rename has the keyboard: the web's `autofocus`.
+    @FocusState private var renameFocused: Bool
     /// The link, when there is one on screen.
     @State private var link: DeviceLinkOffer? = nil
     /// The link is being made.
@@ -51,6 +57,11 @@ struct DevicesView: View {
         .task {
             await model.refreshDevices()
             await model.startConnectionLog()
+        }
+        .onAppear {
+            // The picture harness opens the rename of a device, so the
+            // picture shows the field and the two words.
+            if let id = state.snapshotRename { beginRename(id) }
         }
     }
 
@@ -86,11 +97,57 @@ struct DevicesView: View {
             FaIcon("device", size: 13.6)
                 .foregroundStyle(Cha7Palette.muted)
             VStack(alignment: .leading, spacing: 2) {
-                Text(device.id == state.thisDeviceId
-                     ? "This device · " + model.deviceName(device.id)
-                     : model.deviceName(device.id))
-                    .font(Cha7Type.bodyMedium)
-                    .foregroundStyle(Cha7Palette.text)
+                if renaming == device.id {
+                    // The name is being typed: the field, and the two words
+                    // (the web's own form).
+                    HStack(spacing: 8) {
+                        TextField(ownName(of: device), text: $renameText)
+                            .cha7Field()
+                            .focused($renameFocused)
+                            .onAppear { renameFocused = true }
+                            .onSubmit { saveRename(device.id) }
+                            .onExitCommand { renaming = nil }
+                            // The web's maxlength: a name is at most 40
+                            // characters.
+                            .onChange(of: renameText) { _, value in
+                                let scalars = value.unicodeScalars
+                                if scalars.count > Cha7DeviceNames.maxNameChars {
+                                    renameText = String(String.UnicodeScalarView(
+                                        scalars.prefix(Cha7DeviceNames.maxNameChars)))
+                                }
+                            }
+                        Button {
+                            saveRename(device.id)
+                        } label: {
+                            Text("Save").cha7Button(.primary)
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            renaming = nil
+                        } label: {
+                            Text("Cancel").cha7Button(.ghost)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    // The name, and the pencil that changes it.
+                    Button {
+                        startRename(device)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(device.id == state.thisDeviceId
+                                 ? "This device · " + model.deviceName(device.id)
+                                 : model.deviceName(device.id))
+                                .font(Cha7Type.bodyMedium)
+                                .foregroundStyle(Cha7Palette.text)
+                            // The web's pencil: 0.75em of the name's size.
+                            FaIcon("edit", size: 12)
+                                .foregroundStyle(Cha7Palette.muted)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Give this device a name of your own. The name is kept on your devices only, encrypted on the way between them: the server never sees one.")
+                }
                 Text("· added " + day(device.added) + " · seen " + day(device.seen)
                      + (device.on ? " · connected now" : "")
                      + (device.push ? " · push on" : ""))
@@ -98,7 +155,7 @@ struct DevicesView: View {
                     .foregroundStyle(Cha7Palette.muted)
             }
             Spacer(minLength: 8)
-            if device.id != state.thisDeviceId {
+            if device.id != state.thisDeviceId && renaming != device.id {
                 if confirmForget == device.id {
                     Button {
                         confirmForget = nil
@@ -178,6 +235,35 @@ struct DevicesView: View {
             }
             .cha7Note(tone: .plain)
         }
+    }
+
+    /// What the field shows while it is empty: the name the device gave
+    /// itself (what an empty name falls back to).
+    private func ownName(of device: Hello.Device) -> String {
+        let auto = Cha7DeviceNames.clean(state.names[device.id]?.auto ?? "")
+        return auto.isEmpty ? "Device " + String(device.id.prefix(4)) : auto
+    }
+
+    /// The name of a device is changed here, and the other devices of the
+    /// account hear about it (the web's `startRename`).
+    private func startRename(_ device: Hello.Device) {
+        beginRename(device.id)
+    }
+
+    /// The field opens on this device: what I typed for it, if anything; the
+    /// device's own name is the placeholder.
+    private func beginRename(_ id: String) {
+        renaming = id
+        // The box, not the published copy: the names can arrive a moment
+        // after the screen opens, and the field must show what is kept.
+        renameText = cha7Devices.snapshot().names[id]?.name ?? ""
+    }
+
+    /// The new name is kept (an empty one takes mine away).
+    private func saveRename(_ id: String) {
+        let text = renameText
+        renaming = nil
+        Task { await model.renameDevice(id: id, name: text) }
     }
 
     /// The days, as they are read: "3 days", "1 day".

@@ -95,6 +95,11 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
     the server (`Cha7Core/DeviceNames.swift`, `AppModel+DeviceNames.swift`).
     The list shows the name the user typed, else the one the device gave
     itself, else "Device ab12".
+  - The name of a device is changed with the pencil next to it, as in the
+    web: the field, Save and Cancel, and the name travels to my other
+    devices as the same `devname` sync (`AppModel+DeviceNames.swift`,
+    `DevicesView.swift`). An empty name takes mine away and the device's own
+    shows again.
 
 - [x] **A link for another device, with its QR.**
   - Web: `components/Devices.svelte` ("Show link and QR"), `lib/link.ts`.

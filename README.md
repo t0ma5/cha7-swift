@@ -781,7 +781,8 @@ group) and `nearby.png` (the nearby chat). The admin's panel is two of them
 which is a sheet of the app), the invite card is another
 (`settings-invite.png`) and the devices of the account are a third
 (`devices.png`: the list with the name of each one, the one that is connected
-right now, and the question about a device that has been away for days).
+right now, the question about a device that has been away for days, and the
+rename of one of them open).
 `--appearance=light|dark` picks the one to look at, because every
 colour in the app is a named one that changes with it.
 
@@ -811,7 +812,7 @@ here, with the state of each one — is **[PARITY.md](PARITY.md)**.
 | The tags of the attached files | `lib/transcode.ts`, `lib/transcode-video.ts` | done: a video goes as a video (H.264 + AAC in an MP4, at most 720p and 30 frames a second) and an audio as an audio (AAC in an m4a), both re-encoded, so the tags and the metadata of the original stay here (`VideoPlan.swift`, `MediaConvert.swift`, `Id3.swift`) |
 | Disappearing messages | `lib/expire.ts` | done: the four choices per chat, the default for new chats, the sweep (`Expire.swift`, `AppModel+Timer.swift`) |
 | Export a chat | `lib/export.ts` | done: `.txt` and `.json` (`ChatExport.swift`, `AppModel+Export.swift`) |
-| The account’s devices | `components/Devices.svelte` | done: the list, the “forget”, the link with its code and QR (`AppModel+Devices.swift`, `DevicesView.swift`) |
+| The account’s devices | `components/Devices.svelte` | done: the list, the “forget”, the link with its code and QR, and the name each device is given (`AppModel+Devices.swift`, `AppModel+DeviceNames.swift`, `DevicesView.swift`) |
 | Text size | `lib/textsize.ts` | done (`TextSize.swift`) |
 | The QR of my contact link | `components/LinkCard.svelte` | done (`Cha7QR` in `SettingsView.swift`) |
 | Delete my account | the home page | done (`AppModel+DeleteAccount.swift`) |

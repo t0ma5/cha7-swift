@@ -241,6 +241,16 @@ public enum Cha7DeviceNames {
         return cut ? out : nil
     }
 
+    /// The name a person typed for a device, as it is kept.
+    ///
+    /// The one they wrote, unless it is the name the device gave itself: then
+    /// my name for it goes away and its own shows again (the web's
+    /// `renameDevice`).
+    public static func typedName(_ raw: String, had: DeviceNameEntry?) -> String {
+        let typed = clean(raw)
+        return typed == clean(had?.auto ?? "") ? "" : typed
+    }
+
     /// The name the app shows for a device of mine: the name the user
     /// typed, else the name the device gave itself, else "Device " and the
     /// first 4 characters of its id.
