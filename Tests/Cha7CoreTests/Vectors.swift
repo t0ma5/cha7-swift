@@ -1,4 +1,4 @@
-// The reader for macos/Vectors/vectors.json: the file the web client writes
+// The reader for Vectors/vectors.json: the file the web client writes
 // with `npm run vectors`. Reading it as loose JSON (not Codable) is on purpose:
 // the file is a table of fixtures, and a Codable model of it would be a second
 // schema to keep in step.

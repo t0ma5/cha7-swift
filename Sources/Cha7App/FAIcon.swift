@@ -106,7 +106,7 @@ struct FaIcon: View {
     }
 
     var body: some View {
-        // The icons of the interface are the system's (macos/UI-UX.md, step 7:
+        // The icons of the interface are the system's (docs/UI-UX.md, step 7:
         // the glass refactor). The marks of the brand — the logo, Nearby, P2P —
         // are the web's own drawing, and so is every icon the system has no
         // name for.

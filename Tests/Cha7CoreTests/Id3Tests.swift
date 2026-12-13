@@ -1,7 +1,7 @@
 // The ID3 tags of an mp3: the rules of the web's `stripId3` (`lib/media.ts`).
 //
 // The vectors in Id3Vectors.json are the web's own answers: the file
-// macos/scripts/id3-parity/main.swift runs the web's own stripId3 inside
+// scripts/id3-parity/main.swift runs the web's own stripId3 inside
 // node and compares it with this port, case by case. The JSON is what that
 // comparison froze.
 

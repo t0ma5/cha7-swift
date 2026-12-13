@@ -5,7 +5,7 @@
 // distances, the decision table.
 //
 // The vectors in SwipeVectors.json are the web's own answers: the file
-// macos/scripts/swipe-parity/main.swift runs the web's swipe.ts inside node
+// scripts/swipe-parity/main.swift runs the web's swipe.ts inside node
 // and compares it with this port, case by case. The JSON is what that
 // comparison froze, so a rule that drifts here fails the test instead of
 // quietly changing what a drag does in the chat.

@@ -5,7 +5,7 @@
 # app: no Dock icon, no menu bar, no window that comes forward. The bundle is
 # what makes it one.
 #
-# Run: ./make-app.sh      (from macos/)
+# Run: ./make-app.sh      (from the repository's root)
 # Then: open build/cha7.app
 
 set -euo pipefail

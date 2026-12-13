@@ -1,7 +1,7 @@
 // Video in a voice call (see the web's `web/src/lib/callvideo.ts`): the
 // frames on the call's data channel, how much video may be sent, and
 // reading the path from the statistics. Pure functions, so they are checked
-// without a camera (`macos/Tests/Cha7CoreTests/CallVideoTests.swift`).
+// without a camera (`Tests/Cha7CoreTests/CallVideoTests.swift`).
 //
 // Frames on the call's data channel:
 //   {t:'end'}                 the other side hung up

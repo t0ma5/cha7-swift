@@ -1,26 +1,33 @@
-// El arnés de paridad de las etiquetas ID3.
+// The parity harness for the ID3 tags.
 //
-// Corre el stripId3 DEL WEB (el fichero de verdad, `lib/media.ts`) dentro de
-// node, y lo compara con el port del core (Cha7Core/Id3.swift) sobre la
-// misma lista de casos.
+// It runs the web client's own stripId3 (the real file, `lib/media.ts`)
+// inside node, and compares it with the core's port (Cha7Core/Id3.swift)
+// over the same list of cases.
 //
-// El fichero del web trae imports que aqui no hacen falta (sus cifras, su
-// cifrado), asi que el arnés corta del fichero de verdad las tres piezas que
-// hacen falta (la lista de mimes, la que normaliza el tipo y la que quita
-// las etiquetas) y las evalua tal cual.
+// The web's file carries imports that are not needed here (its numbers, its
+// crypto), so the harness cuts out of the real file the three pieces it
+// does need (the list of mimes, the one that normalises the type and the one
+// that strips the tags) and evaluates them as they are.
 //
-//   swiftc -o .build-c/id3-parity Sources/Cha7Core/Id3.swift Sources/Cha7Core/Protocol.swift scripts/id3-parity/main.swift
-//   .build-c/id3-parity            # compara
-//   .build-c/id3-parity --write    # escribe los vectores del web
+// The web client lives in its own repository; point this harness at a
+// checkout of it (CHA7_WEB_REPO), and run it from this repository's root:
+//
+//   CHA7_WEB_REPO=../cha7 swiftc -o .build-c/id3-parity \
+//     Sources/Cha7Core/Id3.swift Sources/Cha7Core/Protocol.swift \
+//     scripts/id3-parity/main.swift
+//   .build-c/id3-parity            # compares
+//   .build-c/id3-parity --write    # writes the web's vectors
 import Foundation
 
-let repo = "/Users/roota/proyectos/cha7"
+// The web client's checkout: the authority for these rules.
+let repo = ProcessInfo.processInfo.environment["CHA7_WEB_REPO"] ?? "../cha7"
 let mediaFile = "\(repo)/web/src/lib/media.ts"
 let payloadFile = "\(repo)/shared/src/payload.ts"
-let outPath = "\(repo)/macos/Tests/Cha7CoreTests/Id3Vectors.json"
+// The vectors, written in this repository (from its root).
+let outPath = "Tests/Cha7CoreTests/Id3Vectors.json"
 let write = CommandLine.arguments.contains("--write")
 
-// ---------- los casos ----------
+// ---------- the cases ----------
 
 struct Case: Codable {
     let mime: String
@@ -124,7 +131,7 @@ for count in [0, 1, 9, 10, 11, 127, 128, 129, 138, 139] {
     cases.append(Case(mime: "audio/mpeg", bytes: hex(withTag)))
 }
 
-// ---------- el web ----------
+// ---------- the web ----------
 
 /// The web's own answers: its file, run by node, over the same cases.
 func webAnswers() -> [String] {
@@ -199,7 +206,7 @@ func ourAnswers() -> [String] {
     cases.map { hex(Id3.strip(unhex($0.bytes), mime: $0.mime)) }
 }
 
-// ---------- la comparacion ----------
+// ---------- the comparison ----------
 
 let web = webAnswers()
 let ours = ourAnswers()

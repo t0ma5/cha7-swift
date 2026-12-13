@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-# Regenera el fixture del enlace de dispositivo (LinkBundleTests).
+# Regenerates the device link fixture (LinkBundleTests).
 #
-# El fixture es un bundle que hizo el cliente web: el mismo scrypt, el mismo
-# XChaCha20-Poly1305, el mismo gzip y el mismo JSON. El web subio el scrypt
-# del enlace a N = 2^17 (su commit a56a896); este script abre el fixture viejo
-# (N = 2^15), saca su texto plano y lo vuelve a escribir cifrado con los
-# parametros de hoy, para que el fixture siga siendo el del web actual.
+# The fixture is a bundle the web client made: the same scrypt, the same
+# XChaCha20-Poly1305, the same gzip and the same JSON. The web raised the
+# link's scrypt to N = 2^17 (its commit a56a896); this script opens the old
+# fixture (N = 2^15), takes its plain text and writes it back, encrypted with
+# today's parameters, so the fixture is still the web client's own.
 #
-# El scrypt es el de hashlib, el cifrado es el de pycryptodome y el HChaCha20
-# esta escrito aqui: son implementaciones ajenas al codigo de la app, para que
-# el script sea un segundo criterio y no una copia de lo que prueba.
+# The scrypt is hashlib's, the cipher is pycryptodome's and the HChaCha20 is
+# written here: they are implementations that are not the app's own, so the
+# script is a second opinion and not a copy of what it checks.
 #
-# Uso: python3 macos/scripts/regen-link-fixture.py <id> <secreto> <codigo> <bundle viejo>
+# Usage: python3 scripts/regen-link-fixture.py <id> <secret> <code> <old bundle>
 import base64
 import gzip
 import hashlib

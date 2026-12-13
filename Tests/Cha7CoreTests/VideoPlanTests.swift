@@ -1,7 +1,7 @@
 // The plan of a video: the rules of the web's `lib/videoplan.ts`.
 //
 // The vectors in VideoPlanVectors.json are the web's own answers: the file
-// macos/scripts/videoplan-parity/main.swift runs the web's videoplan.ts
+// scripts/videoplan-parity/main.swift runs the web's videoplan.ts
 // inside node and compares it with this port, case by case. The JSON is
 // what that comparison froze.
 

@@ -1,7 +1,7 @@
 // The text of a message: links, `code`, *bold* / _italic_ / ~strike~, spoilers.
 //
 // The vectors come from the web client (`npm run vectors` writes them into
-// `macos/Vectors/vectors.json`), because the text of a message is not only
+// `Vectors/vectors.json`), because the text of a message is not only
 // what the UI draws: a chat's one-line preview is the PLAIN text of its
 // newest message, and that is a stored field. Two clients that disagree on a
 // marker write two different previews for the same chat.

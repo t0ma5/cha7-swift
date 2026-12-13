@@ -1,23 +1,29 @@
-// El arnés de paridad del swipe.
+// The parity harness for the swipe.
 //
-// Corre el swipe.ts DEL WEB (el fichero de verdad) dentro de node, y lo
-// compara con el port del core (Cha7Core/Swipe.swift) sobre la misma lista
-// de casos. Aqui no hace falta un WebKit: las reglas del swipe son funciones
-// puras, sin DOM.
+// It runs the web client's own swipe.ts (the real file) inside node, and
+// compares it with the core's port (Cha7Core/Swipe.swift) over the same
+// list of cases. No WebKit is needed here: the swipe rules are pure
+// functions, with no DOM.
 //
-// El web manda: si los dos no dan lo mismo, el port es el que se equivoca.
+// The web decides: if the two disagree, the port is the one that is wrong.
 //
-//   swiftc -o .build-c/swipe-parity Sources/Cha7Core/Swipe.swift scripts/swipe-parity/main.swift
-//   .build-c/swipe-parity            # compara
-//   .build-c/swipe-parity --write    # escribe los vectores del web
+// The web client lives in its own repository; point this harness at a
+// checkout of it (CHA7_WEB_REPO), and run it from this repository's root:
+//
+//   CHA7_WEB_REPO=../cha7 swiftc -o .build-c/swipe-parity \
+//     Sources/Cha7Core/Swipe.swift scripts/swipe-parity/main.swift
+//   .build-c/swipe-parity            # compares
+//   .build-c/swipe-parity --write    # writes the web's vectors
 import Foundation
 
-let repo = "/Users/roota/proyectos/cha7"
+// The web client's checkout: the authority for these rules.
+let repo = ProcessInfo.processInfo.environment["CHA7_WEB_REPO"] ?? "../cha7"
 let webFile = "\(repo)/web/src/lib/swipe.ts"
-let outPath = "\(repo)/macos/Tests/Cha7CoreTests/SwipeVectors.json"
+// The vectors, written in this repository (from its root).
+let outPath = "Tests/Cha7CoreTests/SwipeVectors.json"
 let write = CommandLine.arguments.contains("--write")
 
-// ---------- los casos ----------
+// ---------- the cases ----------
 
 /// The distances that matter: under the slop, on it, and over it.
 let distances: [Double] = [-200, -120, -105, -104, -103, -56, -55, -8, -7, 0, 7, 8, 55, 56, 103, 104, 105, 120, 200]
@@ -88,7 +94,7 @@ for pointer in ["mouse", "touch", "pen"] {
     }
 }
 
-// ---------- el web ----------
+// ---------- the web ----------
 
 /// The web's own answers: its file, run by node, over the same cases.
 func webAnswers() -> [Any] {
@@ -156,7 +162,7 @@ func ourAnswers() -> [Any] {
     }
 }
 
-// ---------- la comparacion ----------
+// ---------- the comparison ----------
 
 let web = webAnswers()
 let ours = ourAnswers()

@@ -4,11 +4,14 @@
 # macOS wants an .icns: the same picture at nine sizes. `sips` makes the
 # sizes and `iconutil` packs them.
 #
-# Run: ./make-icon.sh
+# The web client lives in its own repository: point this script at a
+# checkout of it (CHA7_WEB_REPO).
+#
+# Run: CHA7_WEB_REPO=../cha7 ./make-icon.sh
 
 set -euo pipefail
 cd "$(dirname "$0")"
-SRC="../web/public/icon-512.png"
+SRC="${CHA7_WEB_REPO:-../cha7}/public/icon-512.png"
 OUT="Resources/cha7.iconset"
 rm -rf "$OUT"
 mkdir -p "$OUT"

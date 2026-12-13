@@ -16,7 +16,7 @@
 // which is what a browser does with it too.
 //
 // The tree is checked against the browser's own, with the web client's own
-// paste.ts as the second opinion (macos/scripts/paste-parity.sh).
+// paste.ts as the second opinion (scripts/paste-parity/main.swift).
 
 import Foundation
 

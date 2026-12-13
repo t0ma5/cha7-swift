@@ -2,8 +2,8 @@
 // screen, the bitrates, and whether it can fit at all.
 //
 // The port of the web's `lib/videoplan.ts`, which is pure (no DOM): the
-// unit test runs it in Node there, and the arnés of this file runs the same
-// file here and compares.
+// unit test runs it in Node there, and the harness in `scripts/` runs the
+// same file here and compares.
 //
 // The bitrate follows from the clip's length: (limit - a margin) / seconds,
 // minus the sound. The longer the clip, the smaller the picture: 720p while

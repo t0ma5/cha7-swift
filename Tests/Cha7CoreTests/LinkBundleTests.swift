@@ -9,7 +9,7 @@
 //
 // The web client raised the link's scrypt to N = 2^17 (its commit a56a896),
 // and this fixture is made with those parameters. It was regenerated with
-// `macos/scripts/regen-link-fixture.py`, which opens the old bundle (N =
+// `scripts/regen-link-fixture.py`, which opens the old bundle (N =
 // 2^15), takes its text and writes it back with the current ones. That script
 // uses hashlib's scrypt and pycryptodome's cipher: implementations of its
 // own, not the app's, so the fixture is a second opinion.

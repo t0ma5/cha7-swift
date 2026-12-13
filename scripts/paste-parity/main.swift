@@ -1,29 +1,35 @@
-// El arnés de paridad del pegado.
+// The parity harness for pasting.
 //
-// Corre el paste.ts DEL WEB (el fichero de verdad, con el DOMParser del
-// navegador) dentro de un WebKit del sistema, y lo compara con el port del
-// core (Paste.htmlToMarkdown) sobre el mismo corpus de HTML.
+// It runs the web client's own paste.ts (the real file, with the browser's
+// DOMParser) inside the system's WebKit, and compares it with the core's
+// port (Paste.htmlToMarkdown) over the same corpus of HTML.
 //
-// El web manda: si los dos no dan lo mismo, el port es el que se equivoca.
+// The web decides: if the two disagree, the port is the one that is wrong.
 //
-// Se compila con los dos ficheros del core, que solo usan Foundation:
+// It is compiled with the two core files, which only use Foundation:
 //   swiftc -o /tmp/paste-parity \
 //     Sources/Cha7Core/Paste.swift Sources/Cha7Core/HTMLTree.swift \
 //     scripts/paste-parity/main.swift
-// y se corre con:
-//   /tmp/paste-parity [fichero de casos]
+// and run with:
+//   /tmp/paste-parity [cases file]
+//
+// The web client lives in its own repository; point this harness at a
+// checkout of it (CHA7_WEB_REPO), and run it from this repository's root:
+//   CHA7_WEB_REPO=../cha7 /tmp/paste-parity
 import AppKit
 import WebKit
 
-let repo = "/Users/roota/proyectos/cha7"
+// The web client's checkout: the authority for these rules.
+let repo = ProcessInfo.processInfo.environment["CHA7_WEB_REPO"] ?? "../cha7"
 let casesFile = CommandLine.arguments.contains("--write")
-    ? "\(repo)/macos/scripts/paste-parity/cases.json"
+    ? "scripts/paste-parity/cases.json"
     : (CommandLine.arguments.count > 1
         ? CommandLine.arguments[1]
-        : "\(repo)/macos/scripts/paste-parity/cases.json")
-let outPath = "\(repo)/macos/Tests/Cha7CoreTests/PasteVectors.json"
+        : "scripts/paste-parity/cases.json")
+// The vectors, written in this repository (from its root).
+let outPath = "Tests/Cha7CoreTests/PasteVectors.json"
 
-// ---------- los casos ----------
+// ---------- the cases ----------
 struct Case: Decodable {
     let name: String
     let html: String
@@ -53,12 +59,12 @@ func stripTypes(_ ts: String) -> String {
     let out = pipe.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
     let js = String(data: out, encoding: .utf8) ?? ""
-    // El fichero exporta sus dos funciones: se dejan como globales.
+    // The file exports its two functions: they are left as globals.
     let globals = js.replacingOccurrences(of: "export function", with: "function")
     return globals + "\nwindow.__paste = { mdFromNode: mdFromNode, htmlToMarkdown: htmlToMarkdown };\n"
 }
 
-// ---------- el web ----------
+// ---------- the web ----------
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 
@@ -77,7 +83,7 @@ func pump(_ seconds: Double) {
 }
 pump(2)
 if loaded.wait(timeout: .now()) == .timedOut {
-    print("el web no cargo")
+    print("the web did not load")
     exit(2)
 }
 
@@ -88,7 +94,7 @@ func evalJS(_ script: String) -> Any? {
     var out: Any?
     let done = DispatchSemaphore(value: 0)
     web.evaluateJavaScript(script) { value, error in
-        if let error { print("error del web: \(error)") }
+        if let error { print("the web errored: \(error)") }
         out = value
         done.signal()
     }
@@ -98,16 +104,16 @@ func evalJS(_ script: String) -> Any? {
     return out
 }
 
-// El script del web se inyecta una vez.
+// The web's script is injected once.
 evalJS(js)
 if evalJS("typeof window.__paste") as? String == "undefined" {
-    print("el script del web no se cargo")
+    print("the web's script did not load")
     exit(2)
 }
 
-// ---------- la comparacion ----------
+// ---------- the comparison ----------
 var bad = 0
-// Las respuestas del web, para congelarlas en los vectores del core.
+// The web's answers, frozen into the core's vectors.
 var webAnswers: [String?] = []
 for c in cases {
     let encoded = try! JSONSerialization.data(withJSONObject: [c.html])
@@ -136,7 +142,7 @@ for c in cases {
         print("ok    \(c.name)")
     }
 }
-// Con --write se escriben las respuestas del web: los vectores del core
+// With --write the web's answers are written: the core's vectors
 // se congelan con ellas, y el test comprueba que el port da lo mismo.
 if CommandLine.arguments.contains("--write") {
     let out = cases.enumerated().map { index, c in

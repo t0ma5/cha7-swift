@@ -2,7 +2,7 @@
 // carries them, and the mark that says I compared them.
 //
 // The web client (`web/src/lib/safety.ts` and `safetyqr.ts`) is the
-// reference. The numbers themselves come from `macos/Vectors/vectors.json`
+// reference. The numbers themselves come from `Vectors/vectors.json`
 // (the `safety` section, written by `npm run vectors`), so a port that
 // drifts from the browser fails HERE, not on a phone.
 

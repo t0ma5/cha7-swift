@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/t0ma5/cha7-swift/security/advisories/new
+    about: Please report it privately, not in an issue (see SECURITY.md).
+  - name: A bug in the web client or the server
+    url: https://github.com/t0ma5/cha7/issues/new
+    about: This repository is the macOS app; the web client and the server live there.
+  - name: Question, or help with your own instance
+    url: https://github.com/t0ma5/cha7/discussions/categories/q-a
+    about: Ask in Discussions of the web client (the protocol is shared).
+  - name: Idea for a feature
+    url: https://github.com/t0ma5/cha7/discussions/categories/ideas
+    about: Share it in Discussions of the web client.

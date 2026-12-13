@@ -5,7 +5,7 @@
 // HTML (HTMLTree) and the rules that turn it into Markdown (Paste).
 //
 // The vectors in PasteVectors.json are the web's own answers: the file
-// macos/scripts/paste-parity/main.swift runs the web's paste.ts inside a
+// scripts/paste-parity/main.swift runs the web's paste.ts inside a
 // WebKit (with the browser's own DOMParser) and compares it with this port,
 // case by case. The JSON is what that comparison froze, so a rule that
 // drifts here fails the test instead of quietly changing what a pasted page

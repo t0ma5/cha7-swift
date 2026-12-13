@@ -1,5 +1,5 @@
 // The rule that asks the owner about a device that has been away for days
-// (shared/src/devices.ts, ported to macos/Sources/Cha7Core/Devices.swift).
+// (shared/src/devices.ts, ported to Sources/Cha7Core/Devices.swift).
 // Pure arithmetic: the clock is an argument, so the whole rule is tested
 // with one fixed moment.
 

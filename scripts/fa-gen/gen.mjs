@@ -10,7 +10,10 @@
 //  carries the same paths the web draws and nobody has to retype a single
 //  coordinate.
 //
-//  Usage: node scripts/fa-gen/gen.mjs
+//  Usage: CHA7_WEB_REPO=../cha7 node scripts/fa-gen/gen.mjs
+//
+//  The web client lives in its own repository: point this script at a
+//  checkout of it (CHA7_WEB_REPO).
 //
 
 import { writeFileSync } from 'node:fs';
@@ -18,7 +21,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = join(here, '../../../web/src/lib/fa.ts');
+const web = process.env.CHA7_WEB_REPO ?? join(here, '../../../web');
+const source = join(web, 'src/lib/fa.ts');
 const target = join(here, '../../Sources/Cha7App/FA.swift');
 
 const { FA } = await import(source);

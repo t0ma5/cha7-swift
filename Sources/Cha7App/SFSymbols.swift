@@ -7,7 +7,7 @@
 // paperclip of the attachment, the trash of the delete, the arrow of the
 // send.
 //
-// The rule of the glass refactor (macos/UI-UX.md, step 7):
+// The rule of the glass refactor (docs/UI-UX.md, step 7):
 //
 //   - The icons of the INTERFACE are the system's: they are drawn by the
 //     system, with its weight, its shadow and its light and dark mode.

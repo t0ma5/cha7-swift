@@ -1,10 +1,17 @@
+# SwiftPM's scratch directories (one per build, here and in a fork).
 .build/
 .build-*/
 .swiftpm/
 *.xcodeproj/
 xcuserdata/
 DerivedData/
+
+# The app bundle that make-app.sh builds.
 build/
 
 # The icon set is made by make-icon.sh; the packed .icns is what ships.
 Resources/cha7.iconset/
+
+# The usual noise of a Mac.
+.DS_Store
+*.log

@@ -1,5 +1,5 @@
 // The waits the server asks for (shared/src/wait.ts, ported to
-// macos/Sources/Cha7Core/Wait.swift). Mirrors scripts/wait-test.ts, the
+// Sources/Cha7Core/Wait.swift). Mirrors scripts/wait-test.ts, the
 // TypeScript's own test of the same thing: a wait is read from an answer or
 // a close, and `Holds` keeps a target alone until then.
 

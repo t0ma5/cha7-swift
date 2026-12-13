@@ -1,23 +1,29 @@
-// El arnés de paridad del plan de video.
+// The parity harness for the video plan.
 //
-// Corre el videoplan.ts DEL WEB (el fichero de verdad) dentro de node, y lo
-// compara con el port del core (Cha7Core/VideoPlan.swift) sobre la misma
-// lista de casos. Aqui no hace falta un WebKit: las reglas del plan son
-// funciones puras, sin DOM.
+// It runs the web client's own videoplan.ts (the real file) inside node, and
+// compares it with the core's port (Cha7Core/VideoPlan.swift) over the same
+// list of cases. No WebKit is needed here: the plan's rules are pure
+// functions, with no DOM.
 //
-// El web manda: si los dos no dan lo mismo, el port es el que se equivoca.
+// The web decides: if the two disagree, the port is the one that is wrong.
 //
-//   swiftc -o .build-c/videoplan-parity Sources/Cha7Core/VideoPlan.swift scripts/videoplan-parity/main.swift
-//   .build-c/videoplan-parity            # compara
-//   .build-c/videoplan-parity --write    # escribe los vectores del web
+// The web client lives in its own repository; point this harness at a
+// checkout of it (CHA7_WEB_REPO), and run it from this repository's root:
+//
+//   CHA7_WEB_REPO=../cha7 swiftc -o .build-c/videoplan-parity \
+//     Sources/Cha7Core/VideoPlan.swift scripts/videoplan-parity/main.swift
+//   .build-c/videoplan-parity            # compares
+//   .build-c/videoplan-parity --write    # writes the web's vectors
 import Foundation
 
-let repo = "/Users/roota/proyectos/cha7"
+// The web client's checkout: the authority for these rules.
+let repo = ProcessInfo.processInfo.environment["CHA7_WEB_REPO"] ?? "../cha7"
 let webFile = "\(repo)/web/src/lib/videoplan.ts"
-let outPath = "\(repo)/macos/Tests/Cha7CoreTests/VideoPlanVectors.json"
+// The vectors, written in this repository (from its root).
+let outPath = "Tests/Cha7CoreTests/VideoPlanVectors.json"
 let write = CommandLine.arguments.contains("--write")
 
-// ---------- los casos ----------
+// ---------- the cases ----------
 
 struct Case: Codable {
     let kind: String
@@ -112,7 +118,7 @@ for _ in 0..<4000 {
         srcBytes: srcBytes, fps: fps, scale: scale)
 }
 
-// ---------- el web ----------
+// ---------- the web ----------
 
 /// The web's own answers: its file, run by node, over the same cases.
 func webAnswers() -> [Any] {
@@ -197,7 +203,7 @@ func ourAnswers() -> [Any] {
     }
 }
 
-// ---------- la comparacion ----------
+// ---------- the comparison ----------
 
 /// Two answers that mean the same: the numbers with a hair of slack (the
 /// web rounds in halves and so does the port).

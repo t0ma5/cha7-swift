@@ -2,7 +2,7 @@
 // before it is sent.
 //
 // The vectors come from the web client (`npm run vectors` writes them into
-// `macos/Vectors/vectors.json`), because the cleaning is part of what leaves
+// `Vectors/vectors.json`), because the cleaning is part of what leaves
 // the device: the web client cleans the text of a message BEFORE it seals it,
 // so a native client that sends the text as typed sends a different link.
 

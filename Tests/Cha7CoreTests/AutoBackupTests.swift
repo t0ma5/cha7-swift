@@ -1,7 +1,7 @@
 // The automatic backup: the rules of the web's `lib/autobackup.ts`.
 //
 // The vectors in AutoBackupVectors.json are the web's own answers: the file
-// macos/scripts/autobackup-parity/main.swift runs the web's autobackup.ts
+// scripts/autobackup-parity/main.swift runs the web's autobackup.ts
 // inside node and compares it with this port, case by case. The JSON is what
 // that comparison froze.
 
