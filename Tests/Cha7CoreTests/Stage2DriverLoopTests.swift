@@ -462,7 +462,7 @@ final class Stage2DriverLoopTests: XCTestCase {
     /// the shape of a message id, and the answer carries the same one back.
     private func selfEnvelope(id: String) -> Envelope {
         Envelope(
-            v: 4,
+            v: Cha7Protocol.protocolVersion,
             id: id,
             from: devA,
             to: devA,
@@ -472,7 +472,7 @@ final class Stage2DriverLoopTests: XCTestCase {
             kc: Base64URL.encode(Data(repeating: 8, count: MLKEM.ciphertextBytes)),
             re: 1,
             rk: Base64URL.encode(Data(repeating: 9, count: 32)),
-            ct: Base64URL.encode(Data(repeating: 11, count: 32)),
+            ct: Base64URL.encode(Data(repeating: 11, count: 512 + Cha7Protocol.aeadTagBytes)),
             sig: Base64URL.encode(Data(repeating: 13, count: 64))
         )
     }

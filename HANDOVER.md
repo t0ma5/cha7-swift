@@ -33,7 +33,7 @@ swift test  --scratch-path .build-c        # 593 tests, all green
 ```
 
 - **macOS 26** is the minimum (`Package.swift`): CryptoKit's ML-KEM-768 is what
-  protocol v4 seals with.
+  protocol v5 seals with.
 - The scratch path is per worker (`.build-c`, `.build-w1`…): two agents
   building in the same one fight over the same files.
 - The tests take about two minutes (the scrypt vectors are the slow ones).

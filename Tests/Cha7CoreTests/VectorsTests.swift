@@ -17,9 +17,10 @@ final class VectorsTests: XCTestCase {
         let c = v.constants
         func i(_ k: String) -> Int { (c[k] as? NSNumber)?.intValue ?? Int.min }
         func s(_ k: String) -> String { c[k] as? String ?? "\u{0}" }
-        XCTAssertEqual(i("PROTOCOL_VERSION"), 4)
+        XCTAssertEqual(i("PROTOCOL_VERSION"), 5)
         XCTAssertEqual(i("MAX_BATCH"), 16)
-        XCTAssertEqual(i("MAX_CT_CHARS"), 20 * 1024)
+        XCTAssertEqual(i("MAX_CT_CHARS"), Cha7Protocol.maxCtChars)
+        XCTAssertEqual(i("MAX_PAYLOAD_BYTES"), Cha7Protocol.maxPayloadBytes)
         XCTAssertEqual(Int64(i("ROTATE_MS")), Cha7Time.rotateMs)
         XCTAssertEqual(Int64(i("RKEY_GRACE_MS")), Cha7Time.rkeyGraceMs)
         XCTAssertEqual(Int64(i("RKEY_MARGIN_MS")), Cha7Time.rkeyMarginMs)
@@ -540,7 +541,10 @@ final class VectorsTests: XCTestCase {
             XCTAssertEqual(derived.key.hexString, v.string(row, "key"), "\(name): the message key")
             XCTAssertEqual(derived.nonce.hexString, v.string(row, "nonce"), "\(name): the nonce")
             XCTAssertEqual(env.aeadAD.hexString, v.string(row, "ad"), "\(name): the associated data")
-            let sealedBytes = try XChaCha20Poly1305.seal(payload, key: derived.key, nonce: derived.nonce, ad: env.aeadAD)
+            // The payload is padded to a fixed size before it is sealed: the
+            // web client does the same, and the ciphertext is the proof.
+            let padded = try XCTUnwrap(Cha7Padding.pad(payload))
+            let sealedBytes = try XChaCha20Poly1305.seal(padded, key: derived.key, nonce: derived.nonce, ad: env.aeadAD)
             XCTAssertEqual(Base64URL.encode(sealedBytes), v.string(row, "ct"), "\(name): the ciphertext")
             XCTAssertEqual(env.sig, v.string(row, "sig"), "\(name): the signature")
             XCTAssertEqual(env.jsonString(), v.string(row, "envelope_json"), "\(name): the wire form")

@@ -114,7 +114,7 @@ que falta, con su tamano) y el **[README.md](README.md)** el resumen por pantall
 | `shared/src/passkey.ts` | El formato de la copia de passkeys | `Cha7Core/PasskeyBackup.swift`, `Transport.swift` | PORTADO | 73 bytes de wrap, 400 de metadatos, 8 por cuenta |
 | `shared/src/payload.ts` | Los tipos que viajan | `Cha7Core/Payload.swift`, `PayloadDecode.swift` | PORTADO | 48 barras de onda, 6 reacciones, 10 fotos de album |
 | `shared/src/prefilter.ts` | El filtro de peticiones en el borde | - | NO APLICA (solo web) | Es codigo del worker (Pages Functions), no del cliente |
-| `shared/src/protocol.ts` | El sobre del protocolo | `Cha7Core/Protocol.swift`, `Envelope.swift`, `Frames.swift` | PORTADO | Las rutas las construye y aplica `Transport.swift` |
+| `shared/src/protocol.ts` | El sobre del protocolo | `Cha7Core/Protocol.swift`, `Envelope.swift`, `Frames.swift`, `Padding.swift` | PORTADO | Las rutas las construye y aplica `Transport.swift`; el v5 (el relleno de los seis tamanos) va en `Padding.swift` |
 | `shared/src/rkey.ts` | Las claves de redaccion | `Cha7Core/Rkey.swift`, `Keys.swift` | PORTADO | Mismos epochs y misma gracia de 7 dias |
 | `shared/src/stored.ts` | La cota de mensajes guardados | `Cha7Core/Stored.swift` | PORTADO | El reparto de `have` es del worker |
 | `shared/src/usage.ts` | Las consultas de uso | `Cha7Core/Usage.swift`, `UsageView.swift` | PORTADO | Mismas consultas y mismos limites |

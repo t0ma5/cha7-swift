@@ -128,8 +128,8 @@ public enum Canonical {
 public enum Ctx {
     public static let auth = "cha7-auth-v1"
     public static let msg = "cha7-msg-v1"
-    public static let aead = "cha7-aead-v4"
-    public static let kdf = "cha7-msgkey-v4"
+    public static let aead = "cha7-aead-v5"
+    public static let kdf = "cha7-msgkey-v5"
     public static let rkey = "cha7-rkey-v2"
     public static let rkeyGet = "cha7-rkey-get-v1"
     public static let cert = "cha7-cert-v1"

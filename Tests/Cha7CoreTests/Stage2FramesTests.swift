@@ -95,9 +95,9 @@ final class Stage2FramesTests: XCTestCase {
     private var msgId: String { String(repeating: "z", count: 21) + "y" }
 
     func testClientFramesRoundTrip() throws {
-        let env = Envelope(v: 4, id: msgId, from: pubA, to: pubA, ts: 1_700_000_000_000, k: 0,
+        let env = Envelope(v: Cha7Protocol.protocolVersion, id: msgId, from: pubA, to: pubA, ts: 1_700_000_000_000, k: 0,
                            ek: String(repeating: "e", count: 43), kc: kc, re: 20_000,
-                           rk: String(repeating: "r", count: 43), ct: "AAAA", sig: String(repeating: "s", count: 86))
+                           rk: String(repeating: "r", count: 43), ct: String(repeating: "A", count: Cha7Protocol.ctChars[0]), sig: String(repeating: "s", count: 86))
         let cases: [ClientFrame] = [
             .ack(keys: [AckKey(from: pubA, id: msgId), AckKey(from: pubB, id: msgId, k: 7)]),
             .away, .here, .pushtest,
@@ -160,9 +160,9 @@ final class Stage2FramesTests: XCTestCase {
     // ---------- the frames the server writes ----------
 
     func testServerFramesRoundTrip() throws {
-        let env = Envelope(v: 4, id: msgId, from: pubA, to: pubB, ts: 1_700_000_000_000, k: 20_001,
+        let env = Envelope(v: Cha7Protocol.protocolVersion, id: msgId, from: pubA, to: pubB, ts: 1_700_000_000_000, k: 20_001,
                            ek: String(repeating: "e", count: 43), kc: kc, re: 20_000,
-                           rk: String(repeating: "r", count: 43), ct: "AAAA", sig: String(repeating: "s", count: 86))
+                           rk: String(repeating: "r", count: 43), ct: String(repeating: "A", count: Cha7Protocol.ctChars[0]), sig: String(repeating: "s", count: 86))
         let device = Hello.Device(id: msgId, added: 1_700_000_000_000, seen: 1_700_000_001_000, push: true)
         // `rk` is the raw record, the way the server writes it and the key
         // ring reads it.

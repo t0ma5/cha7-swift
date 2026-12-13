@@ -44,7 +44,8 @@ public struct Envelope: Sendable, Equatable {
     /// along once per contact and epoch, not in every envelope: without it a
     /// contact goes on using the keys it holds.
     public var rm: String?
-    /// XChaCha20-Poly1305 of the payload, base64url.
+    /// XChaCha20-Poly1305 of the padded payload, base64url: one of the
+    /// padded sizes (Cha7Protocol.ctChars), never a length of its own.
     public var ct: String
     /// Ed25519 over `signingBytes`, base64url.
     public var sig: String
@@ -90,6 +91,10 @@ public struct Envelope: Sendable, Equatable {
     /// What the payload decrypts to, as bytes: decoding the JSON is Stage 1 of
     /// the port, and keeping it raw means these vectors test crypto, not JSON.
     ///
+    /// The padding comes off before the bytes are handed back: what the
+    /// caller gets is the payload, not the frame. The frame is checked only
+    /// after the cipher accepted all of it, so there is nothing to probe.
+    ///
     /// `keysFor(k)` answers my keys of the epoch the envelope names: the
     /// recipient's own X25519 secret AND its ML-KEM key, never what the
     /// envelope says they are (`rk`, `rm`), so a swapped key breaks the
@@ -98,7 +103,8 @@ public struct Envelope: Sendable, Equatable {
     public func open(recipient: Identity, recipientPub: String, keysFor: (Int) -> KeyPair?) -> Result<Data, OpenError> {
         guard to == recipientPub else { return .failure(.notForMe) }
         guard let mine = keysFor(k) else { return .failure(.noKey(k)) }
-        guard let ctBytes = Base64URL.decode(ct), ctBytes.count >= 17,
+        guard let ctBytes = Base64URL.decode(ct),
+              Cha7Protocol.padBuckets.contains(ctBytes.count - Cha7Protocol.aeadTagBytes),
               let kcBytes = Base64URL.decode(kc), kcBytes.count == MLKEM.ciphertextBytes,
               let ekBytes = Base64URL.decode(ek),
               let oneTime = Montgomery.sharedSecret(secret: mine.x, u: ekBytes),
@@ -107,9 +113,12 @@ public struct Envelope: Sendable, Equatable {
         else { return .failure(.cannotDecrypt) }
         let derived = Envelope.messageKey(oneTime: oneTime, kem: kem, account: account, from: from, to: to, k: k,
                                           ekB64: ek, kcB64: kc, toKeys: mine.pub)
-        guard let plain = XChaCha20Poly1305.open(ctBytes, key: derived.key, nonce: derived.nonce, ad: aeadAD) else {
+        guard let padded = XChaCha20Poly1305.open(ctBytes, key: derived.key, nonce: derived.nonce, ad: aeadAD) else {
             return .failure(.cannotDecrypt)
         }
+        // The padding is checked only after the cipher accepted the whole
+        // frame: nothing to probe.
+        guard let plain = Cha7Padding.unpad(padded) else { return .failure(.cannotDecrypt) }
         return .success(plain)
     }
 
@@ -138,6 +147,10 @@ public struct Envelope: Sendable, Equatable {
     /// Seal a payload to `toKeys`, the recipient's public keys of epoch `k`
     /// (verified by the caller).
     ///
+    /// The payload is padded to one of the fixed sizes first (Cha7Padding),
+    /// so the size of the envelope says little about what is inside it. A
+    /// payload over the limit cannot be padded, and there is no envelope.
+    ///
     /// `oneTimeSecret` is passed in rather than made here so a test can pin the
     /// ciphertext; a client calls `cha7RandomBytes(32)`. `kem` is the
     /// encapsulation for `toKeys.m` — nil makes one here, with fresh randomness
@@ -158,6 +171,7 @@ public struct Envelope: Sendable, Equatable {
         kem: (ciphertext: Data, sharedSecret: Data)? = nil
     ) -> Envelope? {
         guard let ekBytes = Montgomery.publicKey(secret: oneTimeSecret),
+              let padded = Cha7Padding.pad(payload),
               let account = accountSecret(sender, peerEdB64: to),
               let toX = Base64URL.decode(toKeys.x), toX.count == 32,
               let oneTime = Montgomery.sharedSecret(secret: oneTimeSecret, u: toX)
@@ -174,7 +188,7 @@ public struct Envelope: Sendable, Equatable {
                               re: re, rk: rk, rm: rm, ct: "", sig: "")
         let derived = messageKey(oneTime: oneTime, kem: encapsulation.sharedSecret, account: account,
                                  from: header.from, to: to, k: k, ekB64: header.ek, kcB64: header.kc, toKeys: toKeys)
-        guard let sealed = try? XChaCha20Poly1305.seal(payload, key: derived.key, nonce: derived.nonce, ad: header.aeadAD) else { return nil }
+        guard let sealed = try? XChaCha20Poly1305.seal(padded, key: derived.key, nonce: derived.nonce, ad: header.aeadAD) else { return nil }
         var env = header
         env.ct = Base64URL.encode(sealed)
         env.sig = Base64URL.encode(sender.signature(for: env.signingBytes))

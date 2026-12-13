@@ -38,8 +38,23 @@ public enum Cha7Protocol {
     public static let maxPayloadBytes = 14 * 1024
     /// Hard cap on an HTTP body, checked before parsing.
     public static let maxBodyBytes = 24 * 1024
-    /// Max length of the base64url ciphertext field.
-    public static let maxCtChars = 20 * 1024
+    /// Max length of the base64url ciphertext field (19,142: the largest
+    /// padded frame and the cipher's tag, in base64url).
+    public static let maxCtChars = 19142
+    /// Bytes the cipher adds to what it seals (the Poly1305 tag).
+    public static let aeadTagBytes = 16
+    /// Bytes of the length in front of a padded payload.
+    public static let padLenBytes = 4
+    /// The smallest padded size.
+    public static let padMinBytes = 512
+    /// The largest padded size: the largest payload and its length.
+    public static var maxPaddedBytes: Int { maxPayloadBytes + padLenBytes }
+    /// Every size a padded payload can have, smallest first: 512, 1024, 2048,
+    /// 4096, 8192, 14340 (the last one is the largest payload plus its length).
+    public static let padBuckets: [Int] = [512, 1024, 2048, 4096, 8192, 14340]
+    /// Every length the base64url ciphertext field can have: one per padded
+    /// size (base64url of the bucket plus the tag). Anything else is refused.
+    public static var ctChars: [Int] { padBuckets.map { ($0 * 4 + aeadTagBytes * 4 + 2) / 3 } }
 
     /// A quote's snippet, in characters.
     public static let maxSnippetChars = 200
@@ -108,12 +123,15 @@ public enum Cha7Protocol {
 
     /// Envelopes dated further in the future than this are rejected.
     public static let maxFutureMs: Double = 10 * 60 * 1000
-    /// v4: hybrid. Sealed with a one-time X25519 key of the sender and an
-    /// ML-KEM-768 encapsulation, both to the recipient's rotating keys of the
-    /// epoch: an envelope recorded today stays shut for a quantum computer too.
-    /// v3 (X25519 only), v2 (one static key per pair) and v1 (plaintext) are
+    /// v5: v4 with the payload padded to a few fixed sizes before it is
+    /// sealed (see "Size padding" in Padding.swift), so the size of an
+    /// envelope no longer tells a receipt from a short text. v4: hybrid.
+    /// Sealed with a one-time X25519 key of the sender and an ML-KEM-768
+    /// encapsulation, both to the recipient's rotating keys of the epoch: an
+    /// envelope recorded today stays shut for a quantum computer too. v3
+    /// (X25519 only), v2 (one static key per pair) and v1 (plaintext) are
     /// rejected: the transition is over and nothing older is opened.
-    public static let protocolVersion = 4
+    public static let protocolVersion = 5
 
     /// An ML-KEM-768 public key, base64url characters (1184 bytes).
     public static let mkeyChars = 1579
@@ -275,9 +293,11 @@ enum FieldPattern {
     /// A blob nonce prefix: 22 chars (16 bytes, which base64url writes in 22).
     static func isBlobNoncePrefix(_ s: String) -> Bool { matches(s, base64Len: 22) }
 
-    /// The ciphertext: one or more base64url characters, no more than maxCtChars.
+    /// The ciphertext: exactly one of the padded sizes, as base64url
+    /// characters. Anything else is refused: an envelope that is not padded is
+    /// not an envelope of this version, and the server would refuse it too.
     static func isCiphertext(_ s: String) -> Bool {
-        !s.isEmpty && s.utf8.count <= Cha7Protocol.maxCtChars && isBase64URL(s)
+        Cha7Protocol.ctChars.contains(s.utf8.count) && isBase64URL(s)
     }
 
     /// An SDP: `v=0` then printable ASCII lines. /^v=0\r?\n[\x20-\x7e\r\n]+$/

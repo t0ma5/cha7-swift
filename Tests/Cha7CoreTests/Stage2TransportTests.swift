@@ -152,9 +152,9 @@ final class Stage2TransportTests: XCTestCase {
     // ---------- building requests ----------
 
     func testSendRequest() throws {
-        let env = Envelope(v: 4, id: msgId, from: pubA, to: pubB, ts: 1_700_000_000_000, k: 20_001,
+        let env = Envelope(v: Cha7Protocol.protocolVersion, id: msgId, from: pubA, to: pubB, ts: 1_700_000_000_000, k: 20_001,
                            ek: String(repeating: "e", count: 43), kc: String(repeating: "k", count: 1451), re: 20_000,
-                           rk: String(repeating: "r", count: 43), ct: "AAAA", sig: String(repeating: "s", count: 86))
+                           rk: String(repeating: "r", count: 43), ct: String(repeating: "A", count: Cha7Protocol.ctChars[0]), sig: String(repeating: "s", count: 86))
         let one = ApiRequest.send(to: pubB, envs: [env], push: true, cert: "cert")
         XCTAssertEqual(one.path, "/inbox/\(pubB)/send")
         XCTAssertEqual(one.method, .post)
@@ -164,9 +164,9 @@ final class Stage2TransportTests: XCTestCase {
         // decides whether the answer is a status or a JSON body.
         let body = try XCTUnwrap(one.body)
         let text = String(decoding: body, as: UTF8.self)
-        XCTAssertTrue(text.hasPrefix("{\"v\":4,"), "a lone envelope prints as the envelope itself")
+        XCTAssertTrue(text.hasPrefix("{\"v\":\(Cha7Protocol.protocolVersion),"), "a lone envelope prints as the envelope itself")
         let two = ApiRequest.send(to: pubB, envs: [env, env], push: false, cert: "cert")
-        XCTAssertTrue(String(decoding: two.body!, as: UTF8.self).hasPrefix("[{\"v\":4,"))
+        XCTAssertTrue(String(decoding: two.body!, as: UTF8.self).hasPrefix("[{\"v\":\(Cha7Protocol.protocolVersion),"))
         XCTAssertEqual(two.header(Cha7Header.push), "0")
     }
 

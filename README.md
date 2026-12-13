@@ -28,13 +28,14 @@ Two contracts, and they are not the same one:
 
 | Path | What |
 |---|---|
-| `Package.swift` | Swift 6.2 tools, macOS 26 (CryptoKit's ML-KEM-768 is what protocol v4 seals with, and there is no fallback to an older system for it), one library target, one test target, zero dependencies. |
+| `Package.swift` | Swift 6.2 tools, macOS 26 (CryptoKit's ML-KEM-768 is what protocol v5 seals with, and there is no fallback to an older system for it), one library target, one test target, zero dependencies. |
 | `Sources/Cha7Core/Bytes.swift` | `Data` hex, base64url (canonical: refuses non-shortest encodings) and `Canonical.bytes(context:fields:)`, the encoding every signature in cha7 is over. |
 | `Sources/Cha7Core/AEAD.swift` | XChaCha20-Poly1305 (CryptoKit only has the 12-byte-nonce ChaChaPoly, so HChaCha20 is here), plus `Kdf`: SHA-256/512, HMAC, HKDF-SHA256. |
 | `Sources/Cha7Core/Ed25519.swift` | Deterministic Ed25519 signing: scalars mod the group order, Edwards extended coordinates, RFC 8032 §5.1.5. |
 | `Sources/Cha7Core/Field25519.swift` | 255-bit field in four 64-bit limbs, for the Edwards→Montgomery conversion CryptoKit does not do; `Montgomery` for X25519 publics, shared secrets and the seed conversion. |
 | `Sources/Cha7Core/Keys.swift` | `Identity` (one 32-byte seed: signs with Ed25519, encrypts with the converted X25519 key), `Chain` and `RotatingKeys` (the daily chain, its records, and whether an epoch may still be sealed to). |
 | `Sources/Cha7Core/Envelope.swift` | One message: signing bytes, associated data, the two DHs and the HKDF that make its key, `open`, and `seal`. |
+| `Sources/Cha7Core/Padding.swift` | The size padding of protocol v5: the payload is framed to one of six fixed sizes before it is sealed, so the server cannot tell a receipt from a short text (`padPlain`/`unpadPlain`). |
 | `Sources/Cha7Core/Blob.swift` | Media: blob key, nonce prefix, the per-chunk nonce and the get/put/share signing bytes. |
 | `Sources/Cha7Core/Signing.swift` | The rest of the signed things: auth, rkey get, group state, membership join/admin, link. |
 | `Sources/Cha7Core/Names.swift` | `cleanName` and `cleanFileName`, and the link code. |
@@ -341,6 +342,13 @@ limits, checked once so a limit that drifts fails something.
   the digits.
 - **`Field25519` is not constant-time and does not try to be.** It only ever
   sees public keys; the secret goes straight into CryptoKit's X25519 ladder.
+- **The payload is padded before it is sealed (protocol v5).** The frame is
+  `[ length, 4 bytes ][ payload ][ zeros ]`, up to the smallest of six fixed sizes
+  (512, 1024, 2048, 4096, 8192, 14340). The length and the zeros go inside the
+  cipher, so nobody can change or probe them, and `open` checks the frame only
+  after the cipher accepted all of it. One payload has exactly one frame: a
+  frame that is off by a byte is not an envelope. The web's own test of this is
+  `scripts/padding-test.ts`; the Swift one is `PaddingTests.swift`.
 - **The signature covers the ciphertext.** `Envelope.seal` sets `ct` before it
   signs. The vector generator once signed a header whose `ct` was still
   `undefined`, and the TypeScript `canonical()` happily hashed the string
