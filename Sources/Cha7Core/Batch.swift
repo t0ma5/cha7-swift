@@ -401,7 +401,9 @@ public final class BatchPlanner {
     private func chatState(peer: String, set: [(String, JSONValue)]) throws {
         let key = "chat:" + peer
         var pairs: [(key: String, value: JSONValue)] = []
-        if let stored = try w.scalar("SELECT v FROM kv WHERE k = ?", [.text(key)]),
+        // A sealed row has an empty `v`: it is read the way the store reads
+        // it, through the function that opens it.
+        if let stored = try w.scalar("SELECT CASE WHEN sealed IS NULL THEN v ELSE cha7_open('kv', k, sealed) END FROM kv WHERE k = ?", [.text(key)]),
            let text = stored.textValue, let json = JSONValue.tryParse(text) {
             pairs = json.object ?? []
         }
@@ -409,7 +411,10 @@ public final class BatchPlanner {
             pairs.removeAll { $0.key == name }
             pairs.append((name, value))
         }
-        try w.run("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
+        // The row is re-sealed: the trigger that seals it only fires when
+        // `sealed` is NULL, and a row that keeps its old ciphertext would
+        // keep the old value (and leave the new one in the clear).
+        try w.run("INSERT INTO kv (k, v, sealed) VALUES (?, ?, NULL) ON CONFLICT (k) DO UPDATE SET v = excluded.v, sealed = NULL",
                   [.text(key), .text(JSONValue.stringify(.object(pairs)))])
     }
 
@@ -1105,11 +1110,11 @@ public final class BatchPlanner {
     private func hello(_ from: String, _ id: String, _ p: Payload.HelloPayload) throws {
         let now = ctx.now
         // The invites this device created: a token and when it stops working.
-        let stored = try w.scalar("SELECT v FROM kv WHERE k = ?", [.text(ctx.invitesKey)])
+        let stored = try w.scalar("SELECT CASE WHEN sealed IS NULL THEN v ELSE cha7_open('kv', k, sealed) END FROM kv WHERE k = ?", [.text(ctx.invitesKey)])
         guard let text = stored?.textValue, let json = JSONValue.tryParse(text),
               let expiry = json[p.inv]?.numberValue, expiry > now else { return }
         let left = JSONValue.object((json.object ?? []).filter { $0.key != p.inv })
-        try w.run("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v",
+        try w.run("INSERT INTO kv (k, v, sealed) VALUES (?, ?, NULL) ON CONFLICT (k) DO UPDATE SET v = excluded.v, sealed = NULL",
                   [.text(ctx.invitesKey), .text(JSONValue.stringify(left))])
         let existing = try contact(from)
         if existing?.status == .blocked { return }
@@ -1200,7 +1205,33 @@ public final class BatchPlanner {
                   let inv = g.invite, inv.state.ver <= ver else { break }
             try uninvite(GroupChat(contact: c, group: g, invite: inv, declined: g.declined),
                          declined: ver)
+        case .devName(let peer, let dev, let name, let auto, let at):
+            // The name of one of my devices, as another device of mine says
+            // it. It is filed under my own key: a sync that names another
+            // account is none of this one's business (the web's `batch.ts`).
+            guard peer == ctx.me else { return }
+            try syncDeviceName(dev: dev, name: name, auto: auto, at: at)
         }
+    }
+
+    /// The name of one of my devices, as another device of mine says it: it
+    /// goes into the names this device keeps (the kv row), and the newest
+    /// change wins. An older one changes nothing.
+    ///
+    /// A name is not a message: no row, no receipt, no pop-up.
+    private func syncDeviceName(dev: String, name: String, auto: Bool, at: Int) throws {
+        let key = Cha7DeviceNames.namesKey
+        var names: DeviceNames = [:]
+        // The row is sealed when the lock is on, and then its `v` is empty:
+        // the row is read the way the store reads it (`cha7_open`).
+        if let stored = try w.scalar("SELECT CASE WHEN sealed IS NULL THEN v ELSE cha7_open('kv', k, sealed) END FROM kv WHERE k = ?", [.text(key)]),
+           let text = stored.textValue, let json = JSONValue.tryParse(text) {
+            names = Cha7DeviceNames.cleanAll(json)
+        }
+        let change = DeviceNameChange(dev: dev, name: name, auto: auto, at: Double(at))
+        guard let next = Cha7DeviceNames.apply(names, change, now: ctx.now) else { return }
+        try w.run("INSERT INTO kv (k, v, sealed) VALUES (?, ?, NULL) ON CONFLICT (k) DO UPDATE SET v = excluded.v, sealed = NULL",
+                  [.text(key), .text(JSONValue.stringify(Cha7DeviceNames.encode(next)))])
     }
 
     /// My own message, sent from another device of mine.

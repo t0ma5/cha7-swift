@@ -57,6 +57,11 @@ public enum ServerFrame: Sendable, Equatable {
     /// socket is closed with 4003: the signed statement (an UnlinkProof). The
     /// device wipes itself only if it checks out; 4003 alone proves nothing.
     case unlinked(id: String, ts: Int64, sig: String)
+    /// To my other connected devices when device `id` connects and its "last
+    /// seen" was rewritten (a new device, or one away for over an hour):
+    /// their list from `hello` would call it away while it is here. Nothing
+    /// is read or written for it.
+    case devseen(id: String, seen: Int)
 }
 
 public struct Hello: Sendable, Equatable {
@@ -65,11 +70,14 @@ public struct Hello: Sendable, Equatable {
         public var added: Int
         public var seen: Int
         public var push: Bool
-        public init(id: String, added: Int, seen: Int, push: Bool) {
-            self.id = id; self.added = added; self.seen = seen; self.push = push
+        /// Connected right now. `seen` is only written on connect, so a
+        /// device with an open socket can have an old one.
+        public var on: Bool
+        public init(id: String, added: Int, seen: Int, push: Bool, on: Bool = false) {
+            self.id = id; self.added = added; self.seen = seen; self.push = push; self.on = on
         }
         var json: JSONValue {
-            .object([("id", .string(id)), ("added", .number(Double(added))), ("seen", .number(Double(seen))), ("push", .bool(push))])
+            .object([("id", .string(id)), ("added", .number(Double(added))), ("seen", .number(Double(seen))), ("push", .bool(push)), ("on", .bool(on))])
         }
         /// The strict read; nil for a device that is not shaped like one.
         static func parse(_ x: JSONValue) -> Device? {
@@ -78,7 +86,10 @@ public struct Hello: Sendable, Equatable {
             guard let added = x["added"]?.intValue, added >= 0 else { return nil }
             guard let seen = x["seen"]?.intValue, seen >= 0 else { return nil }
             guard let push = x["push"]?.boolValue else { return nil }
-            return Device(id: id, added: Int(added), seen: Int(seen), push: push)
+            // `on` says the device is connected right now. A server that
+            // does not send it (one from before) means "not connected".
+            let on = x["on"]?.boolValue ?? false
+            return Device(id: id, added: Int(added), seen: Int(seen), push: push, on: on)
         }
     }
 
@@ -90,6 +101,9 @@ public struct Hello: Sendable, Equatable {
     public var maxFile: Int?
     /// How long undelivered things wait on the server, in ms (admin setting).
     public var keep: Int?
+    /// The server forgets a device not seen for this many days (admin
+    /// setting). 0 or absent: the rule is left out.
+    public var forgetDays: Int?
     /// Most members a group chat may have, owner included (admin setting).
     public var maxGroup: Int?
     /// What the inbox holds of my rotating keys, as it came (nil: nothing
@@ -98,9 +112,9 @@ public struct Hello: Sendable, Equatable {
     /// (no `m`) from no record at all by looking at it.
     public var rk: JSONValue?
 
-    public init(device: String, devices: [Device], vapid: String, maxFile: Int? = nil, keep: Int? = nil, maxGroup: Int? = nil, rk: JSONValue? = nil) {
+    public init(device: String, devices: [Device], vapid: String, maxFile: Int? = nil, keep: Int? = nil, maxGroup: Int? = nil, forgetDays: Int? = nil, rk: JSONValue? = nil) {
         self.device = device; self.devices = devices; self.vapid = vapid
-        self.maxFile = maxFile; self.keep = keep; self.maxGroup = maxGroup; self.rk = rk
+        self.maxFile = maxFile; self.keep = keep; self.maxGroup = maxGroup; self.forgetDays = forgetDays; self.rk = rk
     }
 
     /// The wire form: only the fields that are set, in the order the worker's
@@ -113,6 +127,7 @@ public struct Hello: Sendable, Equatable {
         if let maxFile { kv.append(("maxFile", .number(Double(maxFile)))) }
         if let keep { kv.append(("keep", .number(Double(keep)))) }
         if let maxGroup { kv.append(("maxGroup", .number(Double(maxGroup)))) }
+        if let forgetDays { kv.append(("forgetDays", .number(Double(forgetDays)))) }
         kv.append(("rk", rk ?? .null))
         return .object(kv)
     }
@@ -248,6 +263,15 @@ extension ServerFrame {
                 guard let n = x.intValue else { return nil }
                 maxGroup = Int(n)
             }
+            // `forgetDays`: the server forgets a device not seen for this
+            // many days. A value this app cannot use (0, or one that is not a
+            // number) leaves the rule out; it never costs the whole hello
+            // (the web reads it the same way).
+            var forgetDays: Int?
+            if let x = o["forgetDays"], x != .null,
+               let n = x.intValue, n > 0 {
+                forgetDays = Int(n)
+            }
             // `rk` is null or whatever the server holds. Absent means null: the
             // worker always writes the key, and a hello that lacks one is from
             // a server the app does not know, so it is read the way the
@@ -256,7 +280,7 @@ extension ServerFrame {
             // hybrid sealing) must not cost the whole hello, and the key ring
             // is the place that knows what to make of it.
             let rk: JSONValue? = (o["rk"] == nil || o["rk"] == .null) ? nil : o["rk"]
-            return .hello(Hello(device: device, devices: devices, vapid: vapid, maxFile: maxFile, keep: keep, maxGroup: maxGroup, rk: rk))
+            return .hello(Hello(device: device, devices: devices, vapid: vapid, maxFile: maxFile, keep: keep, maxGroup: maxGroup, forgetDays: forgetDays, rk: rk))
         case "rkeys":
             guard let s = o["s"]?.intValue else { return nil }
             let rk: JSONValue? = (o["rk"] == nil || o["rk"] == .null) ? nil : o["rk"]
@@ -285,6 +309,15 @@ extension ServerFrame {
             guard let ts = o["ts"]?.intValue, ts > 0 else { return nil }
             guard let sig = o["sig"]?.stringValue, FieldPattern.isSignature(sig) else { return nil }
             return .unlinked(id: id, ts: ts, sig: sig)
+        case "devseen":
+            // Another device of the account just connected: its "last seen"
+            // was rewritten, so the list this device has is out of date.
+            // The id is a device id (the server's own form), and the time is
+            // the server's stamp: a value this app cannot use costs the
+            // frame, not the connection.
+            guard let id = o["id"]?.stringValue, FieldPattern.isDeviceId(id) else { return nil }
+            guard let seen = o["seen"]?.intValue, seen >= 0 else { return nil }
+            return .devseen(id: id, seen: Int(seen))
         default:
             return nil
         }
@@ -394,6 +427,8 @@ extension ServerFrame {
             return .object([("t", .string("pushtest")), ("s", .number(Double(s))), ("results", .array(results.map { $0.json }))])
         case let .unlinked(id, ts, sig):
             return .object([("t", .string("unlinked")), ("id", .string(id)), ("ts", .number(Double(ts))), ("sig", .string(sig))])
+        case let .devseen(id, seen):
+            return .object([("t", .string("devseen")), ("id", .string(id)), ("seen", .number(Double(seen)))])
         }
     }
 

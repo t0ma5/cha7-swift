@@ -15,6 +15,9 @@ struct DevicesView: View {
 
     /// Which device the "Forget" is waiting for an answer about.
     @State private var confirmForget: String? = nil
+    /// Which idle device the "Forget" is waiting for an answer about (the
+    /// question about a device that has been away for days).
+    @State private var confirmIdle: String? = nil
     /// The link, when there is one on screen.
     @State private var link: DeviceLinkOffer? = nil
     /// The link is being made.
@@ -57,6 +60,7 @@ struct DevicesView: View {
     private var devicesCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             heading("device", "Devices")
+            idleNote
             if state.devices.isEmpty {
                 Text("Connecting…")
                     .font(Cha7Type.small)
@@ -83,11 +87,12 @@ struct DevicesView: View {
                 .foregroundStyle(Cha7Palette.muted)
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.id == state.thisDeviceId
-                     ? "This device"
-                     : "Device " + String(device.id.prefix(4)))
+                     ? "This device · " + model.deviceName(device.id)
+                     : model.deviceName(device.id))
                     .font(Cha7Type.bodyMedium)
                     .foregroundStyle(Cha7Palette.text)
                 Text("· added " + day(device.added) + " · seen " + day(device.seen)
+                     + (device.on ? " · connected now" : "")
                      + (device.push ? " · push on" : ""))
                     .font(Cha7Type.note)
                     .foregroundStyle(Cha7Palette.muted)
@@ -118,6 +123,66 @@ struct DevicesView: View {
                 }
             }
         }
+    }
+
+    /// A device of mine that has been away for days: the owner is asked
+    /// whether to forget it (the web's own question).
+    ///
+    /// Every message to the account waits on the server while one of its
+    /// devices lacks it, until the server forgets that device (the admin's
+    /// `forgetDays`). The rule is the web's `idleDevice`.
+    @ViewBuilder
+    private var idleNote: some View {
+        if let idle = model.idleDevice() {
+            VStack(alignment: .leading, spacing: 8) {
+                if confirmIdle == idle.id {
+                    Text("Forget " + model.deviceName(idle.id) + "? The next time it opens cha7, everything on it is wiped and it can't connect again.")
+                        .font(Cha7Type.small)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button {
+                            confirmIdle = nil
+                            Task { await model.forgetDevice(id: idle.id) }
+                        } label: {
+                            Text("Forget").cha7Button(.danger)
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            confirmIdle = nil
+                        } label: {
+                            Text("Keep").cha7Button(.ghost)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    Text(model.deviceName(idle.id) + " last connected " + days(idle.days)
+                         + " ago. Messages wait on the server for it. Forget it?")
+                        .font(Cha7Type.small)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button {
+                            confirmIdle = idle.id
+                        } label: {
+                            Text("Forget").cha7Button(.ghost)
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            confirmIdle = nil
+                            Task { await model.snoozeIdleDevice(idle.id) }
+                        } label: {
+                            Text("Not now").cha7Button(.ghost)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .cha7Note(tone: .plain)
+        }
+    }
+
+    /// The days, as they are read: "3 days", "1 day".
+    private func days(_ count: Int) -> String {
+        count == 1 ? "1 day" : String(count) + " days"
     }
 
     /// The day, as the web writes it: the day, the short month, the year.

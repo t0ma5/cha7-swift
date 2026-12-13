@@ -223,6 +223,61 @@ final class Stage2FramesTests: XCTestCase {
         } else { XCTFail("all-junk is still a msgs frame") }
     }
 
+    /// The devices of the hello say which ones are connected right now,
+    /// and the server says how many days a device may go without connecting
+    /// before it is forgotten by itself.
+    ///
+    /// A server that does not send them (one from before) means "not
+    /// connected" and "the rule is not told", and a value this app cannot
+    /// use never costs the whole hello.
+    func testTheHelloSaysWhichDevicesAreConnected() throws {
+        let withBoth = "{\"t\":\"hello\",\"device\":\"\(msgId)\",\"devices\":[{\"id\":\"\(msgId)\",\"added\":1,\"seen\":2,\"push\":false,\"on\":true}],\"vapid\":\"\",\"forgetDays\":30}"
+        guard case .hello(let hello)? = ServerFrame.parse(withBoth) else {
+            XCTFail("the hello did not arrive")
+            return
+        }
+        XCTAssertEqual(hello.devices.first?.on, true, "the device is connected right now")
+        XCTAssertEqual(hello.forgetDays, 30, "the server forgets a device not seen for 30 days")
+
+        // A server from before: no `on` and no `forgetDays`.
+        let old = "{\"t\":\"hello\",\"device\":\"\(msgId)\",\"devices\":[{\"id\":\"\(msgId)\",\"added\":1,\"seen\":2,\"push\":false}],\"vapid\":\"\"}"
+        guard case .hello(let before)? = ServerFrame.parse(old) else {
+            XCTFail("the hello did not arrive")
+            return
+        }
+        XCTAssertEqual(before.devices.first?.on, false, "no `on` means not connected")
+        XCTAssertNil(before.forgetDays, "no `forgetDays` means the rule is not told")
+
+        // A value this app cannot use leaves the rule out; it never costs the
+        // whole hello (the devices and the limits are in the same frame).
+        for bad in ["0", "-1", "\"thirty\""] {
+            let text = "{\"t\":\"hello\",\"device\":\"\(msgId)\",\"devices\":[],\"vapid\":\"\",\"forgetDays\":\(bad)}"
+            guard case .hello(let h)? = ServerFrame.parse(text) else {
+                XCTFail("a forgetDays of \(bad) cost the whole hello")
+                return
+            }
+            XCTAssertNil(h.forgetDays, "a forgetDays of \(bad) is not a rule")
+        }
+    }
+
+    /// The `devseen` frame: another device of the account just connected, so
+    /// the list this device holds is out of date.
+    func testTheDevSeenFrameArrives() throws {
+        let text = "{\"t\":\"devseen\",\"id\":\"\(msgId)\",\"seen\":1700000000000}"
+        guard case .devseen(let id, let seen)? = ServerFrame.parse(text) else {
+            XCTFail("the frame did not arrive")
+            return
+        }
+        XCTAssertEqual(id, msgId, "it is a device id")
+        XCTAssertEqual(seen, 1_700_000_000_000, "and the time the server wrote")
+        // The wire form is the contract.
+        XCTAssertEqual(ServerFrame.parse(text)?.jsonString, text)
+        // An id that is not a device id, or a time that is not one, costs the
+        // frame (and nothing else: the socket keeps working).
+        XCTAssertNil(ServerFrame.parse("{\"t\":\"devseen\",\"id\":\"short\",\"seen\":1700000000000}"))
+        XCTAssertNil(ServerFrame.parse("{\"t\":\"devseen\",\"id\":\"\(msgId)\",\"seen\":-1}"))
+    }
+
     func testUnknownServerFrameIsDropped() throws {
         // A frame from a newer server: the socket keeps working, the app acts
         // on nothing. That is a nil, not a crash.

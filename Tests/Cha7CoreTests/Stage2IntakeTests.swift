@@ -84,13 +84,13 @@ final class Stage2IntakeTests: XCTestCase {
         return env
     }
 
-    private func sealedToMyself(_ ring: KeyRing, _ me: Identity, text: String) async throws -> Envelope {
+    private func sealedToMyself(_ ring: KeyRing, _ me: Identity, text: String, idByte: UInt8 = 21) async throws -> Envelope {
         guard let mine = await ring.mine(now: now) else { throw TestError.noChain }
         let payload = Payload.text(.init(text: text, name: "yo"))
         guard let env = Envelope.seal(payload: Data(payload.jsonString().utf8),
                                       sender: me,
                                       to: me.publicKeyB64,
-                                      id: Base64URL.encode(Data(repeating: 21, count: 16)),
+                                      id: Base64URL.encode(Data(repeating: idByte, count: 16)),
                                       ts: Int(now),
                                       epoch: mine.e,
                                       toKeys: PubKeys(x: mine.x, m: mine.m),
@@ -506,6 +506,63 @@ final class Stage2IntakeTests: XCTestCase {
     }
 
     /// The `ack` frame the driver wrote, if it wrote one.
+    /// A whole batch is acked with ONE frame, right after it is stored.
+    ///
+    /// The server waits 1.5 s for the confirmation of a message it delivered
+    /// live (0.5 s while the app is away); a device that does not confirm in
+    /// that time makes the server write the message down (a row). So the
+    /// batch is confirmed in a single frame, and it goes out as soon as the
+    /// batch is stored — not one frame per message, and not later.
+    func testAWholeBatchIsAckedWithOneFrame() async throws {
+        let server = startServer()
+        let (driver, ring, store, session) = try await makeDriver(server)
+        let me = try Identity(seed: seedA)
+        let envs = try await [sealedToMyself(ring, me, text: "one", idByte: 21),
+                              sealedToMyself(ring, me, text: "two", idByte: 22),
+                              sealedToMyself(ring, me, text: "three", idByte: 23)]
+
+        let runTask = Task { await driver.run() }
+        let online = await waitOnline(driver)
+        XCTAssertTrue(online, "the driver never came online")
+
+        // The server delivers the three messages in one frame.
+        let frame = ServerFrame.messages(envs: envs.map { $0.jsonValue }, keys: [1700000000000, 1700000000001, 1700000000002])
+        server.push(text: frame.jsonString)
+
+        // The store got all three...
+        var stored: [Incoming] = []
+        for _ in 0..<200 {
+            stored = await store.messages
+            if stored.count == 3 { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(stored.count, 3, "the batch was not stored")
+
+        // ...and one `ack` frame carries all three keys.
+        var acks: [String] = []
+        for _ in 0..<200 {
+            acks = server.sentTexts().filter { $0.contains("\"t\":\"ack\"") }
+            if !acks.isEmpty { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        guard let ack = acks.first else {
+            XCTFail("the batch was never acked")
+            return
+        }
+        for env in envs {
+            XCTAssertTrue(ack.contains("\"id\":\"\(env.id)\""), "the ack misses \(env.id): \(ack)")
+        }
+        // And no second frame comes for the same batch.
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        acks = server.sentTexts().filter { $0.contains("\"t\":\"ack\"") }
+        XCTAssertEqual(acks.count, 1, "the batch was acked with \(acks.count) frames, not one")
+
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        session.finishTasksAndInvalidate()
+    }
+
     private func waitAck(_ server: LoopbackWSServer) async -> String? {
         for _ in 0..<400 {
             if let ack = server.sentTexts().first(where: { $0.contains("\"t\":\"ack\"") }) { return ack }

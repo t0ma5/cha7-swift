@@ -66,7 +66,7 @@ struct SettingsView: View {
                     .foregroundStyle(Cha7Palette.text)
                 Spacer(minLength: 0)
                 Button {
-                    devicesOpen = true
+                    devices.shown = true
                 } label: {
                     Text("Manage…").cha7Button(.ghost)
                 }
@@ -233,7 +233,7 @@ struct SettingsView: View {
     /// What the server said when it refused.
     @State private var deleteError: String?
     /// The devices screen, open.
-    @State private var devicesOpen = false
+    @ObservedObject private var devices = DevicesState.shared
     // ---------- the invite ----------
     /// The invite card's own state (the link, the work and the refusal).
     @ObservedObject private var invite = InviteState.shared
@@ -279,7 +279,7 @@ struct SettingsView: View {
         .frame(minWidth: 460, idealWidth: 520, minHeight: 520, maxHeight: 900)
         .task { await load() }
         // The devices screen (the list, the link, and the log).
-        .sheet(isPresented: $devicesOpen) {
+        .sheet(isPresented: Binding(get: { devices.shown }, set: { devices.shown = $0 })) {
             DevicesView()
                 .environmentObject(model)
         }

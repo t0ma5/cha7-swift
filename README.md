@@ -37,6 +37,8 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7Core/Envelope.swift` | One message: signing bytes, associated data, the two DHs and the HKDF that make its key, `open`, and `seal`. |
 | `Sources/Cha7Core/Padding.swift` | The size padding of protocol v5: the payload is framed to one of six fixed sizes before it is sealed, so the server cannot tell a receipt from a short text (`padPlain`/`unpadPlain`). |
 | `Sources/Cha7Core/Wait.swift` | The waits the server asks for: `Retry-After` on an answer and the close 1013 "wait N". `Holds` remembers until when each inbox (or registry action) must be left alone. |
+| `Sources/Cha7Core/Devices.swift` | The devices of the account and the rule that asks about the ones that have been away for days: which one is asked about (`idleDevice`), and the "not now" that hides it for a while (`idleSnoozed`). |
+| `Sources/Cha7Core/DeviceNames.swift` | The names of the devices of the account: the one each device gave itself and the ones the user typed, the newest wins, and the label the list shows ("Device ab12" when there is no name). |
 | `Sources/Cha7Core/Blob.swift` | Media: blob key, nonce prefix, the per-chunk nonce and the get/put/share signing bytes. |
 | `Sources/Cha7Core/Signing.swift` | The rest of the signed things: auth, rkey get, group state, membership join/admin, link. |
 | `Sources/Cha7Core/Names.swift` | `cleanName` and `cleanFileName`, and the link code. |
@@ -116,6 +118,7 @@ Two contracts, and they are not the same one:
 | `Sources/Cha7App/ForwardPickerSheet.swift` | The forward picker: the chats a copy could go to, with a tick each (at most three), the "this chat" mark, and the button that says how many are ticked — the web's forward panel, as a sheet. |
 | `Sources/Cha7App/AppModel+Media.swift` | The files, both ways: the download (the chunks come down, are opened and written) and the upload (the file is read, its facts are taken, it is sealed and put to the recipient's inbox, and the message that announces it goes out AFTER). The preparation of a file — what it is, its size, its preview — is off the main thread, because a forty-megapixel picture is a second of work. |
 | `Sources/Cha7App/AppModel+Clock.swift` | The app's half of the clock: the correction remembered from last time (the kv row "clockOffset"), the row saved again when it changes, and the notice that tells the person that their clock is off (the web's own words). |
+| `Sources/Cha7App/AppModel+DeviceNames.swift` | The app's half of the names of the devices: this device's own name ("cha7 for Mac"), the names that arrive from the other devices of the account, and the one sync item that tells the other devices this one's name. |
 | `Sources/Cha7App/AppModel+safety.swift` | The safety number's half of the model: the sixty digits of a chat (my key and theirs), and the mark that says I compared them — the contact's row plus the sync frame to my other devices, and to nobody else. |
 | `Sources/Cha7App/SafetyNumberView.swift` | The safety number's screen: the digits in four columns, the QR code (the system's own CoreImage generator, the web's `qrcode-generator` without a dependency), the two buttons (scan their code, mark as verified) and the web's own words. |
 | `Sources/Cha7App/SafetyScannerView.swift` | "Scan their code": the camera looking for the QR code on the other person's screen (AVFoundation, the system's own), and the web's four answers — the same number, another number, not a safety code, or no camera. |
@@ -184,6 +187,8 @@ Two contracts, and they are not the same one:
 | `Tests/Cha7CoreTests/Stage2DriverTests.swift` | The same socket on a live wire: a one-client WebSocket server on loopback (`NWListener`, a minimal RFC 6455), a real URLSession task, and every death a connection dies — every join proven by a frame the server counted, never by a nap. |
 | `Tests/Cha7CoreTests/Stage2IntakeTests.swift` | The decrypt/store/ack pipeline against the live wire: a message this app sealed to itself arrives, is opened, stored and acked (with the server's seq); one for somebody else is acked but not stored; one the store could not keep is NOT acked, so it comes again. The keys over the wire: the hello makes a device with no chain publish one, and the server's answer confirms it. And the send out: a message to myself goes over the socket as a `self` frame and the server's `sent` status is the send's answer; an empty message never leaves the device. |
 | `Tests/Cha7CoreTests/Stage2KeyRingTests.swift` | The keyring against a fixed clock: the chain a fresh device makes and publishes, the server's copy confirming it, the top-up, another chain on the server (the device asks its other devices), the handoff (`give`/`install`), the secrets of the epochs the chain still holds, the prune, and the peers' keys. |
+| `Tests/Cha7CoreTests/IdleDeviceTests.swift` | The rule that asks about a device away for days: the three days, this device, the one connected now, the "not now", the admin's `forgetDays`, and the one away longest. |
+| `Tests/Cha7CoreTests/DeviceNameTests.swift` | The names of the devices: the cleaning of a name, the newest change winning, the typed name beating the automatic one, and when this device has to tell its own name. |
 | `Tests/Cha7CoreTests/Stage2DriverLoopTests.swift` | The driver (the owner of the REAL timers) against that server: the connect timeout, the ladder's floors as the driver actually sleeps them, a 4001 that ends `run`, stop as our own hang-up, onopen's frame order on the wire, and a poke cutting a wait short. |
 | `Tests/Cha7CoreTests/Vectors.swift` | The reader for `Vectors/vectors.json` (`$CHA7_VECTORS` overrides the path). |
 | `Tests/Cha7CoreTests/VectorsTests.swift` | The byte-exactness of the crypto against the web client. |
@@ -364,6 +369,40 @@ limits, checked once so a limit that drifts fails something.
   after the cipher accepted all of it. One payload has exactly one frame: a
   frame that is off by a byte is not an envelope. The web's own test of this is
   `scripts/padding-test.ts`; the Swift one is `PaddingTests.swift`.
+- **The server says which devices are connected now.** The `hello` frame carries
+  `on` for each device (connected right now) and `forgetDays` (the admin's
+  "forget a device not seen for"), and a `devseen` frame arrives when another
+  device of the account connects: its "last seen" was rewritten, so the list
+  this device holds calls it away while it is here. Both are read tolerantly —
+  a server that does not send `on` means "not connected", and a `forgetDays`
+  this app cannot use leaves the rule out instead of costing the whole hello.
+  The `devseen` id is a device id (22 base64url characters), not a message id.
+  The rule that asks about a device away for three days is the web's
+  `idleDevice` (`Cha7Core/Devices.swift`).
+- **A device's name never reaches the server.** It travels as a `sync` item of
+  op `devname` to my own inbox, encrypted like everything else, and is kept on
+  each device (the kv row `deviceNames`). The web reads the name out of the
+  browser ("Chrome on Windows"); this one knows what it is ("cha7 for Mac").
+  The rules are the TypeScript's, character for character: the newest `at`
+  wins, a typed name beats the automatic one, and a name is one line of at
+  most 40 characters without control or format characters. An item this app
+  cannot read is left on the server for a newer app — a `devname` item that
+  was not understood would have stayed there, one row per announcement — so
+  the native decodes it and confirms it like any other message.
+- **A message is confirmed with one frame, right after it is stored.** The
+  server waits 1.5 s for the confirmation of a message it delivered live (0.5 s
+  while the app is away) and writes a row when it does not come. The batch is
+  stored in one transaction and confirmed with a single `ack` frame, and a
+  message that could not be stored is not confirmed at all, so it comes again.
+  The app says when it goes to the background (`away`), so the server waits
+  the half second: the frame was in the socket and in the client's own list,
+  but nobody sent it.
+- **The chain is published with `first` once per account.** The first connect
+  of a device without a chain makes one and publishes it with `first` (the
+  server takes it only while it holds none); every connect after that tops
+  the server up with `add`, or publishes nothing at all. The chain is on disk
+  with `ok: true` once the server has taken it, so a restart is not a new
+  `first`.
 - **The signature covers the ciphertext.** `Envelope.seal` sets `ct` before it
   signs. The vector generator once signed a header whose `ct` was still
   `undefined`, and the TypeScript `canonical()` happily hashed the string
@@ -739,8 +778,11 @@ that is running), `call-light.png` (the same call with the light on:
 the frame of colour around the screen), `group-call.png` (the call of a
 group) and `nearby.png` (the nearby chat). The admin's panel is two of them
 (`admin.png` and `admin-members.png`: it is a sheet of the settings sheet,
-which is a sheet of the app) and the invite card is another
-(`settings-invite.png`). `--appearance=light|dark` picks the one to look at, because every
+which is a sheet of the app), the invite card is another
+(`settings-invite.png`) and the devices of the account are a third
+(`devices.png`: the list with the name of each one, the one that is connected
+right now, and the question about a device that has been away for days).
+`--appearance=light|dark` picks the one to look at, because every
 colour in the app is a named one that changes with it.
 
 `ImageRenderer` cannot draw a view that AppKit backs (a `List`, a

@@ -85,6 +85,16 @@ see from the web. The table is in `Cha7Core/TextEmoji.swift`.
   - Web: `components/Devices.svelte`.
   - Native: `AppModel+Devices.swift` (the list, the "forget", the link with
     its code and QR) and `DevicesView.swift`, reached from Settings.
+  - The list says which device is connected right now (`on` in the hello,
+    and the `devseen` frame when another device of the account connects), and
+    it asks about a device that has been away for three days or more
+    (`Cha7Core/Devices.swift`, the web's `idleDevice`; the question is in the
+    devices screen here, and on the home screen in the web).
+  - Each device has a name ("cha7 for Mac"): the names travel encrypted
+    between my own devices as a `sync` item of op `devname` and never reach
+    the server (`Cha7Core/DeviceNames.swift`, `AppModel+DeviceNames.swift`).
+    The list shows the name the user typed, else the one the device gave
+    itself, else "Device ab12".
 
 - [x] **A link for another device, with its QR.**
   - Web: `components/Devices.svelte` ("Show link and QR"), `lib/link.ts`.

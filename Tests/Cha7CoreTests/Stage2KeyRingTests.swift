@@ -89,6 +89,48 @@ final class Stage2KeyRingTests: XCTestCase {
         XCTAssertEqual(topUp.last?.epoch, epoch + Cha7Protocol.rkeyAhead)
     }
 
+    /// The chain is published with `first` ONCE per account.
+    ///
+    /// The next connect — the same device, or the same device after the app
+    /// was closed and opened again — tops the server up with `add`, or
+    /// publishes nothing at all. A `first` on every connect is a publish the
+    /// server refuses (it takes one only while it holds none) and a row
+    /// nobody asked for.
+    func testTheChainIsPublishedWithFirstOnlyOnce() async throws {
+        let me = try identity(seedA)
+        let store = MemoryKeyStore()
+        let ring = KeyRing(me: me, store: store)
+        await ring.load()
+        // The first connect: this device has no chain and the server holds
+        // none, so it makes one and publishes it with `first`.
+        let first = await ring.sync(raw: nil, alone: false, now: now)
+        guard case .rkeys(let mode, let keys)? = first.publish else {
+            XCTFail("no publish: \(first)")
+            return
+        }
+        XCTAssertEqual(mode, .first)
+        let serverState = RkeyState(key: keys[0], to: keys[0].epoch).json
+        // The server took it: the chain is the account's.
+        _ = await ring.sync(raw: serverState, alone: false, now: now)
+
+        // The next connect, same device: a top-up, never a `first`.
+        let second = await ring.sync(raw: serverState, alone: false, now: now)
+        if case .rkeys(let secondMode, _)? = second.publish {
+            XCTAssertEqual(secondMode, .add, "the second connect must not publish with `first`")
+        }
+
+        // And after the app was closed and opened again: the chain is on
+        // disk (with `ok: true`), so the same thing happens.
+        let again = KeyRing(me: me, store: store)
+        await again.load()
+        let ready = await again.ready
+        XCTAssertTrue(ready, "the chain was not kept on disk")
+        let third = await again.sync(raw: serverState, alone: false, now: now)
+        if case .rkeys(let thirdMode, _)? = third.publish {
+            XCTAssertEqual(thirdMode, .add, "a restart must not publish with `first`")
+        }
+    }
+
     /// The server holds ANOTHER chain: two chains for one account must not
     /// happen, so this device drops its own and asks its other devices.
     func testAnotherChainOnTheServerMakesThisDeviceAskItsOthers() async throws {

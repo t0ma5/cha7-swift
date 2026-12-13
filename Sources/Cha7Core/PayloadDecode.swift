@@ -707,6 +707,20 @@ extension Payload {
         case "chat":
             guard let pin = o["pin"]?.boolValue, let arch = o["arch"]?.boolValue else { return nil }
             return .sync(.chat(peer: peer, pin: pin, arch: arch))
+        case "devname":
+            // The name of one of my devices: it is filed under my own key,
+            // never under a group.
+            if inGroup { return nil }
+            guard let dev = o["dev"]?.stringValue, FieldPattern.isDeviceId(dev) else { return nil }
+            // The name may be longer than it will be kept (the sender cleans
+            // it); one that is longer than that is refused outright.
+            guard case .string(let raw)? = o["name"], utf16Len(raw) <= Cha7DeviceNames.maxNameChars * 4 else { return nil }
+            guard let auto = o["auto"]?.boolValue else { return nil }
+            guard let at = o["at"]?.intValue, at > 0 else { return nil }
+            let name = Cha7DeviceNames.clean(raw)
+            // A device always has a name for itself.
+            if auto && name.isEmpty { return nil }
+            return .sync(.devName(peer: peer, dev: dev, name: name, auto: auto, at: Int(at)))
         default:
             return nil
         }

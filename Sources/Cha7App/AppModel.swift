@@ -110,6 +110,13 @@ final class AppModel: ObservableObject {
             groupCalls.myPub = myPub
         }
     }
+    /// This device's own id, as the server knows it: it names this device
+    /// in the list of the account's devices, and it is what the names of the
+    /// devices travel with.
+    private(set) var deviceId: String = ""
+    /// Until when the question about each idle device is hidden (the web's
+    /// `idleSnooze`): device id -> until when (ms).
+    @Published var idleSnooze: [String: Double] = [:]
     /// Whether the window is in the background (the web's `document.hidden`).
     @Published var inBackground: Bool = false
     /// Whether the app has to ask for an account before it can do anything: a
@@ -725,6 +732,9 @@ final class AppModel: ObservableObject {
         }
         self.origin = origin
         let deviceId = await Self.loadDeviceId(store)
+        // This device's own id: it names this device in the list of the
+        // account's devices, and it is what the names travel with.
+        self.deviceId = deviceId
         // The network and the files: both are the app's own, and both are
         // here from the first run.
         let net = Net(origin: URL(string: origin) ?? URL(string: AppModel.defaultOrigin)!)
@@ -771,7 +781,11 @@ final class AppModel: ObservableObject {
         // background.
         await driver.setBatchInputs(active: nil, hidden: false, autoOk: { _ in true })
         await driver.setOnStored { [weak self] in
-            Task { @MainActor in self?.reload() }
+            Task { @MainActor in
+                self?.reload()
+                // A name of a device of the account may have come with it.
+                await self?.refreshDeviceNames()
+            }
         }
         await driver.setOnEffects { [weak self] effects in
             Task { @MainActor in self?.apply(effects) }
@@ -784,6 +798,11 @@ final class AppModel: ObservableObject {
         }
         self.driver = driver
         reload()
+        // The names of the devices: this device's own name, and the ones
+        // that came from the other devices of the account.
+        await loadDeviceNames()
+        // The "not now" of the idle-device question.
+        await loadIdleSnooze()
         // The receipts that were waiting when the app was closed: what
         // was due meanwhile goes at once, and the rest waits where it was
         // (the web's `restorePending`).
@@ -1262,6 +1281,28 @@ final class AppModel: ObservableObject {
         let okAdminMembers = Snapshot.nestedSheetScrolled(by: 2_400, to: dir + "/admin-members.png")
         AdminState.shared.shown = false
         InviteState.shared.link = nil
+        // The devices of the account: the list with the name of each one, the
+        // one that is connected right now, and the question about a device
+        // that has been away for days. The picture is the proof that the
+        // screen draws all of it.
+        let deviceHere = String(repeating: "a", count: 22)
+        let devicePhone = String(repeating: "b", count: 22)
+        let deviceOld = String(repeating: "c", count: 22)
+        let nowMs = Date().millisSinceEpoch
+        cha7Devices.set([
+            Hello.Device(id: deviceHere, added: Int(nowMs - 40 * 86_400_000), seen: Int(nowMs), push: true, on: true),
+            Hello.Device(id: devicePhone, added: Int(nowMs - 20 * 86_400_000), seen: Int(nowMs - 86_400_000), push: false, on: false),
+            Hello.Device(id: deviceOld, added: Int(nowMs - 60 * 86_400_000), seen: Int(nowMs - 4 * 86_400_000), push: false, on: false),
+        ], thisDevice: deviceHere, forgetDays: 30)
+        cha7Devices.setNames([
+            deviceHere: DeviceNameEntry(auto: "cha7 for Mac", autoAt: nowMs),
+            devicePhone: DeviceNameEntry(auto: "Safari on iPhone", autoAt: nowMs),
+            deviceOld: DeviceNameEntry(auto: "Chrome on Windows", autoAt: nowMs, name: "Work laptop", at: nowMs),
+        ])
+        DevicesState.shared.shown = true
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        let okDevices = Snapshot.nestedSheet(to: dir + "/devices.png")
+        DevicesState.shared.shown = false
         // The search over the chat (the web's Ctrl/Cmd+F): its own picture,
         // because it is a screen of its own.
         AppModel.settingsState.shown = false
@@ -1380,9 +1421,9 @@ final class AppModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 900_000_000)
         let okShare = Snapshot.window(to: dir + "/share.png")
         AppModel.shareState.shared = nil
-        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okForward && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupHeader && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare && okSettingsInvite && okAdmin && okAdminMembers
+        let all = ok && okNarrow && okWide && okPending && okSettings && okPrivacy && okWelcome && okGroupMenu && okInviteNarrow && okSearch && okSettingsBottom && okReply && okForward && okUsage && okSafety && okHeader && okNewGroup && okGroup && okGroupHeader && okGroupNarrow && okGroupPanel && okInvite && okSettingsBackup && okCallRinging && okCall && okCallLight && okGroupCall && okNearby && okP2P && okP2PChat && okShare && okSettingsInvite && okAdmin && okAdminMembers && okDevices
         print(all
-              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + settings-invite.png + usage.png + welcome.png + search.png + reply.png + forward.png + safety.png + header.png + newgroup.png + group.png + group-header.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png + admin.png + admin-members.png"
+              ? "snapshot: \(dir)/window.png + narrow.png + wide.png + pending.png + settings.png + settings-bottom.png + settings-backup.png + settings-invite.png + usage.png + welcome.png + search.png + reply.png + forward.png + safety.png + header.png + newgroup.png + group.png + group-header.png + group-narrow.png + group-panel.png + group-menu.png + invite.png + invite-narrow.png + settings-privacy.png + call-ringing.png + call.png + call-light.png + group-call.png + nearby.png + p2p.png + p2p-chat.png + share.png + admin.png + admin-members.png + devices.png"
               : "snapshot: FAILED (\(ok)) (\(okNarrow)) (\(okWide)) (\(okPending)) (\(okSettings)) (\(okWelcome)) (\(okSearch)) (\(okUsage)) (\(okSafety))")
         exit(all ? 0 : 1)
     }

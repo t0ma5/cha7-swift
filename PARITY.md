@@ -105,14 +105,15 @@ que falta, con su tamano) y el **[README.md](README.md)** el resumen por pantall
 | `shared/src/bytes.ts` | Utiles de bytes | `Cha7Core/Bytes.swift` | PORTADO | Los mismos helpers |
 | `shared/src/clock.ts` | La hora del servidor | `Cha7Core/Clock.swift`, `Refusals.swift` | PORTADO | Margen de 10 s y limite de 5 rechazos |
 | `shared/src/config.ts` | La configuracion del servidor | `Cha7Core/Config.swift`, `AdminConfig.swift`, `Budget.swift` | PORTADO | Mismos rangos |
-| `shared/src/devices.ts` | Desvinculacion, enlace y cabeceras de push | `Cha7Core/Unlink.swift`, `LinkBundle.swift`, `Transport.swift` | PORTADO | Las constantes de push y de enlace viven en el worker, no en el cliente |
+| `shared/src/devices.ts` | Desvinculacion, enlace, cabeceras de push, los nombres de los dispositivos y la pregunta por el dispositivo que lleva dias fuera | `Cha7Core/Unlink.swift`, `LinkBundle.swift`, `Transport.swift`, `Devices.swift`, `DeviceNames.swift` | PORTADO | Las constantes de push y de enlace viven en el worker, no en el cliente; la pregunta por el dispositivo inactivo va en la pantalla de dispositivos (la web la pone en la de inicio) |
+| `shared/src/devicename.ts` | El nombre que se da el dispositivo | `Cha7Core/DeviceNames.swift` | ADAPTADO | El navegador lo dice ("Chrome on Windows"); la app nativa sabe lo que es ("cha7 for Mac") |
 | `shared/src/filename.ts` | El nombre de un fichero | `Cha7Core/Names.swift`, `Protocol.swift` | PORTADO | 120 caracteres y el mime octet-stream |
 | `shared/src/groups.ts` | El estado de un grupo | `Cha7Core/Groups.swift`, `GroupFlow.swift`, `Signing.swift` | PORTADO | Mismo veredicto, mismo limite de 10 miembros |
 | `shared/src/index.ts` | El barril de los modulos | - | NO APLICA (solo web) | En el nativo cada modulo es su fichero |
 | `shared/src/lock.ts` | Las peticiones del candado | `Cha7Core/Lock.swift`, `AppModel+LockServer.swift` | PORTADO | 10 intentos, 16 candados, 12 aperturas por minuto |
 | `shared/src/membership.ts` | Invitaciones y miembros | `Cha7Core/Signing.swift`, `ContactLink.swift`, `Transport.swift` | PORTADO | Mismos contextos de firma |
 | `shared/src/passkey.ts` | El formato de la copia de passkeys | `Cha7Core/PasskeyBackup.swift`, `Transport.swift` | PORTADO | 73 bytes de wrap, 400 de metadatos, 8 por cuenta |
-| `shared/src/payload.ts` | Los tipos que viajan | `Cha7Core/Payload.swift`, `PayloadDecode.swift` | PORTADO | 48 barras de onda, 6 reacciones, 10 fotos de album |
+| `shared/src/payload.ts` | Los tipos que viajan | `Cha7Core/Payload.swift`, `PayloadDecode.swift` | PORTADO | 48 barras de onda, 6 reacciones, 10 fotos de album, y el op `devname` del nombre de un dispositivo |
 | `shared/src/prefilter.ts` | El filtro de peticiones en el borde | - | NO APLICA (solo web) | Es codigo del worker (Pages Functions), no del cliente |
 | `shared/src/protocol.ts` | El sobre del protocolo | `Cha7Core/Protocol.swift`, `Envelope.swift`, `Frames.swift`, `Padding.swift` | PORTADO | Las rutas las construye y aplica `Transport.swift`; el v5 (el relleno de los seis tamanos) va en `Padding.swift` |
 | `shared/src/rkey.ts` | Las claves de redaccion | `Cha7Core/Rkey.swift`, `Keys.swift` | PORTADO | Mismos epochs y misma gracia de 7 dias |

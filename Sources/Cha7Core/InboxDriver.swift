@@ -51,6 +51,10 @@ public actor InboxDriver {
     /// The first frame after connecting: my devices, the push key, retention
     /// (the keys pipeline the next part plugs in listens here too).
     public var onHello: (@Sendable (ServerFrame) -> Void)?
+    /// Another device of the account just connected (the web client's
+    /// `onDevSeen`): its id, and when it was seen. Nothing is read or
+    /// written for it here: the app decides what to do with it.
+    public var onDevSeen: (@Sendable (String, Int) -> Void)?
     /// The full contact list to open a connection with (nil: nothing to
     /// say). Awaited, so it can come off a database; the answer is dropped
     /// if the connection died while it was being built.
@@ -132,6 +136,10 @@ public actor InboxDriver {
     private var activeChat: String?
     /// The app is in the background (the web's `document.hidden`).
     private var appHidden = false
+    /// Whether the server has been told that this app is away (the web's
+    /// `this.away`): it is the app's own state, so it outlives the
+    /// connection, and a new socket says it again when it opens.
+    private var away = false
     /// May this photo/audio download without a tap?
     private var autoDownload: (@Sendable (MediaMeta) -> Bool)?
     /// What the planner decided outside the database.
@@ -183,6 +191,15 @@ public actor InboxDriver {
         activeChat = active
         appHidden = hidden
         autoDownload = autoOk
+        // The app went to the background, or came back. The server counts a
+        // hidden app as offline, so it is told with a frame (the web's
+        // `setAway`): it waits half a second for the ack of a hidden app and
+        // the full one and a half for an app in front, and a hidden app that
+        // does not ack is not waited for again.
+        if away != hidden {
+            away = hidden
+            socket.setAway(hidden)
+        }
     }
 
     /// What the planner decided outside the database: a receipt to send, a
@@ -202,6 +219,8 @@ public actor InboxDriver {
     public func setOnStored(_ hook: @escaping @Sendable () -> Void) { onStored = hook }
     /// The hello frame (the web client's `onHello`): the server's own limits.
     public func setOnHello(_ hook: @escaping @Sendable (ServerFrame) -> Void) { onHello = hook }
+    /// The `devseen` frame (the web client's `onDevSeen`).
+    public func setOnDevSeen(_ hook: @escaping @Sendable (String, Int) -> Void) { onDevSeen = hook }
 
     // ---------- the public life of the driver ----------
 
@@ -491,6 +510,10 @@ public actor InboxDriver {
             return Self.outcome(for: code, gen: gen, current: generation)
         }
         report(.online)
+        // A new socket starts as "here" on the server: a hidden app says
+        // so, and the server waits half a second for its ack instead of the
+        // full one and a half (the web's `if (this.away) ws.send(away)`).
+        if away { socket.setAway(true) }
         // onopen's opening move, in inbox.ts's order: the contact list, then
         // the deferred frames, so a removal made offline wins over the stale
         // full list. A frame the connection died before it was built is
@@ -697,6 +720,11 @@ public actor InboxDriver {
             // `onFrame` for 'rkeys').
             if case .rkeys(_, let rk) = frame {
                 await keysAnswered(rk)
+            }
+            // The `devseen` frame: another device of the account just connected,
+            // so the list this device holds is out of date.
+            if case .devseen(let id, let seen) = frame {
+                onDevSeen?(id, seen)
             }
         }
     }

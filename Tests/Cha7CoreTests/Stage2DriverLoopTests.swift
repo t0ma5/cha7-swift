@@ -341,6 +341,35 @@ final class Stage2DriverLoopTests: XCTestCase {
         XCTAssertEqual(onLedger, 1, "the removal is on the ledger until a pong confirms it")
     }
 
+    /// The app goes to the background: the server is told with an `away`
+    /// frame.
+    ///
+    /// The server waits half a second for the ack of a hidden app and the
+    /// full one and a half for an app in front, and a hidden app that does
+    /// not ack is not waited for again (the web's `setAway`). The frame is a
+    /// bare send: it is not worth re-sending after a death, because the next
+    /// of them supersedes it.
+    func testTheAppGoingAwayIsSaidOnTheWire() async throws {
+        let server = startServer()
+        let (_, driver, box, session) = driverFor(server)
+        await driver.setOnStatusForTests { box.append($0) }
+        let runTask = Task { await driver.run() }
+        let online = await waitStatuses(box, 2, timeout: 10)
+        XCTAssertTrue(online, "the driver never came online: \(box.snapshot())")
+        // The app goes to the background: the window is not in front.
+        await driver.setBatchInputs(active: nil, hidden: true)
+        let frames = await server.waitFrames(1)
+        XCTAssertTrue(frames, "the away frame never reached the server")
+        await driver.stop()
+        _ = await runTask.value
+        server.stop()
+        await endDriver(driver, session)
+
+        let sent = server.sentTexts()
+        XCTAssertTrue(sent.contains { $0.contains("\"t\":\"away\"") },
+                      "the server was not told that the app is away: \(sent)")
+    }
+
     /// A poke while the driver is asleep between tries (a person just
     /// arrived): the long wait left over from a night of failures is cut
     /// short. The TypeScript's `poke()` with no connection clears the

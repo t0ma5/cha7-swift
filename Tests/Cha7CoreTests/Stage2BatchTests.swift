@@ -369,6 +369,71 @@ final class Stage2BatchTests: XCTestCase {
 
     // ---------- what I did on another device ----------
 
+    /// The name of a device of the account, told by another device of mine:
+    /// it goes into the names this device keeps, and it is confirmed like any
+    /// other message.
+    ///
+    /// The confirmation is the point: an item this app cannot read is left on
+    /// the server for a newer app (a row per announcement), and a device that
+    /// announces itself once a while would fill the server with rows nobody
+    /// reads.
+    func testTheNameOfADeviceIsKeptAndAcked() async throws {
+        let store = try store()
+        let dev = "d" + String(repeating: "a", count: 21)
+        let sync = Incoming(id: "s1", from: "me", ts: now - 5, at: now - 5,
+                            payload: .sync(.devName(peer: "me", dev: dev,
+                                                    name: "cha7 for Mac", auto: true,
+                                                    at: Int(now - 5))))
+        let answer = await store.store([sync], ctx: ctx(me: "me"))
+        XCTAssertEqual(answer.taken, [.done], "the name must be confirmed, not left on the server")
+        // And the name is kept, to be shown in the list of devices.
+        let names = Cha7DeviceNames.cleanAll(await store.get(Cha7DeviceNames.namesKey))
+        XCTAssertEqual(names[dev]?.auto, "cha7 for Mac")
+        XCTAssertEqual(Cha7DeviceNames.label(dev, names), "cha7 for Mac")
+    }
+
+    /// The names of the devices survive the lock.
+    ///
+    /// With it on, the row is sealed: a second name must not leave the first
+    /// one behind (the row kept its old ciphertext, so the new name was lost
+    /// and its plaintext stayed in the file), and the file must hold no
+    /// name in the clear.
+    func testTheNamesAreSealedWithTheLockOn() async throws {
+        let store = try store()
+        store.setDbKey(DbCrypto.newDbKey())
+        let dev = "d" + String(repeating: "a", count: 21)
+        let other = "e" + String(repeating: "b", count: 21)
+        // The first name, and then a second one for another device.
+        for (id, device, name) in [("s1", dev, "cha7 for Mac"), ("s2", other, "Safari on iPhone")] {
+            let sync = Incoming(id: id, from: "me", ts: now - 5, at: now - 5,
+                                payload: .sync(.devName(peer: "me", dev: device,
+                                                        name: name, auto: true, at: Int(now - 5))))
+            _ = await store.store([sync], ctx: ctx(me: "me"))
+        }
+        // Both names are there...
+        let names = Cha7DeviceNames.cleanAll(await store.get(Cha7DeviceNames.namesKey))
+        XCTAssertEqual(names[dev]?.auto, "cha7 for Mac", "the first name was lost")
+        XCTAssertEqual(names[other]?.auto, "Safari on iPhone", "the second name was lost")
+        // ...and the file holds no name in the clear.
+        let row = try store.db.rows("SELECT v, sealed FROM kv WHERE k = ?", [.text(Cha7DeviceNames.namesKey)])
+        XCTAssertEqual(row.first?.first?.textValue, "", "the names are in the file in the clear")
+        XCTAssertNotNil(row.first?.last?.blobValue, "they are in the blob")
+    }
+
+    /// The name of a device of ANOTHER account changes nothing: it is filed
+    /// under my own key, and only there.
+    func testTheNameOfAnotherAccountIsRefused() async throws {
+        let store = try store()
+        let dev = "d" + String(repeating: "a", count: 21)
+        let sync = Incoming(id: "s1", from: "me", ts: now - 5, at: now - 5,
+                            payload: .sync(.devName(peer: "someone else", dev: dev,
+                                                    name: "their device", auto: true,
+                                                    at: Int(now - 5))))
+        _ = await store.store([sync], ctx: ctx(me: "me"))
+        let names = Cha7DeviceNames.cleanAll(await store.get(Cha7DeviceNames.namesKey))
+        XCTAssertTrue(names.isEmpty, "a name of another account was kept: \(names)")
+    }
+
     /// A message from my own key is not a message: what I do on another device
     /// arrives as a sync. A text of my own account changes nothing.
     func testATextFromMyOwnKeyChangesNothing() async throws {

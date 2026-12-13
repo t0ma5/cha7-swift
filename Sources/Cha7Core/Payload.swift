@@ -707,6 +707,10 @@ public enum Payload: Sendable, Equatable {
         case unread(peer: String)
         /// I pinned a message in this chat (`id`), or unpinned (no `id`).
         case pinMessage(peer: String, id: String?, at: Int)
+        /// The name of one of my devices (`dev`): the one it gave itself
+        /// (`auto`: true) or one the user typed (`auto`: false; '' takes it
+        /// away again). The newest `at` wins.
+        case devName(peer: String, dev: String, name: String, auto: Bool, at: Int)
 
         public enum Status: String, Sendable, Equatable { case accepted, blocked }
 
@@ -780,6 +784,10 @@ public enum Payload: Sendable, Equatable {
                 kv.append(contentsOf: [("op", .string("pinmsg")), ("peer", .string(peer))])
                 if let id { kv.append(("id", .string(id))) }
                 kv.append(("at", .number(Double(at))))
+            case let .devName(peer, dev, name, auto, at):
+                kv.append(contentsOf: [("op", .string("devname")), ("peer", .string(peer)),
+                                       ("dev", .string(dev)), ("name", .string(name)),
+                                       ("auto", .bool(auto)), ("at", .number(Double(at)))])
             }
             return .object(kv)
         }

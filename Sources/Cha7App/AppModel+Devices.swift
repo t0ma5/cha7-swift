@@ -34,23 +34,29 @@ final class Cha7DeviceBox: @unchecked Sendable {
     private let lock = NSLock()
     private var devices: [Hello.Device] = []
     private var thisDevice = ""
+    /// The server forgets a device not seen for this many days (the admin's
+    /// setting, in the hello frame). 0: the rule is not told.
+    private var forgetDays = 0
+    /// The names of the devices, as they are kept on this device.
+    private var names: [String: DeviceNameEntry] = [:]
     /// Told when the list changes (the callback hops to the main actor).
     private var onChange: (@Sendable () -> Void)?
     /// The driver the hello hook is on (a new driver needs a new hook).
     private var hooked: ObjectIdentifier?
 
-    /// The list, and this device's id.
-    func snapshot() -> (devices: [Hello.Device], thisDevice: String) {
+    /// The list, this device's id, the server's rule and the names.
+    func snapshot() -> (devices: [Hello.Device], thisDevice: String, forgetDays: Int, names: [String: DeviceNameEntry]) {
         lock.lock()
         defer { lock.unlock() }
-        return (devices, thisDevice)
+        return (devices, thisDevice, forgetDays, names)
     }
 
     /// A new list, from the server.
-    func set(_ devices: [Hello.Device], thisDevice: String) {
+    func set(_ devices: [Hello.Device], thisDevice: String, forgetDays: Int = 0) {
         lock.lock()
         self.devices = devices
         self.thisDevice = thisDevice
+        self.forgetDays = forgetDays
         let cb = onChange
         lock.unlock()
         cb?()
@@ -60,6 +66,35 @@ final class Cha7DeviceBox: @unchecked Sendable {
     func remove(_ id: String) {
         lock.lock()
         devices = devices.filter { $0.id != id }
+        let cb = onChange
+        lock.unlock()
+        cb?()
+    }
+
+    /// Another device of the account just connected (the `devseen` frame).
+    ///
+    /// The list this device holds is out of date: that device is here now,
+    /// and its "last seen" is newer. A device the list does not know yet (a
+    /// new one) is added: it is connected, so it holds nothing.
+    func seen(id: String, seen: Int) {
+        lock.lock()
+        if let i = devices.firstIndex(where: { $0.id == id }) {
+            var device = devices[i]
+            device.seen = max(device.seen, seen)
+            device.on = true
+            devices[i] = device
+        } else {
+            devices.append(Hello.Device(id: id, added: seen, seen: seen, push: false, on: true))
+        }
+        let cb = onChange
+        lock.unlock()
+        cb?()
+    }
+
+    /// The names of the devices, as they are kept on this device.
+    func setNames(_ names: [String: DeviceNameEntry]) {
+        lock.lock()
+        self.names = names
         let cb = onChange
         lock.unlock()
         cb?()
@@ -100,8 +135,15 @@ final class DevicesState: ObservableObject {
     @Published private(set) var devices: [Hello.Device] = []
     /// The id of this device, as the server knows it.
     @Published private(set) var thisDeviceId: String = ""
+    /// The server forgets a device not seen for this many days (0: the rule
+    /// is not told).
+    @Published private(set) var forgetDays: Int = 0
+    /// The names of the devices, as they are kept on this device.
+    @Published private(set) var names: [String: DeviceNameEntry] = [:]
     /// Whether the server has said anything yet.
     @Published private(set) var loaded = false
+    /// Whether the screen is open (the settings sheet brings it up).
+    @Published var shown = false
 
     private init() {
         cha7Devices.setOnChange { [weak self] in
@@ -115,6 +157,8 @@ final class DevicesState: ObservableObject {
         let snap = cha7Devices.snapshot()
         devices = snap.devices
         thisDeviceId = snap.thisDevice
+        forgetDays = snap.forgetDays
+        names = snap.names
         loaded = !snap.devices.isEmpty
     }
 }
@@ -126,21 +170,77 @@ extension AppModel {
     /// The devices of the account, for the screen.
     static var devicesState: DevicesState { DevicesState.shared }
 
+    /// Where the "not now" of the idle-device question is kept (the kv row).
+    static let idleSnoozeKey = "idleSnooze"
+
+    /// The "not now" record, as it is kept.
+    private func idleSnoozeJSON() -> JSONValue {
+        .object(idleSnooze.keys.sorted().map { ($0, .number(idleSnooze[$0] ?? 0)) })
+    }
+
+    /// At the start: the "not now" record of the idle-device question.
+    func loadIdleSnooze() async {
+        guard let store, let row = await store.get(Self.idleSnoozeKey) else {
+            idleSnooze = [:]
+            return
+        }
+        var out: [String: Double] = [:]
+        for pair in row.object ?? [] {
+            if let until = pair.value.numberValue { out[pair.key] = until }
+        }
+        idleSnooze = out
+    }
+
+    /// The device of the account that has been away for days: the one the
+    /// owner is asked about ("forget it?"), or nil.
+    ///
+    /// Every message to the account waits on the server while one of its
+    /// devices lacks it, until the server forgets that device (the admin's
+    /// `forgetDays`). The rule is the web's `idleDevice`: the one away
+    /// longest, not this one, not one that is connected now, not one that was
+    /// put off, and not one the server is about to forget by itself.
+    func idleDevice() -> (id: String, seen: Int, days: Int)? {
+        let snap = cha7Devices.snapshot()
+        return Cha7Devices.idleDevice(snap.devices, selfId: snap.thisDevice,
+                                       now: DeviceClock.now(), snooze: idleSnooze,
+                                       forgetDays: snap.forgetDays)
+    }
+
+    /// "Not now": the question about that device is hidden for a few days.
+    func snoozeIdleDevice(_ id: String) async {
+        guard let store else { return }
+        let snap = cha7Devices.snapshot()
+        idleSnooze = Cha7Devices.idleSnoozed(idleSnooze, devices: snap.devices,
+                                              id: id, now: DeviceClock.now())
+        await store.set(Self.idleSnoozeKey, idleSnoozeJSON())
+    }
+
     /// Starts watching the server's list of devices.
     ///
     /// The list only comes with the `hello` frame — the first frame of every
     /// connection — so the hook is put on the driver's own hook. The app's
     /// own hook is kept: it is the one that reads the file-size limit.
+    ///
+    /// The `devseen` frame says that another device of the account just
+    /// connected: the list this device holds is out of date, so it is put
+    /// right (the web's `onDevSeen`).
     func watchDevices() async {
         guard let driver else { return }
         guard cha7Devices.needsHook(driver) else { return }
         let previous = await driver.onHello
-        await driver.setOnHello { frame in
+        await driver.setOnHello { [weak self] frame in
             previous?(frame)
             if case .hello(let hello) = frame {
-                cha7Devices.set(hello.devices, thisDevice: hello.device)
+                cha7Devices.set(hello.devices, thisDevice: hello.device,
+                                forgetDays: hello.forgetDays ?? 0)
                 cha7Diag.record("connected")
+                // The names of the devices: with the list, the names that go
+                // with it are told (the web's `devicesListed`).
+                Task { @MainActor in await self?.devicesListed() }
             }
+        }
+        await driver.setOnDevSeen { id, seen in
+            cha7Devices.seen(id: id, seen: seen)
         }
         cha7Devices.markHooked(driver)
     }

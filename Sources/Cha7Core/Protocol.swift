@@ -287,6 +287,10 @@ enum FieldPattern {
     static func isMCt(_ s: String) -> Bool { matches(s, base64Len: Cha7Protocol.mctChars) }
     /// The message id / group id / blob id / nonce / device id form: 22 chars.
     static func isMsgId(_ s: String) -> Bool { matches(s, base64Len: 22) }
+    /// A device id (the server's `DEVICE_RE`): 22 base64url characters. The
+    /// same form as a message id, under its own name so the reading says
+    /// what it is.
+    static func isDeviceId(_ s: String) -> Bool { matches(s, base64Len: 22) }
     /// An Ed25519 signature: 86 chars.
     static func isSignature(_ s: String) -> Bool { matches(s, base64Len: 86) }
 
