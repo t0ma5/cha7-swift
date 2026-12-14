@@ -69,8 +69,8 @@ swift test                 # 1073 tests
 
 No server, no network, no account: the tests are the protocol's own
 vectors, the storage, the rules of the names, the planner of the
-messages, the waiting, and the screens' own pieces. They run in about
-four minutes, most of it the scrypt vectors.
+messages, the waiting, and the screens' own pieces. They take a few
+minutes, most of it the scrypt vectors.
 
 ## How this is laid out
 
