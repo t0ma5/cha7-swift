@@ -73,7 +73,7 @@ enum BackupCodec {
     // MARK: The passphrase the web accepts
 
     static func passphraseProblem(_ passphrase: String, name: String = "") -> String? {
-        let s = passphrase.precomposedStringWithCanonicalMapping
+        let s = passphrase.precomposedStringWithCompatibilityMapping
         if Array(s).count < 12 { return "Use at least 12 characters. A few random words work well." }
         // The name check and the "common" list both operate on the lowercase
         // form with whitespace removed.
@@ -99,7 +99,7 @@ enum BackupCodec {
                              created: Double, chain: Chain, contacts: [Contact], messages: [Message],
                              invites: [String: Double], passphrase: String) throws -> Data {
         let salt = cha7RandomBytes(saltLen)
-        guard let key = Scrypt.derive(password: Data(passphrase.precomposedStringWithCanonicalMapping.utf8),
+        guard let key = Scrypt.derive(password: Data(passphrase.precomposedStringWithCompatibilityMapping.utf8),
                                       salt: salt, N: kdfN, r: kdfR, p: kdfP, dkLen: 32) else {
             throw BackupFailure.refused("Backup failed.")
         }
@@ -191,7 +191,7 @@ enum BackupCodec {
               let ct = Base64URL.decode(ctB64), !ct.isEmpty else {
             throw BackupFailure.refused("Backup file is damaged.")
         }
-        guard let key = Scrypt.derive(password: Data(passphrase.precomposedStringWithCanonicalMapping.utf8),
+        guard let key = Scrypt.derive(password: Data(passphrase.precomposedStringWithCompatibilityMapping.utf8),
                                       salt: salt, N: Int(n), r: Int(r), p: Int(p), dkLen: 32) else {
             throw BackupFailure.refused("Backup file has unsupported settings.")
         }

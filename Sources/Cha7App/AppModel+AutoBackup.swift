@@ -82,7 +82,7 @@ extension AppModel {
                           every: AutoBackup.Every, history: Bool) async throws {
         guard let store else { throw BackupFailure.noIdentity }
         let salt = cha7RandomBytes(BackupCodec.saltLen)
-        guard let key = Scrypt.derive(password: Data(passphrase.precomposedStringWithCanonicalMapping.utf8),
+        guard let key = Scrypt.derive(password: Data(passphrase.precomposedStringWithCompatibilityMapping.utf8),
                                       salt: salt, N: BackupCodec.kdfN, r: BackupCodec.kdfR,
                                       p: BackupCodec.kdfP, dkLen: 32) else {
             throw BackupFailure.refused("The key could not be made.")
