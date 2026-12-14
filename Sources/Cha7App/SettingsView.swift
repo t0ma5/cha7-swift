@@ -113,7 +113,7 @@ struct SettingsView: View {
             Button {
                 makeInvite()
             } label: {
-                Text(invite.busy ? "Creating…" : (invite.link == nil ? "Create invite link" : "Create another"))
+                Text(inviteButtonTitle)
                     .cha7Button(.primary)
             }
             .buttonStyle(.plain)
@@ -127,6 +127,16 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// The words of the invite button.
+    ///
+    /// One piece at a time: the nested ternary in one line was more than the
+    /// compiler could type-check in time.
+    private var inviteButtonTitle: String {
+        if invite.busy { return "Creating…" }
+        if invite.link == nil { return "Create invite link" }
+        return "Create another"
     }
 
     /// The invite is made: the link goes to one person, in private.

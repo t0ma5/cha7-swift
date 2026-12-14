@@ -148,9 +148,7 @@ struct DevicesView: View {
                     .buttonStyle(.plain)
                     .help("Give this device a name of your own. The name is kept on your devices only, encrypted on the way between them: the server never sees one.")
                 }
-                Text("· added " + day(device.added) + " · seen " + day(device.seen)
-                     + (device.on ? " · connected now" : "")
-                     + (device.push ? " · push on" : ""))
+                Text(facts(device))
                     .font(Cha7Type.note)
                     .foregroundStyle(Cha7Palette.muted)
             }
@@ -264,6 +262,18 @@ struct DevicesView: View {
         let text = renameText
         renaming = nil
         Task { await model.renameDevice(id: id, name: text) }
+    }
+
+    /// The line under a device's name: when it was added, when it was
+    /// seen, and the two notes that may come with it.
+    ///
+    /// Spelled out, one piece at a time: the concatenation in one line was
+    /// more than the compiler could type-check in time.
+    private func facts(_ device: Hello.Device) -> String {
+        var out = "· added " + day(device.added) + " · seen " + day(device.seen)
+        if device.on { out += " · connected now" }
+        if device.push { out += " · push on" }
+        return out
     }
 
     /// The days, as they are read: "3 days", "1 day".
