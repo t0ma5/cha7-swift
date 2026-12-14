@@ -587,7 +587,7 @@ struct MediaView: View {
 
     // MARK: - The load link
 
-    @ViewBuilder private func loadLink(_ media: MediaMeta) -> some View? {
+    @ViewBuilder private func loadLink(_ media: MediaMeta) -> some View {
         Button {
             load()
         } label: {
