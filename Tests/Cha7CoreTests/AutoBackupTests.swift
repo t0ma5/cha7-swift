@@ -54,6 +54,19 @@ final class AutoBackupTests: XCTestCase {
         }
     }
 
+    /// The calendar the vectors are read in.
+    ///
+    /// The rule is the *local* date (the web's `getDate`, `getMonth` and
+    /// `getFullYear`), so the answer depends on the timezone of the machine
+    /// that made it. The vectors were made in Europe/Madrid, so that is the
+    /// timezone this test compares in: the same answer everywhere, instead
+    /// of one that depends on where the tests run.
+    private static let calendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Europe/Madrid") ?? TimeZone(secondsFromGMT: 0)!
+        return cal
+    }()
+
     /// The frozen vectors, next to this file.
     private static let vectors: [Vector] = {
         let url = URL(fileURLWithPath: #filePath)
@@ -81,7 +94,8 @@ final class AutoBackupTests: XCTestCase {
                 XCTAssertEqual(AutoBackup.mayRetry(errorAt: v.errorAt, now: v.now!),
                                v.answer.flag, "\(v.errorAt ?? -1)")
             case "name":
-                XCTAssertEqual(AutoBackup.name(at: Date(timeIntervalSince1970: v.at! / 1000)),
+                XCTAssertEqual(AutoBackup.name(at: Date(timeIntervalSince1970: v.at! / 1000),
+                                               calendar: Self.calendar),
                                v.answer.text, "\(v.at!)")
             case "isName":
                 XCTAssertEqual(AutoBackup.isAutoBackupName(v.name!), v.answer.flag, v.name!)
@@ -89,7 +103,8 @@ final class AutoBackupTests: XCTestCase {
                 XCTAssertEqual(AutoBackup.prune(names: v.names!), v.answer.list ?? [], "\(v.names!)")
             case "ago":
                 XCTAssertEqual(AutoBackup.agoText(at: Date(timeIntervalSince1970: v.at! / 1000),
-                                                    now: Date(timeIntervalSince1970: v.now! / 1000)),
+                                                    now: Date(timeIntervalSince1970: v.now! / 1000),
+                                                    calendar: Self.calendar),
                                v.answer.text, "\(v.at!)")
             default:
                 XCTFail("a kind of case the test does not know: \(v.kind)")
