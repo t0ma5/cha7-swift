@@ -194,8 +194,16 @@ public enum ForwardPlanner {
             // Many chats: the first bin that fits takes the chat, and the
             // biggest chats go first.
             var bins: [[Int]] = []
-            let order = (0..<targets.count).sorted { a, b in
-                sets[a].count != sets[b].count ? sets[a].count > sets[b].count : a < b
+            // The order, spelled out: the biggest chats first, and the
+            // earlier one when two are the same size. (Written with an
+            // `if` and two counts, because the one-liner with a ternary
+            // was more than the compiler could type-check in time.)
+            let counts: [Int] = sets.map { $0.count }
+            let order: [Int] = (0..<targets.count).sorted { a, b in
+                let ca = counts[a]
+                let cb = counts[b]
+                if ca != cb { return ca > cb }
+                return a < b
             }
             for i in order {
                 var placed = false
